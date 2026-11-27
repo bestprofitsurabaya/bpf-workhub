@@ -122,6 +122,53 @@ def test_tag_img_telanjang_yang_berbeda_dibiarkan():
     assert new == content
 
 
+def test_pembersih_mengulang_gangguan_507_sesaat(monkeypatch):
+    from scripts.cleanup_duplicate_featured_images import _with_retry
+
+    class _Resp:
+        def __init__(self, status_code):
+            self.status_code = status_code
+            self.ok = status_code < 400
+
+    calls = []
+
+    def _call():
+        calls.append(1)
+        return _Resp(507 if len(calls) < 3 else 200)
+
+    monkeypatch.setattr(
+        'scripts.cleanup_duplicate_featured_images.time.sleep',
+        lambda *_: None,
+    )
+    resp = _with_retry(_call, 'uji', attempts=3, delay=0)
+
+    assert resp.status_code == 200
+    assert len(calls) == 3
+
+
+def test_pembersih_tidak_mengulang_galat_permanen(monkeypatch):
+    from scripts.cleanup_duplicate_featured_images import _with_retry
+
+    class _Resp:
+        status_code = 403
+        ok = False
+
+    calls = []
+
+    def _call():
+        calls.append(1)
+        return _Resp()
+
+    monkeypatch.setattr(
+        'scripts.cleanup_duplicate_featured_images.time.sleep',
+        lambda *_: None,
+    )
+    resp = _with_retry(_call, 'uji', attempts=3, delay=0)
+
+    assert resp.status_code == 403
+    assert len(calls) == 1
+
+
 def test_idempoten():
     content = _block() + '<p>Isi</p>'
     new, removed = strip_duplicate_featured_image(content, FEATURED)

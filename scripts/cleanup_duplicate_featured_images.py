@@ -40,6 +40,8 @@ from modules.news_scraper.duplicate_image import (  # noqa: E402
 from modules.news_scraper.wp_client import WpClient  # noqa: E402
 
 _PER_PAGE = 100
+#: Kode yang biasanya sementara: batas laju host atau penyimpanan sesaat.
+_RETRY_STATUS = {429, 500, 502, 503, 504, 507}
 
 
 def _load_sites(path: str) -> dict:
@@ -58,15 +60,46 @@ def _embedded_featured_url(post: dict) -> str:
 
 def _media_url(client: WpClient, nonce: str, media_id: int) -> str:
     """Cadangan bila WordPress tidak mengirim featured media di ``_embedded``."""
-    resp = client.request(
-        'GET',
-        f'{client.wp_url}/wp-json/wp/v2/media/{media_id}',
-        nonce,
-        params={'_fields': 'source_url'},
+    resp = _with_retry(
+        lambda: client.request(
+            'GET',
+            f'{client.wp_url}/wp-json/wp/v2/media/{media_id}',
+            nonce,
+            params={'_fields': 'source_url'},
+        ),
+        f'media {media_id}',
     )
     if not resp.ok:
         return ''
     return (resp.json() or {}).get('source_url', '') or ''
+
+
+def _with_retry(call, what: str, attempts: int = 4, delay: float = 5.0):
+    """Jalankan ``call`` dan ulangi bila host membalas 5xx/429 sesaat.
+
+    Hosting Surabaya pernah membalas HTTP 507 saat daftar post sedang berat;
+    percobaan berikutnya berhasil. Tanpa retry, satu gangguan sesaat
+    menghentikan seluruh pembersihan.
+    """
+    resp = None
+    for attempt in range(1, attempts + 1):
+        try:
+            resp = call()
+        except Exception as exc:  # timeout/koneksi putus
+            if attempt == attempts:
+                raise
+            print(f'  [ULANG] {what}: {str(exc)[:100]} '
+                  f'(percobaan {attempt}/{attempts})')
+            time.sleep(delay * attempt)
+            continue
+        if resp.ok or resp.status_code not in _RETRY_STATUS:
+            return resp
+        if attempt == attempts:
+            return resp
+        print(f'  [ULANG] {what}: HTTP {resp.status_code} '
+              f'(percobaan {attempt}/{attempts})')
+        time.sleep(delay * attempt)
+    return resp
 
 
 def _iter_posts(client: WpClient, nonce: str, post_id: int | None):
@@ -85,13 +118,16 @@ def _iter_posts(client: WpClient, nonce: str, post_id: int | None):
 
     page = 1
     while True:
-        resp = client.get_posts(nonce, params={
-            'context': 'edit',
-            'status': 'publish',
-            'per_page': _PER_PAGE,
-            'page': page,
-            '_embed': 'wp:featuredmedia',
-        })
+        resp = _with_retry(
+            lambda: client.get_posts(nonce, params={
+                'context': 'edit',
+                'status': 'publish',
+                'per_page': _PER_PAGE,
+                'page': page,
+                '_embed': 'wp:featuredmedia',
+            }),
+            f'daftar post halaman {page}',
+        )
         if not resp.ok:
             # Halaman melewati jumlah halaman = akhir daftar, bukan error.
             if resp.status_code == 400:
@@ -136,28 +172,40 @@ def _process_site(name: str, cfg: dict, args, backup_handle) -> tuple[int, int, 
         if not (post_id and media_id and raw):
             continue
 
-        featured_url = _embedded_featured_url(post) or _media_url(client, message, media_id)
-        if not featured_url:
-            continue
+        try:
+            featured_url = (_embedded_featured_url(post)
+                            or _media_url(client, message, media_id))
+            if not featured_url:
+                continue
 
-        new_content, removed = strip_duplicate_featured_image(raw, featured_url)
-        if not removed:
-            continue
+            new_content, removed = strip_duplicate_featured_image(raw, featured_url)
+            if not removed:
+                continue
 
-        candidates += 1
-        title = ((post.get('title') or {}).get('raw') or '')[:70]
-        if not args.apply:
-            print(f'  [DRY] {name} | post={post_id} | {title}')
-        else:
-            _backup(backup_handle, name, post, featured_url, raw, new_content)
-            resp = client.update_post(post_id, {'content': new_content}, message)
-            if resp.ok:
-                changed += 1
-                print(f'  [OK]  {name} | post={post_id} | {title}')
+            candidates += 1
+            title = ((post.get('title') or {}).get('raw') or '')[:70]
+            if not args.apply:
+                print(f'  [DRY] {name} | post={post_id} | {title}')
             else:
-                failed += 1
-                print(f'  [GAGAL] {name} | post={post_id} | HTTP {resp.status_code}')
-            time.sleep(0.25)
+                _backup(backup_handle, name, post, featured_url, raw, new_content)
+                resp = _with_retry(
+                    lambda: client.update_post(
+                        post_id, {'content': new_content}, message),
+                    f'perbarui post {post_id}',
+                )
+                if resp.ok:
+                    changed += 1
+                    print(f'  [OK]  {name} | post={post_id} | {title}')
+                else:
+                    failed += 1
+                    print(f'  [GAGAL] {name} | post={post_id} | HTTP {resp.status_code}')
+                time.sleep(0.25)
+        except Exception as exc:
+            # Satu artikel bermasalah (mis. DNS/timeout) tidak boleh
+            # menghentikan pembersihan ribuan artikel lain.
+            failed += 1
+            print(f'  [LEWATI] {name} | post={post_id} | {str(exc)[:100]}')
+            continue
 
         if args.limit and candidates >= args.limit:
             break

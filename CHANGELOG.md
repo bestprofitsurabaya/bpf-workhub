@@ -7,6 +7,13 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.135.16 — 27 November 2026 (Pembersih artikel tahan gangguan jaringan)
+
+- Skrip pembersih gambar dobel kini mencoba ulang saat hosting membalas
+  HTTP 429/5xx sesaat (pernah terjadi 507) dan melewati satu artikel yang
+  gagal karena DNS/timeout, tanpa menghentikan seluruh pembersihan.
+- Tidak ada perubahan pada kode aplikasi, skema DB, alur portal, atau PDF.
+
 ## v2.135.15 — 27 November 2026 (Pembersih gambar lama + tautan sumber yang valid)
 
 - Pembersih gambar dobel kini mengenali format paling lama: tag `<img>`
