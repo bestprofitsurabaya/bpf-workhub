@@ -186,6 +186,37 @@ def test_pembersih_rentang_id():
     assert not _in_range(200, 100, 200)
 
 
+def test_pembersih_jeda_antar_halaman(monkeypatch):
+    from scripts.cleanup_duplicate_featured_images import _iter_posts
+
+    class _Resp:
+        ok = True
+        status_code = 200
+
+        def __init__(self, data):
+            self._data = data
+
+        def json(self):
+            return self._data
+
+    class _Client:
+        wp_url = 'https://contoh.test'
+
+        def get_posts(self, nonce, params=None):
+            return _Resp([{'id': 1}] if params['page'] == 1 else [])
+
+    slept = []
+    monkeypatch.setattr(
+        'scripts.cleanup_duplicate_featured_images.time.sleep',
+        lambda s: slept.append(s),
+    )
+
+    posts = list(_iter_posts(_Client(), 'n', None, delay=0.7))
+
+    assert [p['id'] for p in posts] == [1]
+    assert slept == [0.7]
+
+
 def test_idempoten():
     content = _block() + '<p>Isi</p>'
     new, removed = strip_duplicate_featured_image(content, FEATURED)

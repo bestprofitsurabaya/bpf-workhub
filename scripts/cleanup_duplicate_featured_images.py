@@ -105,7 +105,8 @@ def _with_retry(call, what: str, attempts: int = 4, delay: float = 3.0):
     return resp
 
 
-def _iter_posts(client: WpClient, nonce: str, post_id: int | None):
+def _iter_posts(client: WpClient, nonce: str, post_id: int | None,
+                delay: float = 0.0):
     if post_id:
         resp = client.request(
             'GET',
@@ -143,6 +144,10 @@ def _iter_posts(client: WpClient, nonce: str, post_id: int | None):
             break
         yield from posts
         page += 1
+        if delay:
+            # Jeda antar halaman supaya host tidak membalas 429/5xx karena
+            # terlalu banyak permintaan beruntun.
+            time.sleep(delay)
 
 
 def _in_range(post_id: int, min_id: int | None, max_id: int | None) -> bool:
@@ -181,7 +186,8 @@ def _process_site(name: str, cfg: dict, args, backup_handle) -> tuple[int, int, 
         return 0, 0, 1
 
     scanned = candidates = changed = failed = 0
-    for post in _iter_posts(client, message, args.post_id):
+    for post in _iter_posts(client, message, args.post_id,
+                            delay=args.delay):
         scanned += 1
         post_id = post.get('id')
         if post_id and not _in_range(post_id, args.min_id, args.max_id):
@@ -220,7 +226,7 @@ def _process_site(name: str, cfg: dict, args, backup_handle) -> tuple[int, int, 
                 else:
                     failed += 1
                     print(f'  [GAGAL] {name} | post={post_id} | HTTP {resp.status_code}')
-                time.sleep(0.25)
+                time.sleep(args.delay)
         except Exception as exc:
             # Satu artikel bermasalah (mis. DNS/timeout) tidak boleh
             # menghentikan pembersihan ribuan artikel lain.
@@ -249,6 +255,8 @@ def main() -> int:
                         help='lanjutkan dari artikel lama: lewati post dengan id >= nilai ini')
     parser.add_argument('--min-id', type=int, default=None,
                         help='batasi ke artikel lama: lewati post dengan id < nilai ini')
+    parser.add_argument('--delay', type=float, default=0.5,
+                        help='jeda detik antar halaman dan antar tulis (default 0,5)')
     parser.add_argument('--apply', action='store_true',
                         help='tulis perubahan (default hanya dry-run)')
     parser.add_argument('--data-file', default=WP_SITES_FILE,

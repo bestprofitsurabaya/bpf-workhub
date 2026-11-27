@@ -7,6 +7,12 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.135.18 — 27 November 2026 (Jeda permintaan agar host tidak membatasi laju)
+
+- Opsi `--delay` (default 0,5 detik) mengatur jeda antar halaman dan antar
+  penulisan, sehingga pembersihan tidak memicu pembatasan laju hosting.
+- Tidak ada perubahan pada kode aplikasi, skema DB, alur portal, atau PDF.
+
 ## v2.135.17 — 27 November 2026 (Pembersihan artikel bertahap dan bisa dilanjutkan)
 
 - Skrip pembersih gambar dobel kini mengambil halaman lebih kecil (50
