@@ -30,7 +30,7 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta
-from html import escape as _esc
+from html import escape as _esc, unescape as _unescape
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote as _url_quote
 
@@ -69,6 +69,7 @@ __all__ = [
     'rewrite_content',
     'normalize_title',
     'auto_internal_links',
+    'sanitize_meta_text',
     'track_performance',
     'get_analytics',
     'JsonCache',
@@ -657,7 +658,13 @@ def build_article_html(title: str, content: str, article: Dict[str, Any],
                 toc_id = re.sub(r'[^a-z0-9]+', '-', subheading.lower()).strip('-')
                 toc_items.append((toc_id, subheading))
                 body_segments.append(f'<h2 id="{toc_id}">{_esc(subheading)}</h2>')
-        body_segments.append(f'<p style="{para_style}">{_esc(para)}</p>')
+        body_segments.append(f'<p class="bpf-body" style="{para_style}">{_esc(para)}</p>')
+
+    # Pastikan artikel yang cukup panjang punya minimal satu H2. Tanpa ini
+    # artikel pendek (atau yang kalimatnya tidak layak jadi subjudul) terbit
+    # tanpa struktur dan kehilangan sinyal heading untuk mesin pencari.
+    if not toc_items and len(paragraphs) >= 3:
+        body_segments.insert(2, '<h2 id="detail-perkembangan">Detail Perkembangan</h2>')
 
     # Category badge
     category = article.get('category', '')
@@ -1096,6 +1103,86 @@ _INTERNAL_LINK_STOPWORDS = {
 }
 
 
+_PARA_BLOCK_RE = re.compile(r'<p\b(?P<attrs>[^>]*)>(?P<inner>.*?)</p>', re.I | re.S)
+
+#: Paragraf non-badan yang tidak boleh diberi tautan internal (header, CTA,
+#: disclaimer, daftar isi) — dipakai saat artikel lama belum punya
+#: penanda ``bpf-body``.
+_SKIP_PARA_MARKERS = (
+    'beranda', 'sumber asli', 'mulai trading', 'daftar isi',
+    'disclaimer', 'artikel ini dikutip', '📅',
+)
+
+
+def _inside_tag(text: str, pos: int) -> bool:
+    """True bila ``pos`` berada di dalam tag HTML (bukan teks)."""
+    return text.rfind('<', 0, pos) > text.rfind('>', 0, pos)
+
+
+def _inside_element(text: str, pos: int, tag: str) -> bool:
+    """True bila ``pos`` berada di antara ``<tag>`` dan ``</tag>``."""
+    open_re = re.compile(rf'<{tag}\b', re.I)
+    close_re = re.compile(rf'</{tag}\s*>', re.I)
+    last_open = max((m.start() for m in open_re.finditer(text, 0, pos)), default=-1)
+    last_close = max((m.start() for m in close_re.finditer(text, 0, pos)), default=-1)
+    return last_open > last_close
+
+
+def _linkable_paragraphs(html_content: str) -> List[Tuple[int, int, str]]:
+    """Paragraf yang aman diberi tautan internal: ``(start, end, inner)``.
+
+    Utamakan paragraf badan artikel (``class="bpf-body"`` dari
+    :func:`build_article_html`). Untuk artikel lama tanpa penanda itu,
+    pakai paragraf yang belum berisi tautan. Paragraf header/CTA, heading,
+    dan isi ``<script>`` tidak pernah dipilih.
+    """
+    marked: List[Tuple[int, int, str]] = []
+    fallback: List[Tuple[int, int, str]] = []
+    for m in _PARA_BLOCK_RE.finditer(html_content):
+        attrs = (m.group('attrs') or '').lower()
+        inner = m.group('inner') or ''
+        span = (m.start('inner'), m.end('inner'), inner)
+        if 'bpf-body' in attrs:
+            marked.append(span)
+        elif '<a ' not in inner.lower() and '</a>' not in inner.lower():
+            text = re.sub(r'<[^>]+>', ' ', inner).lower()
+            if not any(marker in text for marker in _SKIP_PARA_MARKERS):
+                fallback.append(span)
+    return marked or fallback
+
+
+def _link_phrase_in_paragraph(html_content: str, start: int, end: int,
+                              phrase: str, link: str) -> Tuple[str, bool]:
+    """Sisipkan satu tautan pada kemunculan ``phrase`` di dalam paragraf.
+
+    Hanya teks biasa yang ditautkan: bukan di dalam tag, bukan di dalam
+    tautan yang sudah ada. Mengembalikan ``(html_baru, berhasil)``.
+    """
+    inner = html_content[start:end]
+    for match in re.finditer(r'\b' + re.escape(phrase) + r'\b', inner, re.I):
+        pos = match.start()
+        if _inside_tag(inner, pos) or _inside_element(inner, pos, 'a'):
+            continue
+        anchor = f'<a href="{_esc(link, quote=True)}">{_esc(match.group(0))}</a>'
+        new_inner = inner[:pos] + anchor + inner[match.end():]
+        return html_content[:start] + new_inner + html_content[end:], True
+    return html_content, False
+
+
+def sanitize_meta_text(text: str) -> str:
+    """Rapikan teks untuk meta description Rank Math.
+
+    Rank Math memproses nilai meta lewat ``preg_replace``; tanda ``$``
+    diikuti angka (mis. ``US$3.641``) diperlakukan sebagai backreference
+    dan hilang. Ganti ke bentuk ``USD 3.641`` yang aman sekaligus lebih
+    jelas dibaca.
+    """
+    value = str(text or '')
+    value = re.sub(r'US\$\s*', 'USD ', value, flags=re.IGNORECASE)
+    value = re.sub(r'\$(?=\d)', 'USD ', value)
+    return value
+
+
 def auto_internal_links(html_content: str,
                         all_articles: List[Dict[str, Any]],
                         current_title: str = '',
@@ -1103,9 +1190,9 @@ def auto_internal_links(html_content: str,
     """Automatically insert contextual internal links to related articles.
 
     Scoring: word-overlap (≥5-char, non-stopword) between each candidate
-    article title and the visible text of ``html_content``. Anchors are
-    matched as contiguous phrases from the candidate title found in the
-    body, never inside existing HTML tags.
+    article title and the visible text of the article body. Anchors are
+    matched as contiguous phrases from the candidate title found inside
+    body paragraphs — never inside a tag, an existing link, or a script.
 
     Args:
         html_content:  Rendered article HTML.
@@ -1121,18 +1208,31 @@ def auto_internal_links(html_content: str,
         return html_content, inserted
 
     current_norm = normalize_title(current_title) if current_title else ''
-    text_only = re.sub(r'<[^>]+>', ' ', html_content).lower()
+    paragraphs = _linkable_paragraphs(html_content)
+    if not paragraphs:
+        return html_content, inserted
+
+    text_only = ' '.join(re.sub(r'<[^>]+>', ' ', inner) for _s, _e, inner in paragraphs)
+    text_only = re.sub(r'\s+', ' ', text_only).lower()
 
     # --- Score candidate articles by keyword overlap -----------------
     scored: List[Tuple[int, str, str]] = []  # (overlap, title, link)
+    candidate_links: set = set()
     for art in all_articles:
-        art_title = (art.get('title') or '').strip()
+        raw_title = art.get('title')
+        if isinstance(raw_title, dict):
+            raw_title = raw_title.get('rendered') or raw_title.get('raw') or ''
+        art_title = re.sub(r'<[^>]+>', '', _unescape(str(raw_title or ''))).strip()
         if not art_title:
             continue
         if current_norm and normalize_title(art_title) == current_norm:
             continue  # never self-link
-        link = art.get('link') or art.get('url') or ''
+        link = (art.get('link') or art.get('url') or '').strip()
         if not link:
+            continue
+        candidate_links.add(link)
+        # Jangan menautkan ke artikel yang sudah ditautkan di konten ini.
+        if f'href="{_esc(link, quote=True)}"' in html_content:
             continue
 
         title_words = set(
@@ -1145,16 +1245,25 @@ def auto_internal_links(html_content: str,
 
     scored.sort(key=lambda x: (-x[0], x[1]))
 
+    # Idempoten: hitung tautan artikel yang sudah ada, sisakan kuota.
+    existing_internal = sum(
+        1 for href in re.findall(r'href="([^"]+)"', html_content)
+        if href in candidate_links
+    )
+    remaining = max(0, max_links - existing_internal)
+    if not remaining:
+        return html_content, inserted
+
     # --- Insert links ------------------------------------------------
     used_anchors: set = set()
     links_added = 0
     for _overlap, art_title, link in scored:
-        if links_added >= max_links:
+        if links_added >= remaining:
             break
 
         words = [w for w in art_title.split() if len(w) >= 4]
         target_phrase = ''
-        # Prefer longer (more specific) phrases; fall back to shorter ones
+        # Prefer longer (more specific) phrases; fall back to shorter ones.
         for n in range(min(len(words), 6), 2, -1):
             for i in range(len(words) - n + 1):
                 phrase = ' '.join(words[i:i + n])
@@ -1170,22 +1279,21 @@ def auto_internal_links(html_content: str,
         if not target_phrase:
             continue
 
-        safe_link = _esc(link, quote=True)
-        pattern = r'\b' + re.escape(target_phrase) + r'\b(?![^<]*>)'
-        new_html, n_subs = re.subn(
-            pattern,
-            f'<a href="{safe_link}">{_esc(target_phrase)}</a>',
-            html_content, count=1, flags=re.IGNORECASE,
-        )
-        if n_subs:
-            html_content = new_html
-            used_anchors.add(target_phrase.lower())
-            inserted.append({
-                'anchor': target_phrase,
-                'url': link,
-                'title': art_title,
-            })
-            links_added += 1
+        # Ulangi pencarian paragraf: offset berubah setelah tiap penyisipan.
+        for start, end, _inner in _linkable_paragraphs(html_content):
+            new_html, ok = _link_phrase_in_paragraph(
+                html_content, start, end, target_phrase, link
+            )
+            if ok:
+                html_content = new_html
+                used_anchors.add(target_phrase.lower())
+                inserted.append({
+                    'anchor': target_phrase,
+                    'url': link,
+                    'title': art_title,
+                })
+                links_added += 1
+                break
 
     return html_content, inserted
 

@@ -18,6 +18,7 @@ from .scraper_engine import scrape_newsmaker, scrape_detik_finance, fetch_articl
 from .seo_optimizer import (apply_backlinks, build_article_html, seo_analyze,
     ping_sitemap, track_performance, get_analytics, get_optimal_publish_time, should_publish_today,
     normalize_title, rewrite_content, wp_block,
+    auto_internal_links, sanitize_meta_text,
     build_advanced_schema)  # noqa: F401 — di-patch tes e2e via modul ini
 from .scraper_logger import get_logger
 
@@ -166,6 +167,32 @@ def _rm_trim(text: str, limit: int) -> str:
         return text
     cut = text[:limit].rsplit(' ', 1)[0]
     return cut or text[:limit]
+
+
+def _apply_rank_math_meta(client, nonce, post_id, meta) -> bool:
+    """Simpan meta Rank Math lewat endpoint plugin.
+
+    WordPress REST tidak mengekspos ``rank_math_*`` sebagai post meta yang
+    bisa ditulis (payload ``meta`` diabaikan diam-diam). Rank Math punya
+    endpoint sendiri; dipakai setelah post berhasil dibuat/diperbarui.
+    """
+    if not (post_id and meta):
+        return False
+    try:
+        resp = client.request(
+            'POST',
+            f'{client.wp_url}/wp-json/rankmath/v1/updateMeta',
+            nonce,
+            json={'objectType': 'post', 'objectID': int(post_id), 'meta': meta},
+        )
+        if resp.ok:
+            return True
+        _sl.log('WARNING', 'UPLOAD',
+                f'Rank Math meta HTTP {resp.status_code} untuk post {post_id}')
+    except Exception as exc:
+        _sl.log('WARNING', 'UPLOAD',
+                f'Rank Math meta gagal untuk post {post_id}: {str(exc)[:120]}')
+    return False
 
 
 def _render_rm_template(tpl: str, title: str, category: str,
@@ -566,6 +593,7 @@ def _upload_articles_to_site(site_name, articles, settings, task_prefix='upload'
     existing_titles = set()
     existing_norm_map = {}  # normalized_title -> post_id
     existing_fetch_complete = False
+    all_existing = []
     try:
         all_existing, existing_fetch_complete = _fetch_all_posts(client, nonce_or_err)
         for post in all_existing:
@@ -662,6 +690,14 @@ def _upload_articles_to_site(site_name, articles, settings, task_prefix='upload'
         if enable_backlinks:
             html_content, backlinks_used = apply_backlinks(html_content, title, authority_sites, keyword_mapping, max_backlinks)
 
+        # Tautan kontekstual ke artikel lain di situs yang sama. Memakai
+        # paragraf badan saja (class="bpf-body") agar tidak menyisip ke
+        # header, CTA, atau tautan yang sudah ada.
+        if all_existing:
+            html_content, _ = auto_internal_links(
+                html_content, all_existing, title, max_links=2
+            )
+
         source_url = article.get('link', '')
         raw_source = article.get('source', 'newsmaker')
         source_map = {'newsmaker': 'Newsmaker.id', 'detik_finance': 'Detik Finance', 'detik_tag': 'Detik Finance', 'detik': 'Detik Finance'}
@@ -706,28 +742,17 @@ def _upload_articles_to_site(site_name, articles, settings, task_prefix='upload'
         # build_advanced_schema() tetap tersedia bila nanti schema ingin di-inject
         # lewat <head> (mis. via plugin/filter), bukan ke dalam konten.
 
-        featured_img_html = ''
         featured_media_id = 0
         image_url = article.get('image_url', '')
         if image_url:
             wp_media = client.upload_image(image_url, nonce_or_err)
             if wp_media:
                 featured_media_id = wp_media.get('id', 0)
-                # WordPress REST API does not return 'html' — build it from source_url
+                # Hanya featured image. Jangan menulis blok gambar yang sama
+                # ke konten: tema yang menampilkan featured image (Newsup dan
+                # turunannya) akan menampilkan gambar itu dua kali — sekali
+                # sebagai hero, sekali lagi di badan artikel.
                 wp_img_url = wp_media.get('source_url', '')
-                if wp_img_url:
-                    details = wp_media.get('media_details', {})
-                    w = details.get('width', 1200)
-                    h = details.get('height', 675)
-                    featured_img_html = (
-                        f'<figure class="wp-block-image size-large">'
-                        f'<img src="{wp_img_url}" alt="{title}" '
-                        f'width="{w}" height="{h}" class="wp-post-image"/>'
-                        f'</figure>'
-                    )
-                    # v2.46.4: bungkus dalam blok wp:image agar tetap blok
-                    # Gutenberg di editor (bukan bagian blok classic).
-                    html_content = wp_block(featured_img_html) + '\n\n' + html_content
                 _sl.image_upload(image_url[:80], media_id=featured_media_id, success=True)
                 print(f'[scraper-img] Upload OK: media_id={featured_media_id}, wp_url={wp_img_url[:80] if wp_img_url else "(none)"}, title={title[:50]}')
             else:
@@ -761,10 +786,16 @@ def _upload_articles_to_site(site_name, articles, settings, task_prefix='upload'
             if focus_kw:
                 rm_meta['rank_math_focus_keyword'] = focus_kw
         if rm_tpl['description']:
-            rm_meta['rank_math_description'] = _rm_trim(
+            rm_meta['rank_math_description'] = _rm_trim(sanitize_meta_text(
                 _render_rm_template(rm_tpl['description'], title,
                                     article.get('category', ''), source_name,
-                                    publish_date), 160)
+                                    publish_date)), 160)
+        elif rank_math_keywords:
+            # Tanpa template: isi meta description dari ringkasan artikel.
+            # 155 karakter agar tidak dipotong di tengah kalimat oleh Google.
+            default_desc = _build_excerpt(sanitize_meta_text(content), 155)
+            if default_desc:
+                rm_meta['rank_math_description'] = default_desc
         if rm_tpl['title']:
             rm_meta['rank_math_title'] = _rm_trim(
                 _render_rm_template(rm_tpl['title'], title,
@@ -817,6 +848,8 @@ def _upload_articles_to_site(site_name, articles, settings, task_prefix='upload'
                     updated_count += 1
                     article_detail['status'] = 'updated'
                     article_detail['post_id'] = matched_post_id
+                    if rm_meta:
+                        _apply_rank_math_meta(client, nonce_or_err, matched_post_id, rm_meta)
                     _sl.upload_article(post_id=matched_post_id, title=title[:50], status='updated', seo_score=seo_score)
                 else:
                     err_body = r2.text[:200] if hasattr(r2, 'text') else ''
@@ -846,6 +879,8 @@ def _upload_articles_to_site(site_name, articles, settings, task_prefix='upload'
                                 updated_count += 1
                                 article_detail['status'] = 'updated'
                                 article_detail['post_id'] = post['id']
+                                if rm_meta:
+                                    _apply_rank_math_meta(client, nonce_or_err, post['id'], rm_meta)
                                 article_detail['seo_score'] = seo_score
                             break
             except Exception as e:
@@ -863,6 +898,9 @@ def _upload_articles_to_site(site_name, articles, settings, task_prefix='upload'
                     new_count += 1
                     article_detail['status'] = 'new'
                     article_detail['post_id'] = r.json().get('id')
+                    if rm_meta:
+                        _apply_rank_math_meta(client, nonce_or_err,
+                                              article_detail['post_id'], rm_meta)
                     # Registrasi post baru ke norm_map — melindungi artikel
                     # berjudul sama berikutnya dalam batch yang sama.
                     existing_norm_map[normalize_title(title)] = article_detail['post_id']

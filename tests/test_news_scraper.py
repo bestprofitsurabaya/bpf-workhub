@@ -415,12 +415,18 @@ class TestAutoScrapeSourceMedia:
         from scripts.auto_scrape import attach_source_image
 
         client = self._client()
-        mid, figure = attach_source_image(client, "nonce", {"image_url": ""}, "Judul")
+        mid = attach_source_image(client, "nonce", {"image_url": ""}, "Judul")
 
-        assert (mid, figure) == (0, "")
+        assert mid == 0
         client.upload_image.assert_not_called()
 
-    def test_uploaded_image_becomes_featured_and_figure(self):
+    def test_uploaded_image_becomes_featured_only(self):
+        """Gambar sumber hanya jadi featured image, tidak disisipkan ke konten.
+
+        Kalau gambar yang sama juga ditulis sebagai blok di konten, tema yang
+        menampilkan featured image (mis. Newsup) akan menampilkan gambar dua
+        kali: sekali sebagai hero, sekali lagi di badan artikel.
+        """
         from scripts.auto_scrape import attach_source_image
 
         media = {
@@ -431,14 +437,9 @@ class TestAutoScrapeSourceMedia:
         client = self._client(media)
         art = {"image_url": "https://sumber.example/news/foto.jpg"}
 
-        mid, figure = attach_source_image(client, "nonce", art, 'Emas "Naik" & Minyak')
+        mid = attach_source_image(client, "nonce", art, 'Emas "Naik" & Minyak')
 
         assert mid == 321
-        assert "wp-block-image" in figure
-        assert "foto.jpg" in figure
-        assert "width=\"1200\" height=\"675\"" in figure
-        # Tanda kutip pada judul harus di-escape agar HTML tetap valid.
-        assert 'alt="Emas &quot;Naik&quot; &amp; Minyak"' in figure
 
         # Alt text dikirim ke WordPress (SEO gambar + aksesibilitas).
         alt_call = client.request.call_args
@@ -449,11 +450,11 @@ class TestAutoScrapeSourceMedia:
         from scripts.auto_scrape import attach_source_image
 
         client = self._client(None)
-        mid, figure = attach_source_image(
+        mid = attach_source_image(
             client, "nonce", {"image_url": "https://sumber.example/x.jpg"}, "Judul"
         )
 
-        assert (mid, figure) == (0, "")
+        assert mid == 0
 
     def test_source_backlink_links_to_original(self):
         from scripts.auto_scrape import source_backlink

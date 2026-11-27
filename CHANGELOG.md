@@ -7,6 +7,25 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.135.14 — 27 November 2026 (Artikel lebih rapi: satu gambar, meta SEO, tautan internal)
+
+- Artikel hasil scraper tidak lagi menampilkan gambar yang sama dua kali.
+  Gambar sumber hanya dipasang sebagai *featured image*; blok gambar di
+  awal konten dihapus. Tema yang menampilkan featured image (Newsup dan
+  turunannya) kini menampilkan satu gambar saja.
+- Meta Rank Math benar-benar tersimpan lewat endpoint plugin Rank Math
+  (REST post meta biasa mengabaikannya): fokus keyword dari judul dan meta
+  description ringkas maksimal 155 karakter. Tanda `$` pada angka seperti
+  `US$3.641` dirapikan menjadi `USD 3.641` agar tidak hilang saat diproses.
+- Setiap artikel baru mendapat hingga dua tautan kontekstual ke artikel
+  lain di situs yang sama. Tautan hanya disisipkan di paragraf badan,
+  tidak di header, CTA, disclaimer, atau tautan yang sudah ada.
+- Artikel tanpa subjudul tetap mendapat satu H2 "Detail Perkembangan"
+  agar struktur bacaan lebih jelas.
+- Skrip pemeliharaan baru (dry-run default, cadangan saat menulis):
+  `cleanup_duplicate_featured_images.py` dan `optimize_existing_posts.py`.
+- Tidak ada perubahan skema DB, alur portal, atau cakupan PDF.
+
 ## v2.135.13 — 27 November 2026 (Tanggal tahap portal dalam bahasa Indonesia)
 
 - Waktu penyelesaian tahap di portal tidak lagi tampil sebagai

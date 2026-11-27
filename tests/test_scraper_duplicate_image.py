@@ -1,0 +1,106 @@
+"""Regresi: gambar sumber tidak boleh tampil dua kali di artikel.
+
+Scraper lama menulis gambar yang sama sebagai featured image **dan** blok
+gambar pertama di konten. Tema yang menampilkan featured image lalu
+menampilkan gambar itu dua kali. Fungsi pembersih harus hanya membuang
+blok pertama yang benar-benar sama dengan featured image.
+"""
+import sys
+import os
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+
+from modules.news_scraper.duplicate_image import (  # noqa: E402
+    strip_duplicate_featured_image,
+)
+
+FEATURED = 'https://example.com/wp-content/uploads/2026/11/foto.jpg'
+
+
+def _block(src=FEATURED):
+    return (
+        '<!-- wp:image -->\n'
+        f'<figure class="wp-block-image size-large"><img src="{src}" '
+        'alt="Judul" width="650" height="366" class="wp-post-image"/></figure>\n'
+        '<!-- /wp:image -->\n\n'
+    )
+
+
+def test_menghapus_blok_gambar_pertama_yang_sama_dengan_featured():
+    content = _block() + '<!-- wp:html -->\n<div>Isi artikel</div>\n<!-- /wp:html -->'
+
+    new, removed = strip_duplicate_featured_image(content, FEATURED)
+
+    assert removed is True
+    assert 'wp-block-image' not in new
+    assert '<!-- wp:image' not in new
+    assert new.startswith('<!-- wp:html -->')
+    assert 'Isi artikel' in new
+
+
+def test_mempertahankan_gambar_pertama_yang_berbeda():
+    content = _block('https://example.com/wp-content/uploads/lain.jpg') + '<p>Isi</p>'
+
+    new, removed = strip_duplicate_featured_image(content, FEATURED)
+
+    assert removed is False
+    assert new == content
+
+
+def test_tanpa_featured_image_tidak_mengubah_apa_pun():
+    content = _block() + '<p>Isi</p>'
+
+    new, removed = strip_duplicate_featured_image(content, '')
+
+    assert removed is False
+    assert new == content
+
+
+def test_menghapus_figure_tanpa_komentar_blok():
+    content = (
+        '<figure class="wp-block-image size-large">'
+        f'<img src="{FEATURED}" alt="Judul"/></figure>\n\n<p>Isi</p>'
+    )
+
+    new, removed = strip_duplicate_featured_image(content, FEATURED)
+
+    assert removed is True
+    assert new == '<p>Isi</p>'
+
+
+def test_mencocokkan_url_dengan_akhiran_ukuran_wordpress():
+    content = _block(
+        'https://example.com/wp-content/uploads/2026/11/foto-650x366.jpg'
+    ) + '<p>Isi</p>'
+
+    new, removed = strip_duplicate_featured_image(content, FEATURED)
+
+    assert removed is True
+    assert 'Isi' in new
+
+
+def test_tidak_menghapus_blok_dengan_lebih_dari_satu_gambar():
+    content = (
+        '<!-- wp:image -->\n'
+        '<figure class="wp-block-image size-large">'
+        f'<img src="{FEATURED}" alt="Judul"/>'
+        '<img src="https://example.com/wp-content/uploads/kedua.jpg" alt="Kedua"/>'
+        '</figure>\n'
+        '<!-- /wp:image -->\n\n<p>Isi</p>'
+    )
+
+    new, removed = strip_duplicate_featured_image(content, FEATURED)
+
+    assert removed is False
+    assert new == content
+
+
+def test_idempoten():
+    content = _block() + '<p>Isi</p>'
+    new, removed = strip_duplicate_featured_image(content, FEATURED)
+    assert removed is True
+
+    new_again, removed_again = strip_duplicate_featured_image(new, FEATURED)
+
+    assert removed_again is False
+    assert new_again == new

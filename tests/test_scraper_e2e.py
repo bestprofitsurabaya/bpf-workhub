@@ -192,6 +192,67 @@ class TestUploadFlow:
     @patch("modules.news_scraper.routes._save_json")
     @patch("modules.news_scraper.routes._log_scraper")
     @patch("modules.news_scraper.routes._save_upload_history")
+    @patch("modules.news_scraper.routes.ping_sitemap", return_value=["Google: OK"])
+    @patch("modules.news_scraper.routes.track_performance")
+    @patch("modules.news_scraper.routes.rewrite_content", side_effect=lambda c, t: c)
+    @patch("modules.news_scraper.routes.build_article_html", side_effect=lambda t, c, a, d, p: f"<article>{c}</article>")
+    @patch("modules.news_scraper.routes.seo_analyze", return_value={"seo_score": 85, "details": {}, "suggestions": []})
+    @patch("modules.news_scraper.routes.apply_backlinks", side_effect=lambda c, t, a, k, m: (c, []))
+    @patch("modules.news_scraper.routes.build_advanced_schema", return_value=[])
+    def test_uploaded_image_is_featured_not_inline(
+        self, mock_schema, mock_bl, mock_seo, mock_html, mock_rewrite,
+        mock_ping, mock_track, mock_history, mock_log, mock_save, mock_load,
+        mock_wp_client, sample_articles
+    ):
+        """Gambar sumber tidak boleh ditulis dua kali (featured + konten)."""
+        from modules.news_scraper.routes import _upload_articles_to_site
+
+        mock_load.return_value = {
+            "TestSite": {
+                "wp_url": "https://example.com/wp-json/wp/v2/posts",
+                "username": "admin",
+                "app_password": "pass",
+            }
+        }
+
+        client = mock_wp_client.return_value
+        client.login.return_value = (True, "ok")
+        client.get_posts.return_value = MagicMock(
+            status_code=200, json=MagicMock(return_value=[])
+        )
+        client.search_posts.return_value = MagicMock(
+            status_code=200, json=MagicMock(return_value=[])
+        )
+        client.create_post.return_value = MagicMock(
+            status_code=201, json=MagicMock(return_value={"id": 101})
+        )
+        client.get_or_create_tag.return_value = 10
+        client.upload_image.return_value = {
+            "id": 55,
+            "source_url": "https://example.com/wp-content/uploads/img.jpg",
+            "media_details": {"width": 650, "height": 366},
+        }
+
+        _app = flask.Flask(__name__)
+        _app.secret_key = 'test'
+        with _app.test_request_context():
+            result = _upload_articles_to_site("TestSite", sample_articles, {
+                "backlinks": False, "seo_optimize": True, "static_tags": "test"
+            })
+
+        assert result["ok"] is True
+        assert client.create_post.call_count == 2
+
+        first = client.create_post.call_args_list[0][0][0]
+        assert first["featured_media"] == 55
+        assert "img.jpg" not in first["content"]
+        assert "wp-block-image" not in first["content"]
+
+    @patch("modules.news_scraper.routes.WpClient")
+    @patch("modules.news_scraper.routes._load_json")
+    @patch("modules.news_scraper.routes._save_json")
+    @patch("modules.news_scraper.routes._log_scraper")
+    @patch("modules.news_scraper.routes._save_upload_history")
     @patch("modules.news_scraper.routes.ping_sitemap", return_value=[])
     @patch("modules.news_scraper.routes.track_performance")
     @patch("modules.news_scraper.routes.rewrite_content", side_effect=lambda c, t: c)

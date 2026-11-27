@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Hapus gambar featured yang juga ditulis ulang di awal konten artikel.
+
+Scraper lama menyimpan gambar sumber dua kali: sebagai *featured image*
+dan sebagai blok gambar pertama di konten. Tema yang menampilkan featured
+image (Newsup dan turunannya) menampilkan gambar yang sama dua kali.
+
+Skrip ini:
+- default **dry-run** (hanya melaporkan, tidak mengubah apa pun);
+- hanya menghapus blok gambar pertama bila gambarnya sama dengan featured;
+- menyimpan cadangan konten lama sebelum menulis (mode ``--apply``);
+- idempoten, jadi aman dijalankan berulang.
+
+Contoh:
+    # lihat berapa yang akan dibersihkan (tanpa menulis)
+    python3 scripts/cleanup_duplicate_featured_images.py --site "BPF Bandung"
+
+    # uji satu artikel dulu
+    python3 scripts/cleanup_duplicate_featured_images.py \\
+        --site "BPF Bandung" --post-id 31457 --apply
+
+    # bersihkan semua situs
+    python3 scripts/cleanup_duplicate_featured_images.py --apply
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from modules.news_scraper import DATA_DIR, WP_SITES_FILE  # noqa: E402
+from modules.news_scraper.duplicate_image import (  # noqa: E402
+    strip_duplicate_featured_image,
+)
+from modules.news_scraper.wp_client import WpClient  # noqa: E402
+
+_PER_PAGE = 100
+
+
+def _load_sites(path: str) -> dict:
+    with open(path, encoding='utf-8') as handle:
+        sites = json.load(handle)
+    return sites if isinstance(sites, dict) else {}
+
+
+def _embedded_featured_url(post: dict) -> str:
+    """URL featured image dari ``_embed=wp:featuredmedia`` (tanpa request tambahan)."""
+    embedded = (post.get('_embedded') or {}).get('wp:featuredmedia') or []
+    if embedded and isinstance(embedded[0], dict):
+        return embedded[0].get('source_url', '') or ''
+    return ''
+
+
+def _media_url(client: WpClient, nonce: str, media_id: int) -> str:
+    """Cadangan bila WordPress tidak mengirim featured media di ``_embedded``."""
+    resp = client.request(
+        'GET',
+        f'{client.wp_url}/wp-json/wp/v2/media/{media_id}',
+        nonce,
+        params={'_fields': 'source_url'},
+    )
+    if not resp.ok:
+        return ''
+    return (resp.json() or {}).get('source_url', '') or ''
+
+
+def _iter_posts(client: WpClient, nonce: str, post_id: int | None):
+    if post_id:
+        resp = client.request(
+            'GET',
+            f'{client.wp_url}/wp-json/wp/v2/posts/{post_id}',
+            nonce,
+            params={'context': 'edit', '_embed': 'wp:featuredmedia'},
+        )
+        if resp.ok:
+            yield resp.json()
+        else:
+            print(f'  [GAGAL] post {post_id}: HTTP {resp.status_code}')
+        return
+
+    page = 1
+    while True:
+        resp = client.get_posts(nonce, params={
+            'context': 'edit',
+            'status': 'publish',
+            'per_page': _PER_PAGE,
+            'page': page,
+            '_embed': 'wp:featuredmedia',
+        })
+        if not resp.ok:
+            # Halaman melewati jumlah halaman = akhir daftar, bukan error.
+            if resp.status_code == 400:
+                break
+            print(f'  [GAGAL] daftar post halaman {page}: HTTP {resp.status_code}')
+            break
+        posts = resp.json() or []
+        if not posts:
+            break
+        yield from posts
+        page += 1
+
+
+def _backup(handle, site: str, post: dict, featured_url: str, old: str, new: str) -> None:
+    handle.write(json.dumps({
+        'timestamp': datetime.now().isoformat(timespec='seconds'),
+        'site': site,
+        'post_id': post.get('id'),
+        'link': post.get('link'),
+        'featured_media': post.get('featured_media'),
+        'featured_url': featured_url,
+        'old_content': old,
+        'new_content': new,
+    }, ensure_ascii=False) + '\n')
+    handle.flush()
+
+
+def _process_site(name: str, cfg: dict, args, backup_handle) -> tuple[int, int, int]:
+    client = WpClient(cfg.get('wp_url', ''), cfg.get('username', ''),
+                      cfg.get('app_password', ''))
+    ok, message = client.login()
+    if not ok:
+        print(f'{name}: login gagal — {message}')
+        return 0, 0, 1
+
+    scanned = candidates = changed = failed = 0
+    for post in _iter_posts(client, message, args.post_id):
+        scanned += 1
+        post_id = post.get('id')
+        media_id = int(post.get('featured_media') or 0)
+        raw = (post.get('content') or {}).get('raw') or ''
+        if not (post_id and media_id and raw):
+            continue
+
+        featured_url = _embedded_featured_url(post) or _media_url(client, message, media_id)
+        if not featured_url:
+            continue
+
+        new_content, removed = strip_duplicate_featured_image(raw, featured_url)
+        if not removed:
+            continue
+
+        candidates += 1
+        title = ((post.get('title') or {}).get('raw') or '')[:70]
+        if not args.apply:
+            print(f'  [DRY] {name} | post={post_id} | {title}')
+        else:
+            _backup(backup_handle, name, post, featured_url, raw, new_content)
+            resp = client.update_post(post_id, {'content': new_content}, message)
+            if resp.ok:
+                changed += 1
+                print(f'  [OK]  {name} | post={post_id} | {title}')
+            else:
+                failed += 1
+                print(f'  [GAGAL] {name} | post={post_id} | HTTP {resp.status_code}')
+            time.sleep(0.25)
+
+        if args.limit and candidates >= args.limit:
+            break
+
+    print(f'{name}: dipindai={scanned} kandidat={candidates} '
+          f'diubah={changed} gagal={failed}')
+    return scanned, candidates, failed
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--site', action='append', default=[],
+                        help='nama situs di wp_sites.json (boleh diulang; default semua)')
+    parser.add_argument('--post-id', type=int, default=None,
+                        help='hanya satu post (untuk uji coba)')
+    parser.add_argument('--limit', type=int, default=0,
+                        help='maksimal kandidat yang diubah per situs (0 = semua)')
+    parser.add_argument('--apply', action='store_true',
+                        help='tulis perubahan (default hanya dry-run)')
+    parser.add_argument('--data-file', default=WP_SITES_FILE,
+                        help='path wp_sites.json')
+    parser.add_argument('--backup-dir', default=os.path.join(DATA_DIR, 'backups'),
+                        help='folder cadangan konten lama saat --apply')
+    args = parser.parse_args()
+
+    if args.post_id and not args.site:
+        parser.error('--post-id memerlukan --site agar tidak mengubah situs lain')
+
+    sites = _load_sites(args.data_file)
+    selected = args.site or list(sites)
+    missing = [name for name in selected if name not in sites]
+    if missing:
+        print(f'Situs tidak ditemukan: {", ".join(missing)}')
+        return 2
+
+    backup_handle = None
+    if args.apply:
+        os.makedirs(args.backup_dir, exist_ok=True)
+        stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
+        backup_path = os.path.join(args.backup_dir, f'cleanup-{stamp}.jsonl')
+        backup_handle = open(backup_path, 'w', encoding='utf-8')
+        print(f'Cadangan: {backup_path}')
+
+    total_failed = 0
+    try:
+        for name in selected:
+            _, _, failed = _process_site(name, sites[name], args, backup_handle)
+            total_failed += failed
+    finally:
+        if backup_handle:
+            backup_handle.close()
+
+    if not args.apply:
+        print('\nMode dry-run. Tambahkan --apply untuk menulis perubahan.')
+    return 1 if total_failed else 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

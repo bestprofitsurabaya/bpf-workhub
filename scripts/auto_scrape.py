@@ -17,10 +17,11 @@ AKAN di-upload tanpa menulis apa pun ke WordPress.
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timedelta
-from html import escape as html_escape
+from html import escape as html_escape, unescape as html_unescape
 
 sys.path.insert(0, '/app')
 
@@ -28,9 +29,13 @@ from modules.news_scraper.scraper_engine import scrape_newsmaker, fetch_article_
 from modules.news_scraper.wp_client import WpClient
 from modules.news_scraper.seo_optimizer import (
     rewrite_content, build_article_html, seo_analyze,
-    apply_backlinks, normalize_title, wp_block
+    apply_backlinks, auto_internal_links, normalize_title, wp_block,
+    sanitize_meta_text,
 )
-from modules.news_scraper.routes import _fetch_all_posts, _build_excerpt
+from modules.news_scraper.routes import (
+    _fetch_all_posts, _build_excerpt, _focus_keyword_from_title,
+    _apply_rank_math_meta,
+)
 from modules.news_scraper import WP_SITES_FILE, BACKLINKS_FILE, DEFAULT_AUTHORITY_SITES, DEFAULT_KEYWORD_MAPPING
 from modules.news_scraper.scraper_logger import get_logger
 
@@ -43,6 +48,41 @@ def load_json(p, d):
             return json.load(f)
     except Exception:
         return d
+
+
+def build_rank_math_meta(title, content):
+    """Meta Rank Math untuk artikel baru: fokus keyword + description.
+
+    Fokus keyword diturunkan dari judul; description dari ringkasan artikel
+    dan dipotong <= 155 karakter agar tidak terpotong di tengah kalimat
+    pada hasil pencarian. Bila Rank Math tidak aktif, pemanggil menghapus
+    ``meta`` dari payload (fallback 400 ``rest_invalid_param``).
+    """
+    meta = {}
+    focus = _focus_keyword_from_title(title)
+    if focus:
+        meta['rank_math_focus_keyword'] = focus
+    desc = _build_excerpt(sanitize_meta_text(content), 155)
+    if desc:
+        meta['rank_math_description'] = desc
+    return meta
+
+
+def internal_link_candidates(posts):
+    """Ubah post WordPress menjadi kandidat tautan internal.
+
+    Input dari REST API memakai ``title.rendered`` (bisa mengandung entitas
+    HTML); output memakai ``title`` polos + ``link`` sesuai kontrak
+    :func:`auto_internal_links`.
+    """
+    candidates = []
+    for post in posts or []:
+        raw = (post.get('title') or {}).get('rendered') or ''
+        title = html_unescape(re.sub(r'<[^>]+>', '', raw)).strip()
+        link = (post.get('link') or '').strip()
+        if title and link:
+            candidates.append({'title': title, 'link': link})
+    return candidates
 
 
 def filter_recent(articles, max_age_days, now=None):
@@ -76,26 +116,25 @@ def attach_source_image(client, nonce, article, title):
 
     Foto diambil dari ``article['image_url']`` (og:image halaman sumber),
     jadi yang tampil di kartu/artikel adalah gambar berita aslinya — bukan
-    stok atau logo. Mengembalikan ``(media_id, figure_html)``; ``(0, '')``
-    bila artikel tidak punya gambar atau unggahan gagal (alur tetap jalan).
+    stok atau logo. Mengembalikan ``media_id``; ``0`` bila artikel tidak
+    punya gambar atau unggahan gagal (alur tetap jalan).
+
+    Gambar **tidak** disisipkan ke konten. Tema yang menampilkan featured
+    image (Newsup dan turunannya) akan menampilkan gambar yang sama dua kali
+    bila blok gambar juga ditulis di badan artikel.
     """
     url = (article.get('image_url') or '').strip()
     if not url:
-        return 0, ''
+        return 0
 
     media = client.upload_image(url, nonce)
     if not media:
         _sl.log('WARNING', 'AUTO', f'Gambar sumber gagal diunggah: {url[:100]}')
-        return 0, ''
+        return 0
 
     media_id = int(media.get('id') or 0)
-    src = media.get('source_url') or ''
-    if not (media_id and src):
-        return 0, ''
-
-    details = media.get('media_details') or {}
-    width = int(details.get('width') or 1200)
-    height = int(details.get('height') or 675)
+    if not media_id:
+        return 0
 
     # Alt text = judul artikel (SEO gambar + aksesibilitas pembaca layar).
     try:
@@ -104,14 +143,7 @@ def attach_source_image(client, nonce, article, title):
     except Exception:
         _sl.log('WARNING', 'AUTO', f'Alt text gagal disetel untuk media {media_id}')
 
-    figure = wp_block(
-        '<figure class="wp-block-image size-large">'
-        f'<img src="{html_escape(src, quote=True)}" '
-        f'alt="{html_escape(title, quote=True)}" '
-        f'width="{width}" height="{height}" class="wp-post-image"/>'
-        '</figure>'
-    )
-    return media_id, figure
+    return media_id
 
 
 def source_backlink(article):
@@ -226,6 +258,7 @@ def main():
             nt = normalize_title(p.get('title', {}).get('rendered', ''))
             if nt:
                 existing[nt] = p.get('id')
+        link_candidates = internal_link_candidates(existing_posts)
         if not complete:
             _sl.log('WARNING', 'AUTO',
                     f'{site_name}: paginasi existing TIDAK lengkap '
@@ -251,12 +284,14 @@ def main():
             html = build_article_html(title, content, art, pd, pt)
             a = seo_analyze(html, title)
             html, _ = apply_backlinks(html, title, auth, km, 3)
+            if link_candidates:
+                html, _ = auto_internal_links(html, link_candidates, title, max_links=2)
 
             # Foto + atribusi sumber: kartu berita butuh gambar, dan Google
             # News/Discover hanya menampilkan artikel yang punya gambar.
-            featured_media_id, figure_html = attach_source_image(client, msg, art, title)
-            if figure_html:
-                html = figure_html + '\n\n' + html
+            # Gambar hanya dipasang sebagai featured image — tidak ditulis
+            # ulang di konten agar tema tidak menampilkannya dua kali.
+            featured_media_id = attach_source_image(client, msg, art, title)
             backlink_html = source_backlink(art)
             if backlink_html:
                 html = html.rstrip() + '\n\n' + backlink_html
@@ -277,6 +312,7 @@ def main():
             nt = normalize_title(title)
             is_dup = nt in existing
             pid = existing.get(nt)
+            rm_meta = build_rank_math_meta(title, content)
 
             try:
                 post_data = {'title': title, 'content': html,
@@ -285,6 +321,8 @@ def main():
                              'status': 'publish',
                              'date': f'{pd}T{pt}:00', 'tags': tids,
                              'featured_media': featured_media_id}
+                if rm_meta:
+                    post_data['meta'] = rm_meta
 
                 if len(html.encode('utf-8')) > 120 * 1024:
                     se = html.rfind('<!-- BPF CTA Widget -->')
@@ -294,17 +332,34 @@ def main():
                     post_data['content'] = html
 
                 if is_dup and pid:
-                    r = client.update_post(pid, {'content': html, 'tags': tids}, msg)
+                    update_data = {'content': html, 'tags': tids}
+                    if rm_meta:
+                        update_data['meta'] = rm_meta
+                    r = client.update_post(pid, update_data, msg)
+                    if r.status_code == 400 and rm_meta \
+                            and 'rest_invalid_param' in (getattr(r, 'text', '') or ''):
+                        # Rank Math nonaktif/versi lama → ulangi tanpa meta.
+                        update_data.pop('meta', None)
+                        r = client.update_post(pid, update_data, msg)
                     if r.status_code == 200:
                         site_upd += 1
+                        if rm_meta:
+                            _apply_rank_math_meta(client, msg, pid, rm_meta)
                     else:
                         site_err += 1
                 elif not is_dup:
                     r = client.create_post(post_data, msg)
+                    if r.status_code == 400 and post_data.get('meta') \
+                            and 'rest_invalid_param' in (getattr(r, 'text', '') or ''):
+                        post_data_wo = {k: v for k, v in post_data.items() if k != 'meta'}
+                        r = client.create_post(post_data_wo, msg)
                     if r.status_code == 201:
                         site_new += 1
                         # Registrasi post baru → judul sama berikutnya tidak di-create lagi.
-                        existing[nt] = r.json().get('id')
+                        new_id = r.json().get('id')
+                        existing[nt] = new_id
+                        if rm_meta:
+                            _apply_rank_math_meta(client, msg, new_id, rm_meta)
                     else:
                         site_err += 1
                 time.sleep(0.3)
