@@ -387,6 +387,24 @@ def get_anchor_text(keyword: str) -> str:
     return keyword
 
 
+def _replace_keyword_outside_links(content: str, keyword: str,
+                                   anchor_html: str) -> Tuple[str, bool]:
+    """Ganti satu kemunculan keyword yang bukan bagian dari tag/tautan.
+
+    ``apply_backlinks`` dulu memakai regex yang bisa menyisipkan ``<a>`` di
+    dalam ``<a>`` yang sudah ada (mis. teks "Newsmaker.id" di baris sumber),
+    menghasilkan anchor bersarang yang tidak valid. Fungsi ini melewati
+    posisi di dalam tag dan di dalam elemen ``<a>``.
+    """
+    pattern = re.compile(r'\b' + re.escape(keyword) + r'\b', re.I)
+    for match in pattern.finditer(content):
+        pos = match.start()
+        if _inside_tag(content, pos) or _inside_element(content, pos, 'a'):
+            continue
+        return content[:pos] + anchor_html + content[match.end():], True
+    return content, False
+
+
 def apply_backlinks(
     content: str,
     title: str,
@@ -426,13 +444,11 @@ def apply_backlinks(
         if site_name in authority_sites:
             url = authority_sites[site_name]
             anchor = get_anchor_text(kw)
-            pattern = r'\b' + re.escape(kw) + r'\b(?![^<]*>)'
-            content = re.sub(
-                pattern,
-                f'<a href="{url}" target="_blank" rel="nofollow sponsored">{anchor}</a>',
-                content, count=1, flags=re.IGNORECASE,
-            )
-            used.append(f"{anchor} → {site_name}")
+            link = (f'<a href="{url}" target="_blank" '
+                    f'rel="nofollow sponsored">{anchor}</a>')
+            content, replaced = _replace_keyword_outside_links(content, kw, link)
+            if replaced:
+                used.append(f"{anchor} → {site_name}")
 
     # Insert external authority backlinks
     random.shuffle(matched_ext)
@@ -440,13 +456,10 @@ def apply_backlinks(
         if site_name in authority_sites:
             url = authority_sites[site_name]
             anchor = get_anchor_text(kw)
-            pattern = r'\b' + re.escape(kw) + r'\b(?![^<]*>)'
-            content = re.sub(
-                pattern,
-                f'<a href="{url}" target="_blank" rel="nofollow">{anchor}</a>',
-                content, count=1, flags=re.IGNORECASE,
-            )
-            used.append(f"{anchor} → {site_name}")
+            link = f'<a href="{url}" target="_blank" rel="nofollow">{anchor}</a>'
+            content, replaced = _replace_keyword_outside_links(content, kw, link)
+            if replaced:
+                used.append(f"{anchor} → {site_name}")
 
     # Add BPF CTA sidebar widget at bottom of article
     cta_html = build_bpf_cta_widget()

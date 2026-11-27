@@ -7,6 +7,17 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.135.15 — 27 November 2026 (Pembersih gambar lama + tautan sumber yang valid)
+
+- Pembersih gambar dobel kini mengenali format paling lama: tag `<img>`
+  telanjang di awal konten. Sebelumnya hanya blok `<figure>`/Gutenberg yang
+  terdeteksi, sehingga beberapa artikel lama masih menyimpan gambar featured
+  di dalam konten.
+- Tautan otoritas tidak lagi disisipkan di dalam tautan yang sudah ada.
+  Baris "Sumber: Newsmaker.id" bisa menghasilkan `<a>` bersarang yang tidak
+  valid; kini hanya teks di luar tautan yang ditautkan.
+- Tidak ada perubahan skema DB, alur portal, atau cakupan PDF.
+
 ## v2.135.14 — 27 November 2026 (Artikel lebih rapi: satu gambar, meta SEO, tautan internal)
 
 - Artikel hasil scraper tidak lagi menampilkan gambar yang sama dua kali.

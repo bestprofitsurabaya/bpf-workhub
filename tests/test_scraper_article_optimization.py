@@ -8,6 +8,7 @@ Perubahan v2.135.14:
 """
 import sys
 import os
+import re
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
@@ -155,6 +156,39 @@ class TestAutoInternalLinks:
         assert len(first_inserted) == 1
         assert second_inserted == []
         assert second_html == first_html
+
+
+class TestApplyBacklinks:
+    def test_tidak_menyisipkan_tautan_di_dalam_tautan_lain(self):
+        from modules.news_scraper.seo_optimizer import apply_backlinks
+
+        html = ('<p>Sumber: <a href="https://newsmaker.id/berita">'
+                'Newsmaker.id</a></p>')
+        authority = {'Newsmaker': 'https://www.newsmaker.id/'}
+
+        new_html, used = apply_backlinks(
+            html, 'Judul Lain', authority, {'Newsmaker': 'Newsmaker'}, 3
+        )
+
+        assert used == []
+        assert 'newsmaker.id/berita' in new_html
+        # Tidak boleh ada <a> di dalam <a> (HTML tidak valid).
+        assert not re.search(
+            r'<a\b[^>]*>(?:(?!</a>).)*<a\b', new_html, re.S
+        )
+
+    def test_tetap_menautkan_keyword_di_teks_biasa(self):
+        from modules.news_scraper.seo_optimizer import apply_backlinks
+
+        html = '<p>Berita ini membahas Newsmaker secara umum.</p>'
+        authority = {'Newsmaker': 'https://www.newsmaker.id/'}
+
+        new_html, used = apply_backlinks(
+            html, 'Judul Lain', authority, {'Newsmaker': 'Newsmaker'}, 3
+        )
+
+        assert len(used) == 1
+        assert '<a href="https://www.newsmaker.id/"' in new_html
 
 
 class TestAutoScrapeMeta:

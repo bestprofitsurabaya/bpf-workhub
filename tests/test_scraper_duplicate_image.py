@@ -95,6 +95,33 @@ def test_tidak_menghapus_blok_dengan_lebih_dari_satu_gambar():
     assert new == content
 
 
+def test_menghapus_tag_img_telanjang_di_awal_konten():
+    content = (
+        f'<img src="{FEATURED}" alt="Judul" '
+        'style="display:block; margin:auto;" />\n'
+        '<script type="application/ld+json">{"@type": "Article"}</script>'
+        '<p>Isi</p>'
+    )
+
+    new, removed = strip_duplicate_featured_image(content, FEATURED)
+
+    assert removed is True
+    assert new.startswith('<script')
+    assert 'Isi' in new
+
+
+def test_tag_img_telanjang_yang_berbeda_dibiarkan():
+    content = (
+        '<img src="https://example.com/wp-content/uploads/lain.jpg" alt="Lain"/>'
+        '<p>Isi</p>'
+    )
+
+    new, removed = strip_duplicate_featured_image(content, FEATURED)
+
+    assert removed is False
+    assert new == content
+
+
 def test_idempoten():
     content = _block() + '<p>Isi</p>'
     new, removed = strip_duplicate_featured_image(content, FEATURED)

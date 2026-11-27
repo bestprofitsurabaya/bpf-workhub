@@ -18,6 +18,7 @@ _IMG_SRC_RE = re.compile(r'<img\b[^>]*\bsrc=["\']([^"\']+)["\']', re.I)
 _LEADING_FIGURE_RE = re.compile(
     r'^<figure\b[^>]*class=["\'][^"\']*\bwp-block-image\b', re.I
 )
+_LEADING_IMG_RE = re.compile(r'^<img\b[^>]*>', re.I)
 _IMAGE_BLOCK_OPEN = '<!-- wp:image'
 _IMAGE_BLOCK_CLOSE = '<!-- /wp:image -->'
 
@@ -88,6 +89,13 @@ def strip_duplicate_featured_image(content: str, featured_url: str) -> tuple[str
         if not _matching_single_image(block, featured_url):
             return content, False
         rest = body[close_at + len('</figure>'):]
+        return rest.lstrip('\r\n\t '), True
+
+    # Bentuk paling lama: tag <img> telanjang di awal konten (tanpa figure
+    # atau komentar blok). Hanya dihapus bila gambarnya sama dengan featured.
+    match = _LEADING_IMG_RE.match(body)
+    if match and _matching_single_image(match.group(0), featured_url):
+        rest = body[match.end():]
         return rest.lstrip('\r\n\t '), True
 
     return content, False
