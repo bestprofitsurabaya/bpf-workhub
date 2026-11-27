@@ -39,7 +39,10 @@ from modules.news_scraper.duplicate_image import (  # noqa: E402
 )
 from modules.news_scraper.wp_client import WpClient  # noqa: E402
 
-_PER_PAGE = 100
+#: Halaman kecil supaya respons tidak terlalu berat (host pernah membalas 507).
+_PER_PAGE = 50
+#: Hanya field yang dipakai — memangkas ukuran respons daftar post.
+_LIST_FIELDS = 'id,title,content,featured_media,link,_embedded'
 #: Kode yang biasanya sementara: batas laju host atau penyimpanan sesaat.
 _RETRY_STATUS = {429, 500, 502, 503, 504, 507}
 
@@ -74,7 +77,7 @@ def _media_url(client: WpClient, nonce: str, media_id: int) -> str:
     return (resp.json() or {}).get('source_url', '') or ''
 
 
-def _with_retry(call, what: str, attempts: int = 4, delay: float = 5.0):
+def _with_retry(call, what: str, attempts: int = 4, delay: float = 3.0):
     """Jalankan ``call`` dan ulangi bila host membalas 5xx/429 sesaat.
 
     Hosting Surabaya pernah membalas HTTP 507 saat daftar post sedang berat;
@@ -125,6 +128,7 @@ def _iter_posts(client: WpClient, nonce: str, post_id: int | None):
                 'per_page': _PER_PAGE,
                 'page': page,
                 '_embed': 'wp:featuredmedia',
+                '_fields': _LIST_FIELDS,
             }),
             f'daftar post halaman {page}',
         )
@@ -139,6 +143,19 @@ def _iter_posts(client: WpClient, nonce: str, post_id: int | None):
             break
         yield from posts
         page += 1
+
+
+def _in_range(post_id: int, min_id: int | None, max_id: int | None) -> bool:
+    """True bila ``post_id`` termasuk rentang yang diminta.
+
+    Dipakai untuk membagi pembersihan besar menjadi beberapa putaran tanpa
+    memproses ulang artikel yang sama.
+    """
+    if max_id and post_id >= max_id:
+        return False
+    if min_id and post_id < min_id:
+        return False
+    return True
 
 
 def _backup(handle, site: str, post: dict, featured_url: str, old: str, new: str) -> None:
@@ -167,6 +184,10 @@ def _process_site(name: str, cfg: dict, args, backup_handle) -> tuple[int, int, 
     for post in _iter_posts(client, message, args.post_id):
         scanned += 1
         post_id = post.get('id')
+        if post_id and not _in_range(post_id, args.min_id, args.max_id):
+            # Sudah diproses pada putaran sebelumnya atau sengaja dilewati
+            # (dikerjakan proses lain).
+            continue
         media_id = int(post.get('featured_media') or 0)
         raw = (post.get('content') or {}).get('raw') or ''
         if not (post_id and media_id and raw):
@@ -224,6 +245,10 @@ def main() -> int:
                         help='hanya satu post (untuk uji coba)')
     parser.add_argument('--limit', type=int, default=0,
                         help='maksimal kandidat yang diubah per situs (0 = semua)')
+    parser.add_argument('--max-id', type=int, default=None,
+                        help='lanjutkan dari artikel lama: lewati post dengan id >= nilai ini')
+    parser.add_argument('--min-id', type=int, default=None,
+                        help='batasi ke artikel lama: lewati post dengan id < nilai ini')
     parser.add_argument('--apply', action='store_true',
                         help='tulis perubahan (default hanya dry-run)')
     parser.add_argument('--data-file', default=WP_SITES_FILE,
@@ -246,7 +271,8 @@ def main() -> int:
     if args.apply:
         os.makedirs(args.backup_dir, exist_ok=True)
         stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-        backup_path = os.path.join(args.backup_dir, f'cleanup-{stamp}.jsonl')
+        backup_path = os.path.join(
+            args.backup_dir, f'cleanup-{stamp}-{os.getpid()}.jsonl')
         backup_handle = open(backup_path, 'w', encoding='utf-8')
         print(f'Cadangan: {backup_path}')
 

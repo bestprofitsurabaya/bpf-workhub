@@ -7,6 +7,16 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.135.17 — 27 November 2026 (Pembersihan artikel bertahap dan bisa dilanjutkan)
+
+- Skrip pembersih gambar dobel kini mengambil halaman lebih kecil (50
+  artikel) dengan field seperlunya, sehingga host tidak kelebihan beban.
+- Opsi baru `--min-id` dan `--max-id` untuk membagi pembersihan besar
+  menjadi beberapa putaran yang bisa dilanjutkan tanpa memproses ulang.
+- Nama berkas cadangan kini unik per proses, jadi dua proses paralel tidak
+  saling menimpa.
+- Tidak ada perubahan pada kode aplikasi, skema DB, alur portal, atau PDF.
+
 ## v2.135.16 — 27 November 2026 (Pembersih artikel tahan gangguan jaringan)
 
 - Skrip pembersih gambar dobel kini mencoba ulang saat hosting membalas

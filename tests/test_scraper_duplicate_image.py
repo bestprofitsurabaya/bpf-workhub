@@ -169,6 +169,23 @@ def test_pembersih_tidak_mengulang_galat_permanen(monkeypatch):
     assert len(calls) == 1
 
 
+def test_pembersih_rentang_id():
+    from scripts.cleanup_duplicate_featured_images import _in_range
+
+    # Tanpa batas: semua artikel ikut.
+    assert _in_range(100, None, None)
+    # Batas atas: artikel baru (sudah diproses) dilewati.
+    assert _in_range(99, None, 100)
+    assert not _in_range(100, None, 100)
+    # Batas bawah: artikel sangat lama dilewati.
+    assert _in_range(100, 100, None)
+    assert not _in_range(99, 100, None)
+    # Rentang dua sisi.
+    assert _in_range(150, 100, 200)
+    assert not _in_range(99, 100, 200)
+    assert not _in_range(200, 100, 200)
+
+
 def test_idempoten():
     content = _block() + '<p>Isi</p>'
     new, removed = strip_duplicate_featured_image(content, FEATURED)
