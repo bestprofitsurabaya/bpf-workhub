@@ -7,6 +7,14 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.135.19 — 28 November 2026 (Daftar artikel kembali menyertakan featured media)
+
+- Perbaikan: parameter `_fields` pada daftar artikel ternyata membuang
+  `_embedded`, sehingga tiap artikel memicu satu permintaan media tambahan
+  (≈9.700 permintaan per pemindaian penuh) dan memicu pembatasan laju host.
+  Parameter itu dihapus; `_embed=wp:featuredmedia` kembali bekerja.
+- Tidak ada perubahan pada kode aplikasi, skema DB, alur portal, atau PDF.
+
 ## v2.135.18 — 27 November 2026 (Jeda permintaan agar host tidak membatasi laju)
 
 - Opsi `--delay` (default 0,5 detik) mengatur jeda antar halaman dan antar

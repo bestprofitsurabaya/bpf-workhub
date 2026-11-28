@@ -217,6 +217,40 @@ def test_pembersih_jeda_antar_halaman(monkeypatch):
     assert slept == [0.7]
 
 
+def test_pembersih_meminta_embedded_tanpa_fields(monkeypatch):
+    from scripts.cleanup_duplicate_featured_images import _iter_posts
+
+    seen = {}
+
+    class _Resp:
+        ok = True
+        status_code = 200
+
+        def __init__(self, data):
+            self._data = data
+
+        def json(self):
+            return self._data
+
+    class _Client:
+        wp_url = 'https://contoh.test'
+
+        def get_posts(self, nonce, params=None):
+            seen.update(params)
+            return _Resp([{'id': 1}] if params['page'] == 1 else [])
+
+    monkeypatch.setattr(
+        'scripts.cleanup_duplicate_featured_images.time.sleep',
+        lambda s: None,
+    )
+    list(_iter_posts(_Client(), 'n', None, delay=0))
+
+    # _embed wajib ada agar featured media ikut, _fields tidak boleh dipakai
+    # karena membuang _embedded dan memicu permintaan media per artikel.
+    assert seen.get('_embed') == 'wp:featuredmedia'
+    assert '_fields' not in seen
+
+
 def test_idempoten():
     content = _block() + '<p>Isi</p>'
     new, removed = strip_duplicate_featured_image(content, FEATURED)

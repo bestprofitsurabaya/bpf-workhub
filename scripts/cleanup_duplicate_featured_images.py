@@ -41,8 +41,6 @@ from modules.news_scraper.wp_client import WpClient  # noqa: E402
 
 #: Halaman kecil supaya respons tidak terlalu berat (host pernah membalas 507).
 _PER_PAGE = 50
-#: Hanya field yang dipakai — memangkas ukuran respons daftar post.
-_LIST_FIELDS = 'id,title,content,featured_media,link,_embedded'
 #: Kode yang biasanya sementara: batas laju host atau penyimpanan sesaat.
 _RETRY_STATUS = {429, 500, 502, 503, 504, 507}
 
@@ -128,8 +126,9 @@ def _iter_posts(client: WpClient, nonce: str, post_id: int | None,
                 'status': 'publish',
                 'per_page': _PER_PAGE,
                 'page': page,
+                # Jangan pakai _fields: parameter itu membuang _embedded,
+                # sehingga tiap artikel memicu permintaan media tambahan.
                 '_embed': 'wp:featuredmedia',
-                '_fields': _LIST_FIELDS,
             }),
             f'daftar post halaman {page}',
         )
