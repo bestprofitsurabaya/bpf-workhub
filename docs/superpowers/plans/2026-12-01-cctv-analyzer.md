@@ -51,7 +51,7 @@ Angka yang **tidak boleh ditebak** (sudah diuji 1 Des 2026):
 | Frame rate arsip | 16 fps dari SPS; 9.600 frame = 600 detik |
 | Keyframe | tiap 10 detik |
 | Ukuran file 10 menit | ~869 KB; unduh ~31 detik |
-| DVRIP | header 16 byte `<BB2xII2xHI`, payload JSON + `\x0a\x00` |
+| DVRIP | header 20 byte `<BB2xII2xHI`, payload JSON + `\x0a\x00` |
 | Kanal DVRIP | 0-based; folder arsip & RTSP 1-based |
 | Model | Tiny YOLOv3-11, input 256×256, RGB 0–1 |
 | Deteksi @256 | 93 ms/frame (1 core logis) |

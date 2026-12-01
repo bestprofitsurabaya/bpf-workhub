@@ -487,7 +487,7 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 
 ## Lampiran A — DVRIP yang sudah terbukti (baca-saja, 1 Des 2026)
 
-Header 16 byte: `<BB2xII2xHI` = `FF`, versi, session ID, sequence, msg ID,
+Header 20 byte: `<BB2xII2xHI` = `FF`, versi, session ID, sequence, msg ID,
 panjang payload. Payload = JSON + `\x0a\x00`. Semua nilai di bawah sudah
 diuji pada kedua perangkat.
 
