@@ -67,3 +67,20 @@ def test_login_rejected_raises():
     c = dvrip.DvrClient('h', connect=lambda *a, **k: FakeSock([raw]))
     with pytest.raises(dvrip.AuthError):
         c.login('u', 'bad')
+
+
+def test_query_files_sends_1440():
+    from datetime import datetime
+    payload = json.dumps({
+        'Ret': 100,
+        'OPFileQuery': [{'FileName': '/x.h264',
+                         'BeginTime': '2026-11-27 19:00:00',
+                         'EndTime': '2026-11-27 19:10:00'}],
+    }).encode() + b'\x0a\x00'
+    raw = struct.pack(dvrip.HEADER_FMT, 0xFF, 0, 0, 0, 1440, len(payload)) + payload
+    s = FakeSock([raw])
+    c = dvrip.DvrClient('h', connect=lambda *a, **k: s)
+    files = c.query_files(19, datetime(2026, 11, 27, 19, 0),
+                          datetime(2026, 11, 27, 19, 10))
+    assert files[0]['FileName'] == '/x.h264'
+    assert struct.unpack(dvrip.HEADER_FMT, s.sent[0][:dvrip.HEADER_LEN])[4] == 1440

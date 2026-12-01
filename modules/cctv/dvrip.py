@@ -10,6 +10,7 @@ import socket
 import struct
 import time
 from dataclasses import dataclass
+from datetime import datetime
 
 HEADER_FMT = '<BB2xII2xHI'
 HEADER_LEN = struct.calcsize(HEADER_FMT)
@@ -177,3 +178,22 @@ class DvrClient:
             else:
                 titles.append('')
         return titles
+
+    def query_files(self, channel_index: int, begin: datetime,
+                    end: datetime) -> list[dict]:
+        self.send(1440, {
+            'Name': 'OPFileQuery',
+            'SessionID': self.session_ref(),
+            'OPFileQuery': {
+                'BeginTime': begin.strftime('%Y-%m-%d %H:%M:%S'),
+                'Channel': int(channel_index),
+                'DriverTypeMask': '0x0000FFFF',
+                'EndTime': end.strftime('%Y-%m-%d %H:%M:%S'),
+                'Event': '*',
+                'StreamType': '0x00000000',
+                'Type': 'h264',
+            },
+        })
+        data = self.recv_json()
+        files = data.get('OPFileQuery', [])
+        return files if isinstance(files, list) else []
