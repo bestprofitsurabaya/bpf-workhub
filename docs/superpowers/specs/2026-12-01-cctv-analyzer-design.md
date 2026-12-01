@@ -184,10 +184,13 @@ Fase yang terlihat pengguna:
 waktu lokal `Asia/Jakarta`, `Type: h264`.
 
 - Rentang maksimum per job: **60 menit** (env `CCTV_MAX_WINDOW_MIN`).
-- UI menampilkan file yang ditemukan (`[R]` kontinu, `[M]` kejadian) beserta
-  perkiraan ukuran/waktu sebelum pengguna menekan unduh.
+- UI menampilkan segmen yang ditemukan (`[R]` kontinu, `[M]` kejadian) dengan
+  jam mulai–selesai dan jumlah file. **Jangan menampilkan ukuran file dari
+  `FileLength`**: pada uji, file 10 menit (869 KB) dilaporkan `0x1B8A`
+  (7 KB), jadi nilai itu tidak dapat dipercaya.
 - Jika `[M]` tersedia untuk rentang itu, segmen kejadian ditawarkan sebagai
-  kandidat lebih dulu; ini bisa mempersingkat analisis secara besar.
+  kandidat lebih dulu; saat ini tidak ditemukan, jadi alur tidak bergantung
+  padanya.
 - Tidak ada rekaman → pesan jelas, bukan error 500.
 
 ### 2. Unduh file arsip
@@ -214,11 +217,15 @@ waktu lokal `Asia/Jakarta`, `Type: h264`.
 ### 3. Susun MP4 dan potong ke rentang
 
 - Mux `-framerate 16 -i source.h264 -c:v copy` (16 fps dari SPS; bukan 25).
-- Hitung `offset = BeginTime(file pertama) - requested_begin` dan
-  `durasi = requested_end - requested_begin`. Potong dengan
-  `-ss <offset> -t <durasi> -c copy -movflags +faststart`. Karena sumber sudah
-  dimux, potongan berbasis waktu akurat dan tetap diawali keyframe.
-- Verifikasi ffprobe: durasi ≈ rentang, resolusi tetap, `avc1` + `faststart`.
+- Hitung `offset = requested_begin - BeginTime(file pertama)`. Sumber punya
+  keyframe tiap **10 detik**, dan `-ss` + `-c copy` hanya bisa mulai di
+  keyframe. Karena itu pilih `actual_start` = keyframe terdekat **sebelum**
+  offset (via `ffprobe -skip_frame nokey`), lalu
+  `-ss <actual_start> -t <requested_end - actual_start>`.
+  Akibatnya klip bisa dimulai hingga 10 detik lebih awal; `actual_start`
+  disimpan dan dipakai untuk menghitung waktu momen, dan UI memberi catatan.
+- Verifikasi ffprobe: durasi ≈ rentang (+ pre-roll), resolusi tetap, `avc1` +
+  `faststart`.
 - Bila `-c copy` tidak bisa diputar/seek, ulangi dengan
   `-c:v libx264 -crf 20 -preset veryfast` pada resolusi sumber.
 - Audio tidak ditambahkan: arsip DVRIP tidak membawa audio dan uji MP4
@@ -243,28 +250,36 @@ Fallback snapshot: frame pertama dari klip yang sudah diunduh.
 agar tidak butuh OpenCV:
 `fps=<n>, crop=<zona>, scale=<ukuran model>` → numpy.
 
-1. **Penyaring gerakan** — pada 2 fps, bandingkan frame dengan latar berjalan
+1. **Penyaring gerakan** — pada 4 fps, bandingkan frame dengan latar berjalan
    (mean absolute difference + ambang area minimum). Hasil: interval kandidat.
-   Untuk klip < 5 menit, langkah ini boleh dilewati.
-2. **Deteksi objek** — pada 4 fps di dalam interval kandidat, jalankan model
-   ONNX (Apache-2.0; default Tiny YOLOv3 dari ONNX Model Zoo, upgrade ke
-   YOLOX-Nano bila akurasi kurang). Kelas fase 1: **orang** dan **kendaraan**.
-   NMS + ambang keyakinan 0,35; pelacakan centroid sederhana agar satu orang
-   tidak dihitung berkali-kali.
+   Langkah ini murah (tanpa model) dan boleh dilewati untuk klip < 5 menit.
+2. **Deteksi objek** — pada **2 fps hanya di dalam interval kandidat**, jalankan
+   model ONNX (Apache-2.0; default **Tiny YOLOv3** dari ONNX Model Zoo, input
+   **256×256**). Kelas fase 1: **orang** (COCO 0) dan **kendaraan** (1, 2, 3,
+   5, 7). NMS sudah tertanam di model; ambang keyakinan 0,35. Pelacakan centroid
+   sederhana agar satu orang tidak dihitung berkali-kali.
+   Benchmark nyata (CPU, 1 core logis): 256 px = **93 ms/frame**, 320 px =
+   185 ms, 416 px = 286 ms. Dengan gerbang gerakan, 1 jam rekaman biasanya
+   selesai 3–6 menit; kasus terburuk (gerakan terus-menerus) ~11 menit/jam.
+   Bila benchmark di container > 150 ms/frame, turunkan `CCTV_DETECT_FPS` ke 1
+   atau resolusi ke 224.
 3. **Perubahan area** — di dalam zona, bandingkan latar awal/akhir dan tiap
    jendela; tandai bila piksel berubah dan **bertahan** (benda hilang/bertambah).
    Hasil menyertakan thumbnail “sebelum” dan “sesudah”.
 4. **Penggabungan** — momen yang berdekatan (< 5 detik) digabung; tiap momen
-   menyimpan awal, akhir, label, skor, dan thumbnail. Saran klip: ±10 detik di
-   sekitar momen.
+   menyimpan awal, akhir, label, skor, zona, dan thumbnail. Saran klip: ±10
+   detik di sekitar momen.
 
-Model dan file lisensi disimpan di `modules/cctv/models/` dengan checksum.
-`onnxruntime` ditambahkan ke `requirements.txt`; tidak ada torch/ultralytics di
-image produksi.
+Model, lisensi Apache-2.0, dan checksum disimpan di `modules/cctv/models/`.
+Model diunduh saat build dengan SHA-256 yang diverifikasi (bukan blob 35 MB di
+git). `onnxruntime` ditambahkan ke `requirements.txt`; tidak ada
+torch/ultralytics di image produksi. Detail I/O model ada di Lampiran B.
 
 **Batas**: analisis maksimum 60 menit rekaman per job; target waktu proses
-≤ 10 menit per jam rekaman pada 4 core (diukur dan dicatat saat implementasi).
-Progres ditampilkan per persen; cancel menghentikan ffmpeg.
+≤ 10 menit per jam rekaman pada 4 core, dengan batas keras jumlah inferensi
+per job. Bila batas tercapai, analisis berhenti dan momen yang sudah ditemukan
+tetap disimpan dengan catatan “analisis dipersingkat”. Progres ditampilkan per
+persen; cancel menghentikan ffmpeg.
 
 ### 5. Hasil dan ekspor
 
@@ -363,6 +378,9 @@ CCTV_FETCH_IDLE_SECONDS=15
 CCTV_FETCH_MAX_SECONDS=900
 CCTV_MAX_ZONES=3
 CCTV_DETECTOR=tiny_yolov3
+CCTV_DETECT_FPS=2
+CCTV_DETECT_SIZE=256
+CCTV_MAX_INFERENCES=20000
 ```
 
 Bila `CCTV_ENABLED=0` atau kredensial tidak lengkap, menu disembunyikan dan
@@ -375,9 +393,10 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 | Rentang per job | maks. 60 menit (dapat diubah) |
 | Job berat bersamaan | 1 |
 | Unduhan | 1 file 10 mnt ≈31 dtk; idle 15 dtk; batas 900 dtk/job; verifikasi 9.600 frame |
-| Frame rate | 16 fps dari SPS; potong dengan offset `BeginTime` file |
+| Frame rate | 16 fps dari SPS; potong di keyframe (GOP 10 dtk), catat `actual_start` |
 | Resolusi | sumber, tanpa penskalaan |
-| Analisis | 2 fps penyaring, 4 fps deteksi; target ≤ 10 mnt per jam |
+| Analisis | gerbang gerak 4 fps; deteksi 2 fps @256 px; target ≤ 10 mnt/jam |
+| Deteksi | Tiny YOLOv3 ONNX, NMS internal, ambang 0,35, 93 ms/frame @256 |
 | Retensi hasil | 7 hari / 50 GB |
 | Retensi audit | 90 hari |
 
@@ -389,7 +408,9 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 - Perhitungan offset `BeginTime`, fps SPS, dan cakupan; pemilihan file arsip
   yang beririsan dan penolakan rentang tidak wajar.
 - Geometri zona (normalisasi, crop, clipping).
-- NMS, pelacakan centroid, penggabungan momen.
+- Decoding output ONNX: kelas/skor/kotak, skala balik ke koordinat zona,
+  penolakan preprocessing 0–255.
+- Pelacakan centroid dan penggabungan momen.
 - Siklus hidup job: antre, cancel, retensi, kuota, path guard, hidrasi ulang
   dari `meta.json`.
 - Otorisasi: `it_sby` boleh, `it_hu`/`it_bdg`/`admin_<kode>` 403, admin HO boleh.
@@ -429,7 +450,7 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 | Firmware DVR lambat/tidak konsisten | idle 15 dtk + keepalive + verifikasi 9.600 frame + retry sekali |
 | fps sumber berbeda per kanal | fps diambil dari SPS dan diverifikasi tiap file |
 | Model salah deteksi / False positive | zona + ambang keyakinan + tampilkan skor; mode perubahan area terpisah |
-| RAM 1,5 GB container | satu job, frame 640 px, numpy streaming, tanpa torch |
+| RAM 1,5 GB container | satu job, frame deteksi 256 px, numpy streaming, tanpa torch |
 | Disk penuh karena ekspor | retensi 7 hari + kuota (tolak job baru) + hapus perantara |
 | Kredensial DVR bocor | hanya env, tidak di log/meta, akun DVR khusus |
 | Rekaman berisi data pribadi | akses `it_sby` + HO admin, audit, tanpa tautan publik |
@@ -447,20 +468,21 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 - **MP4 video-only**: arsip DVRIP tidak membawa audio; MP4 tanpa audio sudah
   valid untuk WhatsApp. Track senyap hanya opsi bila nanti diperlukan.
 - **Model default Apache-2.0** (bukan YOLOv8 AGPL) untuk menghindari kewajiban
-  lisensi jaringan.
+  lisensi jaringan. Tiny YOLOv3 @256 px dengan gerbang gerakan; detail I/O di
+  Lampiran B.
 - **Batas 60 menit per job** dan satu job bersamaan; dapat dinaikkan lewat env
   bila server dipindah.
 
 ## Yang diserahkan ke builder
 
-- Pilihan final model ONNX (Tiny YOLOv3 vs YOLOX-Nano) setelah uji akurasi pada
-  klip nyata; keduanya Apache-2.0 dan berbentuk satu berkas.
 - Detail tampilan garis waktu momen (kartu vs timeline) selama tetap sederhana
   dan mobile-friendly.
 - Penanganan berkas `[R]` yang tidak tepat 10 menit (mis. file terakhir yang
   masih terbuka) dan verifikasi offset per file.
 - Apakah `[M]` (rekaman kejadian) tersedia di kemudian hari; saat ini tidak
   ditemukan, jadi alur tidak boleh bergantung padanya.
+- Ekspor ulang YOLOX-Nano yang benar bila kelak ingin model lebih ringan;
+  default Tiny YOLOv3 sudah terverifikasi (Lampiran B).
 
 ## Lampiran A — DVRIP yang sudah terbukti (baca-saja, 1 Des 2026)
 
@@ -492,4 +514,36 @@ Catatan yang wajib dipatuhi implementasi:
 - `ChannelNum` hanya muncul di respons login; `SystemInfo` tidak memberikannya.
 - RTSP snapshot: `rtsp://<user>:<pass>@<host>:554/user=<user>&password=<pass>&channel=<1-based>&stream=0.sdp?real_stream`.
   Jalur ini membawa audio `pcm_alaw`; arsip DVRIP tidak.
+
+## Lampiran B — Model deteksi yang sudah diuji (1 Des 2026)
+
+Model: **Tiny YOLOv3-11** dari ONNX Model Zoo, berkas
+`tiny-yolov3-11.onnx`, 35.511.756 byte, SHA-256
+`f715cc2d99740d22d312777e20d9de2b2ecdc250155be8fd3752ce7e8b823521`,
+lisensi Apache-2.0.
+
+I/O yang terverifikasi dengan `onnxruntime`:
+
+| Item | Nilai |
+|---|---|
+| Input gambar | `input_1`, float32, `[1, 3, 256, 256]`, RGB, **dinormalisasi 0–1** |
+| Input bentuk | `image_shape`, float32, `[[256.0, 256.0]]` (urutan tinggi, lebar) |
+| Output kotak | `yolonms_layer_1`, float32, `[1, N, 4]`, urutan **y1, x1, y2, x2**, skala piksel input |
+| Output skor | `yolonms_layer_1:1`, float32, `[1, 80, N]` |
+| Output kelas | `yolonms_layer_1:2`, int32, `[1, N, 3]`, baris `[batch, class, box_index]` |
+
+- NMS sudah di dalam model (ambang efektif ~0,5); tidak perlu NMS manual.
+- Skor untuk kotak `i`, kelas `c`: `scores[0, c, i]`; kelas: `classes[0, i, 1]`.
+- Kotak `boxes[0, i]` dikalikan `lebar_crop/256` dan `tinggi_crop/256` untuk
+  kembali ke koordinat zona.
+- Preprocessing yang salah (0–255 tanpa normalisasi) menghasilkan kotak
+  sampah dengan skor 1,0 — ini pernah terjadi saat uji dan wajib dihindari.
+- Kelas COCO yang dipakai: 0 orang, 1 sepeda, 2 mobil, 3 motor, 5 bus,
+  7 truk.
+- Benchmark CPU (1 core logis, 10 iterasi setelah warm-up):
+  256 px = 93 ms, 320 px = 185 ms, 416 px = 286 ms per frame.
+- `yolox_nano.onnx` (3,6 MB) diuji sebagai pembanding: 135 ms @416, tetapi
+  output rilisnya tidak dapat dipakai langsung (kotak tidak valid), sehingga
+  **Tiny YOLOv3 tetap menjadi default** sampai ada ekspor YOLOX yang benar.
+
 
