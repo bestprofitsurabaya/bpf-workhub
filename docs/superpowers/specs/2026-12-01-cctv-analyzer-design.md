@@ -83,7 +83,7 @@ bukan dengan mengindeks seluruh kanal sepanjang waktu.
   status digital.
 - Pencarian arsip berhasil. Contoh: DVR2 kanal fisik 20 pada 27 Nov 2026
   menghasilkan `/idea0/2026-11-27/020/19.00.00-19.10.00[R][@140002][26].h264`.
-  Nama contoh dari pengguna (`dvr2.bpfsby_19_20261127190000.h264`) memakai pola
+  Nama contoh dari pengguna (`dvr2.<user>_19_20261127190000.h264`) memakai pola
   recorder–kanal–waktu yang sama, sehingga pola nama itu dipertahankan.
 - Arsip tersusun dari segmen `[R]` 10 menit. Pemindaian 10 jam (60 file) pada
   kanal sibuk hanya menemukan `[R]`; tidak ada `[M]`. Fitur tidak boleh
@@ -378,6 +378,7 @@ CCTV_FETCH_IDLE_SECONDS=15
 CCTV_FETCH_MAX_SECONDS=900
 CCTV_MAX_ZONES=3
 CCTV_DETECTOR=tiny_yolov3
+CCTV_MOTION_FPS=4
 CCTV_DETECT_FPS=2
 CCTV_DETECT_SIZE=256
 CCTV_MAX_INFERENCES=20000

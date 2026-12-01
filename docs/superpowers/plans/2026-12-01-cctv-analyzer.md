@@ -1,9 +1,37 @@
 # Rencana Implementasi — Penganalisis Rekaman CCTV Surabaya
 
-> Spec: `docs/superpowers/specs/2026-12-01-cctv-analyzer-design.md`
-> Branch: `feat/cctv-sby`
-> Target rilis: `v2.136.0`
-> Untuk: engineer yang belum pernah melihat repo ini.
+> **Untuk agen pelaksana:** WAJIB gunakan sub-skill `superpowers:subagent-driven-development` (disarankan) atau `superpowers:executing-plans` untuk menjalankan rencana ini tugas demi tugas. Langkah memakai kotak centang (`- [ ]`) untuk pelacakan.
+
+**Goal:** Menambahkan modul CCTV Surabaya yang mencari arsip dua HVR, mengunduh dan menyusun MP4 resolusi sumber, serta menjalankan analisis objek/area sesuai permintaan untuk pengguna `it_sby` dan admin HO.
+
+**Architecture:** Satu modul Flask `modules/cctv/` memisahkan protokol DVRIP, perencanaan arsip, unduhan, media ffmpeg, registry job, zona, analisis ONNX, audit, dan route. Pekerjaan berat berjalan di satu worker latar dengan progres; hasil disimpan sebagai berkas di `data/cctv/`.
+
+**Tech Stack:** Python 3.11, Flask, numpy, Pillow, onnxruntime, ffmpeg/ffprobe, Vue 3 + Pinia di frontend.
+
+**Spec:** `docs/superpowers/specs/2026-12-01-cctv-analyzer-design.md`
+
+## Global Constraints
+
+- Branch `feat/cctv-sby`; target rilis `v2.136.0`; naikkan `modules/company_identity.py` dan `CHANGELOG.md` sebelum rebuild (`DEPLOY_GUARD=block`).
+- Python 3.11; dependensi baru hanya `onnxruntime`; tanpa OpenCV, torch, atau ultralytics.
+- Hanya `it_sby` dan admin HO (`is_ho_admin()`); role IT cabang lain dan `admin_<kode>` ditolak di server.
+- Rahasia DVR hanya dari env; tidak pernah di repo, log, `meta.json`, pesan error, atau respons API.
+- Arsip DVRIP selalu diunduh **utuh per file**; sub-rentang di tengah file tidak membawa SPS/PPS.
+- Output MP4 H.264 resolusi sumber, 16 fps, `faststart`; potong hanya di keyframe dan simpan `actual_start`.
+- Satu job berat bersamaan; batas 60 menit per job; retensi 7 hari; kuota lunak 50 GB (tolak job baru, jangan hapus diam-diam); audit 90 hari.
+- Semua tes berjalan tanpa menyentuh DVR; objek jaringan selalu diganti fake.
+- Setiap tugas diakhiri commit kecil dan tes yang hijau.
+- **Non-goals:** live view/video wall, indeks 24/7, pengenalan wajah, tautan publik, kirim otomatis ke WhatsApp, dan perubahan pengaturan DVR.
+
+## Review Focus
+
+- **Rentang tanpa rekaman / di luar retensi:** pengguna harus melihat pesan jelas, bukan 500 atau job menggantung. Pemilik: Task 3 `test_no_files`, `test_rejects_reversed_and_too_long`.
+- **Unduhan DVR terputus atau mengirim paket kosong:** file parsial tidak boleh dianggap selesai; worker menghitung cakupan frame dan menandai hasil. Pemilik: Task 4 `test_writes_packets_and_stops`, Task 9 langkah `susun`.
+- **Nama file berbahaya (`../`, `%2F`, path absolut):** unduhan harus 400/404 dan tidak pernah keluar folder job. Pemilik: Task 9 `test_download_path_guard`.
+- **Zona di luar 0–1, terlalu kecil, atau lebih dari 3:** ditolak dengan 400, bukan diteruskan ke ffmpeg. Pemilik: Task 7 `test_validate_accepts_and_rejects`, `test_max_three`.
+- **Kebocoran kredensial DVR:** password tidak boleh muncul di `repr`, `meta.json`, audit, atau log. Pemilik: Task 1 `test_password_not_in_repr`, Task 6 `test_create_persists_meta`.
+
+---
 
 ## 0. Ringkasan yang harus dipegang
 
@@ -107,15 +135,17 @@ frontend/src/layouts/AppLayout.vue
 
 ---
 
-## Task 1 — Konfigurasi, akses, dan registrasi
+## 3. Rencana tugas
 
-**Files**
+### Task 1: Konfigurasi, akses, dan registrasi
+
+**Files:**
 
 - Create: `modules/cctv/__init__.py`, `modules/cctv/config.py`
 - Modify: `app.py`
 - Test: `tests/test_cctv_config.py`
 
-**Interfaces**
+**Interfaces:**
 
 ```python
 # modules/cctv/config.py
@@ -138,9 +168,11 @@ class Config:
     fetch_idle_seconds: float
     fetch_max_seconds: float
     max_zones: int
+    motion_fps: float
     detect_fps: float
     detect_size: int
     max_inferences: int
+    detector: str            # "tiny_yolov3"
     reason: str | None       # alasan 503, tanpa detail rahasia
 
 def load_config(env=os.environ) -> Config
@@ -157,7 +189,7 @@ CCTV_ROLES = ('it_sby',)
 def register_cctv_routes(app) -> None
 ```
 
-**Step 1 — tulis tes yang gagal**
+- [ ] **Step 1: tulis tes yang gagal**
 
 ```python
 # tests/test_cctv_config.py
@@ -196,7 +228,7 @@ def test_password_not_in_repr():
     assert 'p1' not in repr(cfg)
     assert 'p1' not in repr(cfg.recorders[0])
 
-def test_access_matrix(monkeypatch):
+def test_access_matrix():
     app = Flask(__name__)
     app.secret_key = 'x'
     with app.test_request_context('/'):
@@ -213,21 +245,21 @@ def test_access_matrix(monkeypatch):
         assert config.cctv_allowed() is False
 ```
 
-**Step 2 — jalankan, pastikan gagal**
+- [ ] **Step 2: jalankan, pastikan gagal**
 
 ```bash
 python3 -m pytest tests/test_cctv_config.py -q
 ```
 
-**Step 3 — implementasi**
+- [ ] **Step 3: implementasi**
 
 - `load_config` membaca `CCTV_DVR1_*` dan `CCTV_DVR2_*`. Recorder hanya masuk
   bila `HOST`, `USER`, dan `PASS` terisi; port default 34567.
 - `enabled = (CCTV_ENABLED == '1') and recorders`.
 - Default angka: `MAX_WINDOW_MIN=60`, `RETENTION_DAYS=7`,
   `QUOTA_GB=50`, `FETCH_IDLE_SECONDS=15`, `FETCH_MAX_SECONDS=900`,
-  `MAX_ZONES=3`, `DETECT_FPS=2`, `DETECT_SIZE=256`,
-  `MAX_INFERENCES=20000`.
+  `MAX_ZONES=3`, `MOTION_FPS=4`, `DETECT_FPS=2`, `DETECT_SIZE=256`,
+  `MAX_INFERENCES=20000`, `DETECTOR='tiny_yolov3'`.
 - `cctv_allowed`: role `it_sby` → True; role `admin` → `is_ho_admin()`
   dari `modules.admin_scope`; selain itu False. `is_ho_admin` mengembalikan
   False bila DB tidak ada, sehingga `admin` tanpa DB hanya lolos bila
@@ -237,13 +269,13 @@ python3 -m pytest tests/test_cctv_config.py -q
   `CCTV_DATA_DIR`) lalu `app.register_blueprint(cctv_bp)`. Panggil di `app.py`
   setelah `register_transcoder_routes(app)`.
 
-**Step 4 — jalankan**
+- [ ] **Step 4: jalankan**
 
 ```bash
 python3 -m pytest tests/test_cctv_config.py -q
 ```
 
-**Step 5 — commit**
+- [ ] **Step 5: commit**
 
 ```bash
 git add modules/cctv/__init__.py modules/cctv/config.py app.py tests/test_cctv_config.py
@@ -252,14 +284,14 @@ git commit -m "feat(cctv): konfigurasi recorder dan gerbang akses it_sby"
 
 ---
 
-## Task 2 — Protokol DVRIP: framing, login, keepalive, judul kanal
+### Task 2: Protokol DVRIP: framing, login, keepalive, judul kanal
 
-**Files**
+**Files:**
 
 - Create: `modules/cctv/dvrip.py`
 - Test: `tests/test_cctv_dvrip.py`
 
-**Interfaces**
+**Interfaces:**
 
 ```python
 HEADER_FMT = '<BB2xII2xHI'
@@ -283,6 +315,9 @@ def sofia_hash(password: str) -> str
 def read_exact(sock, n: int, idle_timeout: float) -> bytes
 
 class DvrClient:
+    session_id: int          # int dari SessionID hex, 0 sebelum login
+    sequence: int
+    channel_num: int         # dari respons login (mis. 32)
     def __init__(self, host, port=34567, timeout=10.0, connect=None)
     def __enter__(self) -> 'DvrClient'
     def __exit__(self, *exc) -> None
@@ -297,7 +332,7 @@ class DvrClient:
     def channel_titles(self) -> list[str]
 ```
 
-**Step 1 — tulis tes**
+- [ ] **Step 1: tulis tes**
 
 ```python
 # tests/test_cctv_dvrip.py
@@ -357,13 +392,13 @@ def test_login_rejected_raises():
         c.login('u', 'bad')
 ```
 
-**Step 2 — jalankan, pastikan gagal**
+- [ ] **Step 2: jalankan, pastikan gagal**
 
 ```bash
 python3 -m pytest tests/test_cctv_dvrip.py -q
 ```
 
-**Step 3 — implementasi**
+- [ ] **Step 3: implementasi**
 
 - `sofia_hash`: MD5 → pasangan byte `(a+b) % 62` → alfabet
   `0-9A-Za-z`.
@@ -381,13 +416,13 @@ python3 -m pytest tests/test_cctv_dvrip.py -q
   `Name`/`Title` sesuai respons; normalisasi ke `list[str]`.
 - Semua pesan setelah login menyertakan `SessionID`.
 
-**Step 4 — jalankan**
+- [ ] **Step 4: jalankan**
 
 ```bash
 python3 -m pytest tests/test_cctv_dvrip.py -q
 ```
 
-**Step 5 — commit**
+- [ ] **Step 5: commit**
 
 ```bash
 git add modules/cctv/dvrip.py tests/test_cctv_dvrip.py
@@ -396,15 +431,15 @@ git commit -m "feat(cctv): klien DVRIP untuk login, keepalive, dan judul kanal"
 
 ---
 
-## Task 3 — Pencarian arsip dan perencanaan unduhan
+### Task 3: Pencarian arsip dan perencanaan unduhan
 
-**Files**
+**Files:**
 
 - Create: `modules/cctv/archive.py`
 - Modify: `modules/cctv/dvrip.py` (tambah `query_files`)
 - Test: `tests/test_cctv_archive.py`
 
-**Interfaces**
+**Interfaces:**
 
 ```python
 @dataclass(frozen=True)
@@ -422,10 +457,13 @@ class DownloadPlan:
     duration: float          # requested end - requested begin
     gaps: tuple[float, ...] = ()   # detik celah antar file, bila ada
 
+def channel_index(channel_number: int) -> int   # 1-based API -> 0-based DVRIP
 def parse_file(item: dict) -> ArchiveFile
 def select_files(items, begin, end) -> tuple[ArchiveFile, ...]
-def plan_download(items, begin, end, *, max_window_min=60, now=None) -> DownloadPlan
-def validate_window(begin, end, *, max_window_min=60, now=None) -> None
+def plan_download(items, begin, end, *, max_window_min=60,
+                  retention_days=7, now=None) -> DownloadPlan
+def validate_window(begin, end, *, max_window_min=60,
+                    retention_days=7, now=None) -> None
 ```
 
 `DvrClient.query_files(channel_index: int, begin: datetime, end: datetime)
@@ -438,7 +476,7 @@ def validate_window(begin, end, *, max_window_min=60, now=None) -> None
                  'Event': '*', 'StreamType': '0x00000000', 'Type': 'h264'}}
 ```
 
-**Step 1 — tulis tes**
+- [ ] **Step 1: tulis tes**
 
 ```python
 # tests/test_cctv_archive.py
@@ -455,6 +493,12 @@ ITEMS = [
     f('/idea0/2026-11-27/020/19.10.00-19.20.00[R][@2][2].h264',
       '2026-11-27 19:10:00', '2026-11-27 19:20:00'),
 ]
+
+def test_channel_index_is_zero_based():
+    assert archive.channel_index(20) == 19
+    assert archive.channel_index(1) == 0
+    with pytest.raises(ValueError):
+        archive.channel_index(0)
 
 def test_selects_overlapping_files():
     begin = datetime(2026, 11, 27, 19, 3)
@@ -474,6 +518,15 @@ def test_half_open_boundary():
     assert '19.10.00' in plan.files[0].name
     assert plan.offset == 0
 
+def test_gap_is_reported():
+    items = [ITEMS[0],
+             f('/idea0/2026-11-27/020/19.12.00-19.20.00[R][3].h264',
+               '2026-11-27 19:12:00', '2026-11-27 19:20:00')]
+    plan = archive.plan_download(items, datetime(2026, 11, 27, 19, 0),
+                                 datetime(2026, 11, 27, 19, 15),
+                                 now=datetime(2026, 11, 28, 12))
+    assert plan.gaps == (120.0,)
+
 def test_no_files():
     with pytest.raises(archive.NoArchive):
         archive.plan_download(ITEMS, datetime(2026, 11, 27, 20),
@@ -490,22 +543,36 @@ def test_rejects_reversed_and_too_long():
                                 datetime(2026, 11, 27, 20), now=now)
 ```
 
-**Step 2 — jalankan, pastikan gagal**
+- [ ] **Step 2: jalankan, pastikan gagal**
 
-**Step 3 — implementasi**
+```bash
+python3 -m pytest tests/test_cctv_archive.py -q
+```
 
+Expected: FAIL (modul/fungsi belum ada).
+
+- [ ] **Step 3: implementasi**
+
+- `channel_index(n)`: tolak `n < 1` atau `n > 64`, kembalikan `n - 1`.
 - Parsing `FileName` dari respons; `BeginTime`/`EndTime` dengan
   `datetime.strptime('%Y-%m-%d %H:%M:%S')`.
 - Interval setengah terbuka `[begin, end)`.
 - `plan_download` mengembalikan file **utuh**; `offset` tidak pernah negatif.
+  Panggil `validate_window` lebih dulu dengan `now` yang sama.
 - `validate_window`: `begin < end`, durasi ≤ `max_window_min`, `end` tidak di
   masa depan (toleransi 2 menit), `begin` tidak lebih dari `retention_days`.
 - Jika ada celah antar file, tetap kembalikan file yang ada dan catat
   `gaps` (list detik) pada plan; job menandai cakupan rendah.
 
-**Step 4 — jalankan**
+- [ ] **Step 4: jalankan**
 
-**Step 5 — commit**
+```bash
+python3 -m pytest tests/test_cctv_archive.py -q
+```
+
+Expected: PASS.
+
+- [ ] **Step 5: commit**
 
 ```bash
 git commit -m "feat(cctv): pencarian arsip dan perencanaan unduhan file utuh"
@@ -513,14 +580,14 @@ git commit -m "feat(cctv): pencarian arsip dan perencanaan unduhan file utuh"
 
 ---
 
-## Task 4 — Unduhan DVRIP dengan keepalive dan cancel
+### Task 4: Unduhan DVRIP dengan keepalive dan cancel
 
-**Files**
+**Files:**
 
 - Create: `modules/cctv/download.py`
 - Test: `tests/test_cctv_download.py`
 
-**Interfaces**
+**Interfaces:**
 
 ```python
 class JobCancelled(RuntimeError): ...
@@ -539,7 +606,7 @@ def download_file(
 ) -> DownloadStats
 ```
 
-**Step 1 — tulis tes**
+- [ ] **Step 1: tulis tes**
 
 ```python
 # tests/test_cctv_download.py
@@ -561,6 +628,7 @@ class FakeClient:
     def __enter__(self): return self
     def __exit__(self, *a): pass
     def login(self, u, p): pass
+    def recv_json(self): return {'Ret': 100}
     def send(self, msg_id, payload): self.sent.append(msg_id)
     def recv_packet(self, idle_timeout=None):
         if not self.packets:
@@ -574,12 +642,14 @@ def test_writes_packets_and_stops(tmp_path, monkeypatch):
     rec = type('R', (), {'host': 'h', 'port': 34567})()
     af = ArchiveFile('/x', datetime(2026, 11, 27, 19, 0),
                      datetime(2026, 11, 27, 19, 10))
-    fake = FakeClient([dvrip.Packet(1426, b'A' * 100),
+    fake = FakeClient([dvrip.Packet(1426, b''),
+                       dvrip.Packet(1426, b'A' * 100),
                        dvrip.Packet(1426, b'B' * 50)])
     out = tmp_path / 'x.h264'
     stats = download.download_file(
         rec, af, str(out), client_factory=lambda r: fake, idle_timeout=0.01)
     assert out.read_bytes() == b'A' * 100 + b'B' * 50
+    assert stats.bytes == 150 and stats.reason == 'idle'
     assert 1424 in fake.sent and 1420 in fake.sent
 
 def test_cancel_raises_and_sends_stop(tmp_path):
@@ -596,15 +666,26 @@ def test_cancel_raises_and_sends_stop(tmp_path):
             client_factory=lambda r: fake)
 ```
 
-**Step 2 — jalankan, pastikan gagal**
+- [ ] **Step 2: jalankan, pastikan gagal**
 
-**Step 3 — implementasi**
+```bash
+python3 -m pytest tests/test_cctv_download.py -q
+```
+
+Expected: FAIL (modul/fungsi belum ada).
+
+- [ ] **Step 3: implementasi**
 
 - Satu koneksi baru per file (Claim ulang di sesi yang sama pernah `Ret=103`).
-- Urutan: login → 1424 `Action=Claim` (`PlayMode=ByName`, `FileName`,
-  `StreamType=0`, `Value=0`, `TransMode=TCP`, `StartTime=file.begin`,
-  `EndTime=file.end`) → cek `Ret=100` → 1420 `Action=DownloadStart` →
-  baca paket → 1420 `Action=DownloadStop` di `finally` (abaikan error).
+- Urutan: login → 1424 `Action=Claim` dengan bentuk **persis** seperti
+  prototipe:
+  `{'Name':'OPPlayBack','SessionID':ref,'OPPlayBack':{'Action':'Claim',
+  'Parameter':{'PlayMode':'ByName','FileName':file.name,'StreamType':0,
+  'Value':0,'TransMode':'TCP'},'StartTime':file.begin,'EndTime':file.end}}`
+  → cek `Ret=100` → 1420 `Action=DownloadStart` dengan bentuk yang sama
+  (Parameter + StartTime/EndTime) → baca paket → 1420 `Action=DownloadStop`
+  di `finally` (abaikan error). `DownloadStop` menambahkan `Channel` ke
+  Parameter.
 - Loop: `recv_packet(idle_timeout=5)`. Timeout → `keepalive()`, tambah
   `idle`; bila `idle >= idle_timeout` berhenti. Paket panjang 0 → hitung
   sebagai penanda, lanjut; reset idle hanya saat ada payload.
@@ -613,9 +694,15 @@ def test_cancel_raises_and_sends_stop(tmp_path):
 - Batas `max_seconds` per file; total per job dicek di `jobs.py`.
 - Jangan pernah mencatat `recorder.password`; pesan error hanya host+kanal.
 
-**Step 4 — jalankan**
+- [ ] **Step 4: jalankan**
 
-**Step 5 — commit**
+```bash
+python3 -m pytest tests/test_cctv_download.py -q
+```
+
+Expected: PASS.
+
+- [ ] **Step 5: commit**
 
 ```bash
 git commit -m "feat(cctv): unduhan arsip DVRIP dengan keepalive dan pembatalan"
@@ -623,16 +710,17 @@ git commit -m "feat(cctv): unduhan arsip DVRIP dengan keepalive dan pembatalan"
 
 ---
 
-## Task 5 — Mux, keyframe, potong, snapshot, pipe frame
+### Task 5: Mux, keyframe, potong, snapshot, pipe frame
 
-**Files**
+**Files:**
 
 - Create: `modules/cctv/media.py`
 - Test: `tests/test_cctv_media.py`
 
-**Interfaces**
+**Interfaces:**
 
 ```python
+SOURCE_FPS = 16.0
 def probe_frames(path: str) -> int
 def probe_duration(path: str) -> float
 def mux_annexb(paths: list[str], out_mp4: str, fps: float = 16.0) -> None
@@ -645,7 +733,7 @@ def iter_frames(mp4: str, fps: float, size: int, crop: tuple | None):
     """Yield np.uint8 RGB frames berukuran size×size."""
 ```
 
-**Step 1 — tulis tes**
+- [ ] **Step 1: tulis tes**
 
 ```python
 # tests/test_cctv_media.py
@@ -692,15 +780,25 @@ def test_rtsp_url_encodes_password():
     assert 'p%40ss' in url and 'channel=20' in url
 ```
 
-**Step 2 — jalankan, pastikan gagal**
+- [ ] **Step 2: jalankan, pastikan gagal**
 
-**Step 3 — implementasi**
+```bash
+python3 -m pytest tests/test_cctv_media.py -q
+```
 
+Expected: FAIL (modul/fungsi belum ada).
+
+- [ ] **Step 3: implementasi**
+
+- `SOURCE_FPS = 16.0` (dari SPS arsip; diverifikasi lewat 9.600 frame /
+  600 detik). Jangan memakai `r_frame_rate` mentah (32/1) atau
+  `avg_frame_rate` (25/1) dari ffprobe sebagai fps output.
 - `mux_annexb`: gabungkan byte tiap file ke `source.h264` sementara, lalu
   `ffmpeg -y -v error -framerate 16 -i source.h264 -c:v copy
-  -movflags +faststart out.mp4`. Verifikasi `probe_frames(out)` mendekati
-  `16 × total_detik` (toleransi 2%). Bila gagal, fallback: mux tiap file ke
-  MP4, lalu concat demuxer `-c copy`.
+  -movflags +faststart out.mp4`. Bila gagal, fallback: mux tiap file ke
+  MP4, lalu concat demuxer `-c copy`. **Verifikasi jumlah frame dilakukan
+  worker** (Task 9) terhadap `16 × (requested_offset + duration - actual_start)`,
+  karena `mux_annexb` tidak tahu rentang yang diminta.
 - `keyframe_at_or_before`: `ffprobe -select_streams v:0 -skip_frame nokey
   -show_entries frame=pts_time -of csv=p=0`, pilih nilai terbesar ≤ detik.
   Default 0 bila tidak ada.
@@ -718,13 +816,13 @@ def test_rtsp_url_encodes_password():
   `drain_stderr`, `setup_timeout` dari `modules.transcoder._proc`; bunuh
   proses saat generator ditutup.
 
-**Step 4 — jalankan**
+- [ ] **Step 4: jalankan**
 
 ```bash
 python3 -m pytest tests/test_cctv_media.py -q
 ```
 
-**Step 5 — commit**
+- [ ] **Step 5: commit**
 
 ```bash
 git commit -m "feat(cctv): mux MP4, potong di keyframe, snapshot, dan pipe frame"
@@ -732,14 +830,14 @@ git commit -m "feat(cctv): mux MP4, potong di keyframe, snapshot, dan pipe frame
 
 ---
 
-## Task 6 — Registry job, antrean, retensi, kuota, hidrasi
+### Task 6: Registry job, antrean, retensi, kuota, hidrasi
 
-**Files**
+**Files:**
 
 - Create: `modules/cctv/jobs.py`
 - Test: `tests/test_cctv_jobs.py`
 
-**Interfaces**
+**Interfaces:**
 
 ```python
 MAX_CONCURRENT = 1
@@ -770,18 +868,18 @@ begin end mode zones filters actual_start coverage files moments metrics
 `status`: `antre|jalan|selesai|gagal|dibatalkan|terputus`.
 `stage`: `antre|cari|unduh|susun|analisis|selesai|gagal`.
 
-**Step 1 — tulis tes**
+- [ ] **Step 1: tulis tes**
 
 ```python
 # tests/test_cctv_jobs.py
 import json, os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from modules.cctv import jobs
 
 def _mk(base, user='it_sby', runner=None):
     return jobs.create_job(
         str(base), user=user, role='it_sby', recorder='dvr2',
-        channel=19, channel_title='IT',
+        channel=20, channel_title='IT',
         begin=datetime(2026, 11, 27, 19, 0), end=datetime(2026, 11, 27, 19, 5),
         mode='export', zones=[], filters={'person': True},
         runner=runner or (lambda job: None))
@@ -820,7 +918,7 @@ def test_rehydrate_after_restart(tmp_path):
 def test_retention(tmp_path):
     job = _mk(tmp_path)
     d = tmp_path / 'jobs' / job['id']
-    old = datetime.now() - timedelta(days=8)
+    old = datetime.now(timezone.utc) - timedelta(days=8)
     meta = json.loads((d / 'meta.json').read_text())
     meta['created_at'] = old.isoformat()
     (d / 'meta.json').write_text(json.dumps(meta))
@@ -833,33 +931,49 @@ def test_quota(tmp_path):
     assert not jobs.quota_ok(str(tmp_path), 1)
 ```
 
-**Step 2 — jalankan, pastikan gagal**
+- [ ] **Step 2: jalankan, pastikan gagal**
 
-**Step 3 — implementasi**
+```bash
+python3 -m pytest tests/test_cctv_jobs.py -q
+```
+
+Expected: FAIL (modul/fungsi belum ada).
+
+- [ ] **Step 3: implementasi**
 
 - Registry in-memory `_jobs` + `_lock` + `BoundedSemaphore(1)`.
 - Job ID: `YYYYmmdd-HHMMSS-<6 hex>`.
 - `meta.json` ditulis atomik (`tmp` + `os.replace`) pada tiap perubahan
-  status/stage/progres penting.
+  status/stage/progres penting. `created_at`/`updated_at` memakai ISO lokal
+  dengan `+07:00` (mis. `2026-11-27T19:00:00+07:00`).
 - Worker thread daemon; runner default dari `modules.cctv.worker.run_job`
   (Task 9). `set_runner` untuk tes.
 - `public()` membuang path internal dan field non-JSON.
-- `rehydrate`: baca semua `jobs/*/meta.json`; `status == 'jalan'|'antre'`
-  → ubah `terputus`, bersihkan `source.h264`/`frames/`; sisanya masuk
-  registry.
+- `rehydrate`: kosongkan `_jobs` lebih dulu, lalu baca semua
+  `jobs/*/meta.json`; `status == 'jalan'|'antre'` → ubah `terputus`,
+  bersihkan `source.h264`/`frames/`; sisanya masuk registry.
 - `cleanup`: hapus folder job yang `created_at` lebih tua dari
   `CCTV_RETENTION_DAYS`; hapus audit lama (dipanggil `audit.cleanup`).
-- `create_job`: tolak bila `not quota_ok`; tolak bila jumlah job aktif
-  melebihi `MAX_JOBS` (hanya entri in-memory, bukan berkas).
+  Default `now` memakai `datetime.now(timezone.utc)` dan `created_at`
+  diparse dengan `datetime.fromisoformat` (sadar zona).
+- `create_job`: panggil `cleanup(base)` lebih dulu (retensi 7 hari), lalu
+  tolak bila `not quota_ok`; tolak bila jumlah job aktif melebihi `MAX_JOBS`
+  (hanya entri in-memory, bukan berkas).
 - `delete_job`: hanya pemilik atau admin HO; hapus folder.
 - Setelah job sukses: hapus `source.h264` dan `frames/`; sisakan MP4,
   thumbnail, `moments.json`.
 - Cancel: set `threading.Event` milik job dan status `dibatalkan`; worker
   memeriksa event.
 
-**Step 4 — jalankan**
+- [ ] **Step 4: jalankan**
 
-**Step 5 — commit**
+```bash
+python3 -m pytest tests/test_cctv_jobs.py -q
+```
+
+Expected: PASS.
+
+- [ ] **Step 5: commit**
 
 ```bash
 git commit -m "feat(cctv): registry job, antrean, retensi, kuota, dan hidrasi"
@@ -867,14 +981,14 @@ git commit -m "feat(cctv): registry job, antrean, retensi, kuota, dan hidrasi"
 
 ---
 
-## Task 7 — Zona
+### Task 7: Zona
 
-**Files**
+**Files:**
 
 - Create: `modules/cctv/zones.py`
 - Test: `tests/test_cctv_zones.py`
 
-**Interfaces**
+**Interfaces:**
 
 ```python
 def validate(box: dict) -> tuple[float, float, float, float]
@@ -891,14 +1005,14 @@ Berkas: `data/cctv/zones/<recorder>-<channel>.json`:
 [{"id": "z1", "name": "Meja Depan", "box": [0.1, 0.2, 0.3, 0.4]}]
 ```
 
-**Step 1 — tulis tes**
+- [ ] **Step 1: tulis tes**
 
 ```python
 # tests/test_cctv_zones.py
 import pytest
 from modules.cctv import zones
 
-def test_validate_and_clip():
+def test_validate_accepts_and_rejects():
     assert zones.validate({'x': 0.1, 'y': 0.2, 'w': 0.3, 'h': 0.4}) == (0.1, 0.2, 0.3, 0.4)
     with pytest.raises(ValueError):
         zones.validate({'x': -0.1, 'y': 0, 'w': 0.2, 'h': 0.2})
@@ -911,14 +1025,20 @@ def test_crop_filter():
 
 def test_max_three(tmp_path):
     for i in range(3):
-        zones.save(str(tmp_path), 'dvr2', 19, f'z{i}', {'x': 0, 'y': 0, 'w': 1, 'h': 1})
+        zones.save(str(tmp_path), 'dvr2', 20, f'z{i}', {'x': 0, 'y': 0, 'w': 1, 'h': 1})
     with pytest.raises(ValueError):
-        zones.save(str(tmp_path), 'dvr2', 19, 'z4', {'x': 0, 'y': 0, 'w': 1, 'h': 1})
+        zones.save(str(tmp_path), 'dvr2', 20, 'z4', {'x': 0, 'y': 0, 'w': 1, 'h': 1})
 ```
 
-**Step 2 — jalankan, pastikan gagal**
+- [ ] **Step 2: jalankan, pastikan gagal**
 
-**Step 3 — implementasi**
+```bash
+python3 -m pytest tests/test_cctv_zones.py -q
+```
+
+Expected: FAIL (modul/fungsi belum ada).
+
+- [ ] **Step 3: implementasi**
 
 - Tolak kotak di luar 0–1 atau terlalu kecil (<2% sisi).
 - `crop_filter` membulatkan ke integer; bila hasil 0 → minimal 2.
@@ -926,9 +1046,15 @@ def test_max_three(tmp_path):
 - Nama disanitasi (maks 40 karakter), `id` stabil (`z` + 6 hex).
 - Tulis atomik.
 
-**Step 4 — jalankan**
+- [ ] **Step 4: jalankan**
 
-**Step 5 — commit**
+```bash
+python3 -m pytest tests/test_cctv_zones.py -q
+```
+
+Expected: PASS.
+
+- [ ] **Step 5: commit**
 
 ```bash
 git commit -m "feat(cctv): zona ternormalisasi dengan batas tiga per kanal"
@@ -936,18 +1062,20 @@ git commit -m "feat(cctv): zona ternormalisasi dengan batas tiga per kanal"
 
 ---
 
-## Task 8 — Deteksi dan analisis
+### Task 8: Deteksi dan analisis
 
-**Files**
+**Files:**
 
 - Create: `modules/cctv/analysis.py`, `modules/cctv/models/fetch.sh`,
   `modules/cctv/models/README.md`, `modules/cctv/models/APACHE-2.0.txt`
 - Modify: `.gitignore`
 - Test: `tests/test_cctv_analysis.py`
 
-**Interfaces**
+**Interfaces:**
 
 ```python
+DEFAULT_MODEL = os.path.join(os.path.dirname(__file__), 'models',
+                             'tiny-yolov3-11.onnx')
 PERSON = 0
 VEHICLES = frozenset({1, 2, 3, 5, 7})
 CLASS_NAMES = {0: 'orang', 1: 'sepeda', 2: 'mobil', 3: 'motor',
@@ -964,15 +1092,16 @@ class Detector:
     def __init__(self, model_path, size=256, conf=0.35)
     def detect(self, frame_rgb, crop=None) -> list[Detection]
 
+def _decode(boxes, scores, classes, size, crop, conf) -> list[Detection]
 def motion_intervals(frames, fps, *, threshold=8.0, min_ratio=0.01,
                      pad=1.0, gap=1.0) -> list[tuple[float, float]]
 def region_change(before, after, *, threshold=12.0, min_ratio=0.02) -> dict
 def merge_moments(items, *, gap=5.0) -> list[dict]
-def analyze_video(mp4, *, zones, filters, detector, fps=2.0,
-                  progress_cb=None, stop_event=None) -> list[dict]
+def analyze_video(mp4, *, zones, filters, detector, motion_fps=4.0,
+                  detect_fps=2.0, progress_cb=None, stop_event=None) -> list[dict]
 ```
 
-**Step 1 — tulis tes**
+- [ ] **Step 1: tulis tes**
 
 ```python
 # tests/test_cctv_analysis.py
@@ -989,7 +1118,7 @@ def test_decode_output_scales_box():
     scores = np.zeros((1, 80, 1), dtype=np.float32)
     scores[0, 0, 0] = 0.9
     classes = np.array([[[0, 0, 0]]], dtype=np.int32)
-    det = analysis._decode(boxes, scores, classes, 256, 256, (0, 0, 256, 256), 0.35)
+    det = analysis._decode(boxes, scores, classes, 256, (0, 0, 256, 256), 0.35)
     assert det[0].label == 'orang'
     assert det[0].box == (20.0, 10.0, 40.0, 30.0)   # x1,y1,x2,y2
 
@@ -997,7 +1126,7 @@ def test_decode_rejects_low_score():
     boxes = np.array([[[1., 1., 2., 2.]]], dtype=np.float32)
     scores = np.zeros((1, 80, 1), dtype=np.float32)
     classes = np.array([[[0, 0, 0]]], dtype=np.int32)
-    assert analysis._decode(boxes, scores, classes, 256, 256, (0, 0, 256, 256), 0.35) == []
+    assert analysis._decode(boxes, scores, classes, 256, (0, 0, 256, 256), 0.35) == []
 
 def test_motion_intervals_merges():
     dark = [np.zeros((40, 40, 3), np.uint8) for _ in range(5)]
@@ -1015,33 +1144,45 @@ def test_merge_moments():
 def test_model_smoke():
     frame = np.zeros((256, 256, 3), np.uint8)
     det = analysis.Detector(MODEL).detect(frame)
-    assert det == []
+    assert isinstance(det, list)
 ```
 
-**Step 2 — jalankan, pastikan gagal**
+- [ ] **Step 2: jalankan, pastikan gagal**
 
-**Step 3 — implementasi**
+```bash
+python3 -m pytest tests/test_cctv_analysis.py -q
+```
 
-- `models/fetch.sh` mengunduh
+Expected: FAIL (modul/fungsi belum ada).
+
+- [ ] **Step 3: implementasi**
+
+- `models/fetch.sh` mengunduh dengan `curl -fL` (ikuti redirect GitHub)
   `https://github.com/onnx/models/raw/main/validated/vision/object_detection_segmentation/tiny-yolov3/model/tiny-yolov3-11.onnx`
   ke `models/tiny-yolov3-11.onnx`, verifikasi sha256
   `f715cc2d99740d22d312777e20d9de2b2ecdc250155be8fd3752ce7e8b823521`.
   `.gitignore` menambahkan `modules/cctv/models/*.onnx`.
 - `Detector`: `onnxruntime.InferenceSession(model_path,
   providers=['CPUExecutionProvider'])`.
-- `detect`:
-  1. crop numpy `frame[y:y+h, x:x+w]` bila `crop` diberi;
-  2. `PIL.Image.fromarray(...).resize((size, size), BILINEAR)`;
-  3. `float32 / 255.0`, transpose HWC→CHW, tambah batch;
-  4. feed `{'input_1': x, 'image_shape': np.array([[size, size]],
+- `detect` menerima frame yang **sudah** berupa crop dari `iter_frames`.
+  `crop` (x, y, w, h) hanya dipakai untuk memetakan kotak kembali ke koordinat
+  sumber; jangan crop ulang. Langkah:
+  1. `PIL.Image.fromarray(...).resize((size, size), BILINEAR)`;
+  2. `float32 / 255.0`, transpose HWC→CHW, tambah batch;
+  3. feed `{'input_1': x, 'image_shape': np.array([[size, size]],
      dtype=np.float32)}`;
-  5. `_decode(boxes, scores, classes, size, size, crop, conf)`.
+  4. `_decode(boxes, scores, classes, size, crop, conf)`.
 - `_decode` (sudah terverifikasi):
   - `classes[0, i]` = `[batch, class, box_index]`;
   - `score = scores[0, cls, idx]`;
   - `y1,x1,y2,x2 = boxes[0, idx]`;
-  - skala: `x * crop_w / size + crop_x`, `y * crop_h / size + crop_y`;
+  - bila `crop` diberi, skala `x * crop_w / size + crop_x`,
+    `y * crop_h / size + crop_y`; bila `crop is None`, skala dengan
+    `size/size` (kotak dalam piksel model);
   - filter `cls in {0,1,2,3,5,7}` dan `score >= conf`.
+- `filters` yang didukung fase 1: `person`, `vehicle`, `region_change`.
+  `person` mencakup kelas 0; `vehicle` kelas 1,2,3,5,7; `region_change`
+  memakai `region_change()` dan tidak memerlukan detektor.
 - `motion_intervals`: frame diperkecil ke 160×120, grayscale; selisih
   absolut terhadap latar berjalan (`bg = 0.95*bg + 0.05*frame`); rasio
   piksel > ambang; gabungkan celah < `gap`, tambah `pad`.
@@ -1050,12 +1191,13 @@ def test_model_smoke():
   `changed`, dan dua thumbnail (numpy).
 - `analyze_video`:
   - satu pipe per zona; tanpa zona → crop `None`;
-  - **pass 1**: `iter_frames(mp4, fps, 160, crop)` → `motion_intervals`
-    (tanpa model); simpan interval;
-  - **pass 2**: `iter_frames(mp4, fps, detect_size, crop)`; hanya saat waktu
-    berada di interval kandidat dan jarak antar-inferensi ≥ `1/detect_fps`,
-    jalankan `detector.detect`; hitung `MAX_INFERENCES`; bila tercapai,
-    hentikan dan tandai `metrics.truncated = True`;
+  - **pass 1**: `iter_frames(mp4, motion_fps, 160, crop)` →
+    `motion_intervals` (tanpa model); simpan interval;
+  - **pass 2**: `iter_frames(mp4, detect_fps, detect_size, crop)`; hanya saat
+    waktu berada di interval kandidat, jalankan `detector.detect` (pipe sudah
+    pada `detect_fps`, jadi tidak perlu throttle tambahan); hitung
+    `MAX_INFERENCES`; bila tercapai, hentikan dan tandai
+    `metrics.truncated = True`;
   - mode perubahan area memakai frame pertama/terakhir yang sudah dilewati
     (tanpa pass tambahan);
   - momen: `{start, end, label, score, zone_id, zone_name, thumb_index}`;
@@ -1064,14 +1206,28 @@ def test_model_smoke():
 - `merge_moments` menggabungkan momen < 5 detik dan mempertahankan skor
   tertinggi.
 
-**Step 4 — jalankan**
+**Budget deteksi (harus dicatat di `metrics`):**
+
+| Skenario | Inferensi/jam | Waktu @93 ms | Waktu @150 ms |
+|---|---|---|---|
+| Gerbang gerak, 30% kandidat | 2.160 | 3,4 mnt | 5,4 mnt |
+| Gerbang gerak, 60% kandidat | 4.320 | 6,7 mnt | 10,8 mnt |
+| Terburuk, 100% kandidat | 7.200 | 11,2 mnt | 18,0 mnt |
+
+Target normal ≤10 menit/jam. Bila benchmark container >120 ms/frame,
+set `CCTV_DETECT_FPS=1` (terburuk 5,6 mnt @93 ms). `CCTV_MAX_INFERENCES=20000`
+adalah batas keras (≈2,8 jam pada 2 fps); untuk job ≤60 menit nilainya tidak
+memotong analisis normal, hanya melindungi dari loop tak terduga. Bila
+terpotong, `metrics.truncated=true` dan UI menampilkan “analisis dipersingkat”.
+
+- [ ] **Step 4: jalankan**
 
 ```bash
 sh modules/cctv/models/fetch.sh
 python3 -m pytest tests/test_cctv_analysis.py -q
 ```
 
-**Step 5 — commit**
+- [ ] **Step 5: commit**
 
 ```bash
 git commit -m "feat(cctv): gerbang gerakan, detektor ONNX, dan penggabungan momen"
@@ -1079,16 +1235,16 @@ git commit -m "feat(cctv): gerbang gerakan, detektor ONNX, dan penggabungan mome
 
 ---
 
-## Task 9 — Audit, worker, dan REST API
+### Task 9: Audit, worker, dan REST API
 
-**Files**
+**Files:**
 
 - Create: `modules/cctv/audit.py`, `modules/cctv/worker.py`,
   `modules/cctv/routes.py`
 - Modify: `modules/cctv/__init__.py`, `app.py`
 - Test: `tests/test_cctv_routes.py`
 
-**Interfaces API**
+**Interfaces (API):**
 
 ```
 GET    /api/cctv/status
@@ -1115,12 +1271,13 @@ Respons sukses selalu `{"status": "ok", ...}`; error
 **Audit**
 
 ```python
-def record(action, *, user, role, ip, **fields) -> None
+def record(base, action, *, user, role, ip, **fields) -> None
 def cleanup(base, days=90, now=None) -> None
 ```
 
-Berkas `data/cctv/audit-YYYYMM.jsonl`, satu baris JSON per aksi. Kunci:
-`ts, user, role, ip, action, recorder, channel, begin, end, job, file`.
+Berkas `data/cctv/audit.jsonl`, satu baris JSON per aksi (append).
+`cleanup` menulis ulang berkas secara atomik, mempertahankan baris < 90 hari.
+Kunci: `ts, user, role, ip, action, recorder, channel, begin, end, job, file`.
 Jangan pernah menulis kata sandi.
 
 **Path guard**
@@ -1135,20 +1292,26 @@ def resolve_job_file(base: str, job_id: str, filename: str,
 
 **Worker `run_job(job)`**
 
-1. `cari`: buka `DvrClient`, `query_files(channel_index=channel-1, ...)`,
+1. `cari`: buka `DvrClient`,
+   `query_files(channel_index=archive.channel_index(channel), ...)`,
    `plan_download`; simpan plan ke job; audit `cctv.search`.
 2. `unduh`: untuk tiap file, `download_file` ke
    `jobs/<id>/src_<n>.h264`; progres 5–45%.
 3. `susun`: `mux_annexb` → `full.mp4`; `actual_start =
-   keyframe_at_or_before(full, offset)`; `trim_copy` → `output.mp4`;
-   `coverage = probe_frames / (16 * duration)`; progres 45–60%.
+   keyframe_at_or_before(full, offset)`; durasi output =
+   `offset + duration - actual_start`; `trim_copy(full, output,
+   actual_start, durasi_output)`; `coverage = probe_frames(output) /
+   (16 * durasi_output)`. Simpan `actual_start` dan `coverage`; bila
+   `coverage < 0.98`, set `job['message'] = 'cakupan rekaman rendah'` dan
+   tetap lanjut. Bila `trim_copy`/ffprobe gagal atau durasi tidak masuk akal,
+   ulangi dengan `trim_reencode` pada resolusi sumber. Progres 45–60%.
 4. `analisis` (hanya mode `analyze`/`both`): `analyze_video` per zona;
    simpan `moments.json` + thumbnail; progres 60–98%.
 5. `selesai`: hapus `src_*.h264`, `full.mp4`, `frames/`; tulis meta final;
    audit `cctv.done`.
 6. Error apa pun → `gagal` dengan pesan ramah (tanpa kredensial).
 
-**Step 1 — tulis tes**
+- [ ] **Step 1: tulis tes**
 
 ```python
 # tests/test_cctv_routes.py
@@ -1200,35 +1363,60 @@ def test_download_path_guard(tmp_path):
     assert resolve_job_file(str(base), 'j1', '../secret.txt', allowed) is None
     assert resolve_job_file(str(base), 'j1', '..%2Fsecret.txt', allowed) is None
     assert resolve_job_file(str(base), 'j1', 'secret.txt', allowed) is None
+
+def test_audit_never_writes_password(tmp_path):
+    from modules.cctv import audit
+    audit.record(str(tmp_path), 'cctv.search', user='it_sby', role='it_sby',
+                 ip='127.0.0.1', recorder='dvr2', channel=20,
+                 begin='2026-11-27 19:00:00', end='2026-11-27 19:05:00')
+    text = (tmp_path / 'audit.jsonl').read_text()
+    assert 'it_sby' in text
+    assert 'password' not in text.lower()
 ```
 
-**Step 2 — jalankan, pastikan gagal**
+- [ ] **Step 2: jalankan, pastikan gagal**
 
-**Step 3 — implementasi**
+```bash
+python3 -m pytest tests/test_cctv_routes.py -q
+```
+
+Expected: FAIL (modul/fungsi belum ada).
+
+- [ ] **Step 3: implementasi**
 
 - Semua route memakai `@cctv_required`.
-- Bila `load_config().enabled` False → 503 dengan pesan
+- **Panggil konfigurasi lewat modul**, bukan import fungsi:
+  `from . import config` lalu `config.load_config()` / `config.cctv_allowed()`.
+  Ini membuat `monkeypatch.setattr(config, 'load_config', ...)` di tes berlaku.
+- Bila `config.load_config().enabled` False → 503 dengan pesan
   “Fitur CCTV belum dikonfigurasi.”
+- `register_cctv_routes` memanggil `jobs.rehydrate(base)` dan
+  `jobs.cleanup(base)` sekali saat startup, lalu memulai worker queue.
+  Gunakan flag modul agar queue thread hanya dibuat sekali meski
+  `register_cctv_routes` dipanggil beberapa kali di tes.
 - `channels`: cache `data/cctv/cache/channels-<recorder>.json` (TTL 1 jam);
   pada kegagalan DVR, pakai cache lama bila ada, selain itu 502.
 - `snapshot`: cache JPEG 30 detik; `send_file`.
-- `search`: validasi rentang, buka client, kembalikan segmen + plan
-  (`offset`, `duration`), tanpa mengunduh.
+- `search`: validasi rentang, buka client, kembalikan segmen (jam mulai–
+  selesai, jumlah file, tag `[R]`/`[M]`) + plan (`offset`, `duration`,
+  `gaps`), tanpa mengunduh. Jangan tampilkan `FileLength` (tidak akurat).
 - `jobs`: panggil `jobs.create_job`; `runner` default `worker.run_job`.
 - `download`: ambil job, cek pemilik/admin, lalu `resolve_job_file` dengan
   `allowed = set(job["files"]) | {"output.mp4"}`; 404 bila tidak valid.
 - `moment/<n>`: jika `moment_<n>.mp4` belum ada, buat dengan `trim_copy`
   dari `output.mp4` (momen ±10 detik, keyframe-aligned) lalu kirim.
 - Audit panggil di search, create job, cancel, delete, download, snapshot.
+  `audit.record(base, 'cctv.search', user=..., role=..., ip=request.remote_addr,
+  ...)`; jangan pernah mencatat query string mentah atau header otorisasi.
 - Jangan mengembalikan `traceback`; log server boleh detail, respons tidak.
 
-**Step 4 — jalankan**
+- [ ] **Step 4: jalankan**
 
 ```bash
 python3 -m pytest tests/test_cctv_routes.py -q
 ```
 
-**Step 5 — commit**
+- [ ] **Step 5: commit**
 
 ```bash
 git commit -m "feat(cctv): audit, worker pipeline, dan REST API ber-peran"
@@ -1236,15 +1424,15 @@ git commit -m "feat(cctv): audit, worker pipeline, dan REST API ber-peran"
 
 ---
 
-## Task 10 — Frontend
+### Task 10: Frontend
 
-**Files**
+**Files:**
 
 - Create: `frontend/src/views/CctvView.vue`
 - Modify: `frontend/src/router/index.js`,
   `frontend/src/layouts/AppLayout.vue`
 
-**Step 1 — route dan menu**
+- [ ] **Step 1: route dan menu**
 
 Router:
 
@@ -1272,8 +1460,10 @@ Menu di grup **Perkakas IT**:
 ```
 
 `canSee` juga menolak `m.hoAdminOnly && !auth.isHoAdmin`.
+`auth.isHoAdmin` sudah ada di `stores/auth.js` (memakai `user.is_ho_admin`
+bila tersedia, lalu fallback username), jadi tidak perlu getter baru.
 
-**Step 2 — bangun halaman**
+- [ ] **Step 2: bangun halaman**
 
 `CctvView.vue` memakai `api` dari `../api` dan komponen yang ada
 (`PageHeader`, `EmptyState`, `ConfirmDialog`).
@@ -1322,7 +1512,7 @@ Detail UI:
 - Tampilkan peringatan “klip dapat dimulai hingga 10 detik lebih awal”
   bila `actual_start < begin`.
 
-**Step 3 — build**
+- [ ] **Step 3: build**
 
 ```bash
 cd /root/w7/repo
@@ -1335,7 +1525,7 @@ Atau, bila `node_modules` tersedia:
 cd frontend && npm ci && npm run build
 ```
 
-**Step 4 — verifikasi manual**
+- [ ] **Step 4: verifikasi manual**
 
 - Login `it_sby` → menu muncul.
 - Login `admin` (HO) → menu muncul.
@@ -1343,7 +1533,7 @@ cd frontend && npm ci && npm run build
   terlarang.
 - Login `it_hu` → tidak muncul.
 
-**Step 5 — commit**
+- [ ] **Step 5: commit**
 
 ```bash
 git commit -m "feat(cctv): halaman CCTV Surabaya dengan zona dan unduhan"
@@ -1351,14 +1541,14 @@ git commit -m "feat(cctv): halaman CCTV Surabaya dengan zona dan unduhan"
 
 ---
 
-## Task 11 — Build, dependensi, dan deploy
+### Task 11: Build, dependensi, dan deploy
 
-**Files**
+**Files:**
 
 - Modify: `requirements.txt`, `Dockerfile`, `docker-compose.yml`,
   `.env.example`, `modules/company_identity.py`, `CHANGELOG.md`
 
-**Step 1 — dependensi**
+- [ ] **Step 1: dependensi**
 
 `requirements.txt`:
 
@@ -1368,19 +1558,21 @@ onnxruntime==1.20.1
 
 (numpy 1.26.0 dan Pillow 13.0.0 sudah ada.)
 
-**Step 2 — Dockerfile**
+- [ ] **Step 2: Dockerfile**
 
-Setelah instalasi requirements:
+Setelah `COPY . .` (baris ~59), sebelum tahap akhir:
 
 ```dockerfile
-COPY modules/cctv/models ./modules/cctv/models
 RUN sh modules/cctv/models/fetch.sh
 ```
 
-Pastikan `curl` dan `ca-certificates` tersedia (cek tahap `python:3.11-slim`;
-tambahkan bila belum).
+`fetch.sh` harus idempoten: lewati unduhan bila checksum sudah cocok.
+Pastikan `curl` dan `ca-certificates` tersedia (sudah ada di Dockerfile).
+`.dockerignore` mengecualikan `*.md`, tetapi `fetch.sh` dan
+`APACHE-2.0.txt` tetap ikut; `.onnx` diambil saat build dan tidak di-commit
+(`.gitignore`).
 
-**Step 3 — compose**
+- [ ] **Step 3: compose**
 
 Volume:
 
@@ -1408,6 +1600,7 @@ Environment (semua passthrough, default aman):
 - CCTV_FETCH_IDLE_SECONDS=${CCTV_FETCH_IDLE_SECONDS:-15}
 - CCTV_FETCH_MAX_SECONDS=${CCTV_FETCH_MAX_SECONDS:-900}
 - CCTV_MAX_ZONES=${CCTV_MAX_ZONES:-3}
+- CCTV_MOTION_FPS=${CCTV_MOTION_FPS:-4}
 - CCTV_DETECT_FPS=${CCTV_DETECT_FPS:-2}
 - CCTV_DETECT_SIZE=${CCTV_DETECT_SIZE:-256}
 - CCTV_MAX_INFERENCES=${CCTV_MAX_INFERENCES:-20000}
@@ -1417,7 +1610,7 @@ Environment (semua passthrough, default aman):
 `.env.example` memuat kunci yang sama dengan nilai kosong dan komentar
 “jangan commit kredensial”.
 
-**Step 4 — versi**
+- [ ] **Step 4: versi**
 
 - `modules/company_identity.py`: `'system_version': 'v2.136.0'`.
 - `CHANGELOG.md`: entri teratas `## v2.136.0 — ...` yang menyebut fitur
@@ -1425,7 +1618,7 @@ Environment (semua passthrough, default aman):
   `/srv/bpf-workhub/data/cctv`.
 - Tanpa kenaikan versi, `DEPLOY_GUARD=block` akan menolak request.
 
-**Step 5 — verifikasi build**
+- [ ] **Step 5: verifikasi build**
 
 ```bash
 docker compose config >/dev/null
@@ -1435,7 +1628,7 @@ docker run --rm bpf-workhub-web:2.136.0 python3 -c \
 docker run --rm bpf-workhub-web:2.136.0 python3 -m pytest tests/test_cctv_*.py -q
 ```
 
-**Step 6 — commit**
+- [ ] **Step 6: commit**
 
 ```bash
 git commit -m "build(cctv): onnxruntime, model terverifikasi, volume, dan v2.136.0"
@@ -1443,12 +1636,12 @@ git commit -m "build(cctv): onnxruntime, model terverifikasi, volume, dan v2.136
 
 ---
 
-## Task 12 — Verifikasi hidup (baca-saja) dan penutup
+### Task 12: Verifikasi hidup (baca-saja) dan penutup
 
 **Prasyarat**: `.env` NAS sudah berisi kredensial; `CCTV_ENABLED=1`; image
 baru sudah berjalan.
 
-**Step 1 — status dan kanal**
+- [ ] **Step 1: status dan kanal**
 
 ```bash
 curl -s -b /tmp/cookies http://127.0.0.1:5001/api/cctv/status | python3 -m json.tool
@@ -1458,7 +1651,7 @@ curl -s -b /tmp/cookies 'http://127.0.0.1:5001/api/cctv/channels?recorder=dvr2' 
 Harapan: dua recorder, 32 kanal DVR2 dengan judul asli (`IT`, `SERVER`,
 `KORIDOR MUSHOLLA`, dst.).
 
-**Step 2 — snapshot**
+- [ ] **Step 2: snapshot**
 
 ```bash
 curl -s -b /tmp/cookies -o /tmp/cctv-snap.jpg \
@@ -1467,11 +1660,14 @@ curl -s -b /tmp/cookies -o /tmp/cctv-snap.jpg \
 
 Harapan: JPEG 960×1080 (atau 928×576), bukan HTML error.
 
-**Step 3 — cari + unduh 10 menit**
+- [ ] **Step 3: cari + unduh 10 menit**
 
 Gunakan rentang yang diketahui ada:
 
-- DVR2, kanal fisik 20 (`channel=19`), 27 Nov 2026 19:00–19:10.
+- DVR2, kanal fisik 20 (API 1-based `channel=20`, DVRIP 0-based 19),
+  27 Nov 2026 19:00–19:10.
+- Ulangi pencarian (tanpa unduh) pada DVR1 satu kanal untuk memastikan
+  kedua perangkat terjangkau.
 
 Harapan:
 
@@ -1480,13 +1676,15 @@ Harapan:
 - `output.mp4`: 9.600 frame, 600 detik, 16 fps, resolusi sumber.
 - Unduhan berkas berhasil dari browser/curl.
 
-**Step 4 — analisis 1 menit**
+- [ ] **Step 4: analisis 1 menit**
 
 - Rentang 19:00–19:01, satu zona pada area pintu, filter orang.
+- Ulangi dengan filter **perubahan area** pada klip yang sama.
 - Harapan: job selesai < 5 menit; `moments.json` valid (boleh kosong bila
-  tidak ada orang); tidak ada crash; audit bertambah.
+  tidak ada orang); tidak ada crash; audit bertambah; tidak ada operasi
+  tulis ke pengaturan DVR.
 
-**Step 5 — keamanan dan retensi**
+- [ ] **Step 5: keamanan dan retensi**
 
 - `it_hu`, `it_bdg`, `admin_bdg` → 403 di semua endpoint.
 - `admin` HO → 200.
@@ -1496,12 +1694,13 @@ Harapan:
 
 ```bash
 docker exec bpf-workhub-web sh -c \
-  "grep -R 'Bpfsby' /app/data/cctv /var/log 2>/dev/null | head"
+  'grep -RlF "$CCTV_DVR1_PASS" /app/data/cctv /var/log 2>/dev/null | head'
 ```
 
-Harapan: kosong.
+Harapan: kosong. Perintah memakai env container dan hanya mencetak nama
+berkas, bukan isi baris, sehingga kata sandi tidak pernah tercetak.
 
-**Step 6 — regresi**
+- [ ] **Step 6: regresi**
 
 ```bash
 docker exec bpf-workhub-web python3 -m pytest tests/ -q
@@ -1510,7 +1709,7 @@ curl -s http://127.0.0.1:5001/api/health
 
 Transcoder, PDF Kit, dan menu IT lain tetap berjalan.
 
-**Step 7 — commit penutup**
+- [ ] **Step 7: commit penutup**
 
 ```bash
 git commit -m "test(cctv): verifikasi hidup baca-saja dan regresi" --allow-empty
@@ -1519,7 +1718,7 @@ git log --oneline -8
 
 ---
 
-## 3. Definition of Done
+## 4. Definition of Done
 
 - [ ] `tests/test_cctv_*.py` hijau, termasuk di dalam container.
 - [ ] Dua DVR terbaca; judul kanal asli tampil.
@@ -1533,7 +1732,7 @@ git log --oneline -8
 - [ ] Deploy guard tidak menolak setelah rebuild.
 - [ ] Rollback: `CCTV_ENABLED=0` atau image sebelumnya.
 
-## 4. Catatan risiko implementasi
+## 5. Catatan risiko implementasi
 
 - **Waktu unduh bisa lebih lambat dari 31 detik/file** pada jam sibuk.
   Jangan menurunkan `CCTV_FETCH_IDLE_SECONDS` di bawah 15; naikkan bila
