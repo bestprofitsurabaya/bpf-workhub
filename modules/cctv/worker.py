@@ -100,11 +100,13 @@ def run_job(base: str, job: dict) -> None:
               progress=5 + int(40 * index / total),
               message=f'Mengunduh file {index + 1}/{len(plan.files)}...')
         target = os.path.join(job_dir, f'src_{index}.h264')
+        expected_frames = max(1, int(round(item.seconds * media.SOURCE_FPS)))
         stats = download.download_file(
             recorder, item, target,
             stop_event=jobs.job_event(job['id']),
             idle_timeout=cfg.fetch_idle_seconds,
-            max_seconds=cfg.fetch_max_seconds)
+            max_seconds=cfg.fetch_max_seconds,
+            max_frames=expected_frames)
         if stats.bytes <= 0:
             raise RuntimeError('DVR tidak mengirim data arsip.')
         srcs.append(target)

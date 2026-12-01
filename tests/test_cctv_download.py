@@ -85,6 +85,36 @@ def test_empty_marker_packets_still_idle_out(tmp_path):
     assert time.monotonic() - started < 1.0
 
 
+def test_stops_when_expected_frames_reached(tmp_path):
+    """DVR terus mengirim data setelah file selesai — berhenti di max_frames."""
+    from datetime import datetime
+    from modules.cctv.archive import ArchiveFile
+    rec = type('R', (), {'host': 'h', 'port': 34567})()
+    af = ArchiveFile('/x', datetime(2026, 11, 27, 19, 0),
+                     datetime(2026, 11, 27, 19, 10))
+    frame = b'\x00\x00\x01\x61' + b'x' * 8
+    fake = FakeClient([dvrip.Packet(1426, frame) for _ in range(5)])
+    stats = download.download_file(
+        rec, af, str(tmp_path / 'x'), client_factory=lambda r: fake,
+        idle_timeout=5.0, max_frames=2)
+    assert stats.frames == 2 and stats.reason == 'frames'
+    assert stats.bytes == len(frame) * 2
+
+
+def test_frame_counter_handles_split_start_code(tmp_path):
+    from datetime import datetime
+    from modules.cctv.archive import ArchiveFile
+    rec = type('R', (), {'host': 'h', 'port': 34567})()
+    af = ArchiveFile('/x', datetime(2026, 11, 27, 19, 0),
+                     datetime(2026, 11, 27, 19, 10))
+    fake = FakeClient([dvrip.Packet(1426, b'\x00\x00'),
+                       dvrip.Packet(1426, b'\x01\x65' + b'y' * 8)])
+    stats = download.download_file(
+        rec, af, str(tmp_path / 'x'), client_factory=lambda r: fake,
+        idle_timeout=5.0, max_frames=1)
+    assert stats.frames == 1 and stats.reason == 'frames'
+
+
 def test_cancel_raises_and_sends_stop(tmp_path):
     from datetime import datetime
     from modules.cctv.archive import ArchiveFile
