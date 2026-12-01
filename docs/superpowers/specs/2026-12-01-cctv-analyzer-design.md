@@ -91,11 +91,15 @@ bukan dengan mengindeks seluruh kanal sepanjang waktu.
 - Unduhan DVRIP mengirim paket 32 KB secara burst, lalu diam tanpa penanda EOF.
   Sesi tetap hidup bila dikirimi keepalive. Karena itu akhir unduhan ditentukan
   oleh **idle timeout + verifikasi cakupan**, bukan oleh paket penutup.
-- Hasil uji: permintaan 60 detik menghasilkan 1.076 frame; permintaan 120 detik
-  menghasilkan 2.158 frame. Setelah dimux, keduanya konsisten **16 fps**, dan
-  durasinya ~112% dari rentang yang diminta (67,25 dtk untuk 60 dtk). Artinya
-  DVR mengirim sedikit lebih banyak dari yang diminta; klip harus dipotong ke
-  durasi yang diminta.
+- Hasil uji: permintaan 60 detik → 1.076 frame (67,25 dtk); 120 detik → 2.158
+  frame (134,9 dtk). Setelah dimux, semuanya **16 fps** — kelebihan ~12% itu
+  ekor GOP, bukan laju frame yang berbeda.
+- **Permintaan di tengah file tidak bisa dipakai**: klip dimulai tanpa SPS/PPS
+  (`non-existing PPS 0`) sehingga tidak dapat didekode. Unduhan harus dimulai
+  dari awal file arsip, yang selalu diawali keyframe + SPS/PPS.
+- **Satu file arsip 10 menit** terunduh 869 KB dalam **31 detik** dan menjadi
+  tepat **9.600 frame / 600,0 detik** setelah dimux. Untuk 60 menit (6 file)
+  perkiraan unduh 3–4 menit.
 - RTSP 554 hidup untuk live/snapshot dan membawa audio `pcm_alaw`; jalur ini
   dipakai untuk mengambil gambar acuan zona, bukan untuk arsip.
 
@@ -153,7 +157,8 @@ modules/cctv/
 
 Registrasi di `app.py` melalui `register_cctv_routes(app)`, seperti transcoder.
 Frontend: `frontend/src/views/CctvView.vue`, rute `/cctv`, menu
-**“CCTV Surabaya”** di grup *Perkakas IT* dengan role `['it_sby', 'admin']`.
+**“CCTV Surabaya”** di grup *Perkakas IT* dengan role `it_sby` + admin HO
+(mengikuti `auth.isHoAdmin`).
 
 ### Alur job
 
@@ -161,14 +166,17 @@ Fase yang terlihat pengguna:
 `antre → mencari arsip → mengunduh → menyusun MP4 → menganalisis → selesai`
 (atau `gagal` / `dibatalkan`).
 
-- `MAX_CONCURRENT = 1`, `MAX_JOBS = 100` (job lama dibuang).
+- `MAX_CONCURRENT = 1`, `MAX_JOBS = 100` (batas tampilan in-memory; tidak
+  menghapus berkas).
 - Setiap job punya folder `data/cctv/jobs/<job_id>/` berisi `source.h264`,
   `output.mp4`, `frames/`, `moments.json`, dan `meta.json`.
 - Job berjalan di thread daemon; watchdog mematikan ffmpeg yang macet (pola
   `modules/transcoder/_proc.py`). Cancel dicek di antara tahap dan saat membaca
   socket.
-- Restart container menghapus registry in-memory; hasil yang sudah selesai
-  tetap ada di disk dan bisa diunduh sampai retensi habis.
+- Saat startup, registry **dihidrasi ulang dari `meta.json`** untuk job yang
+  sudah selesai, sehingga tetap tampil dan bisa diunduh sampai retensi habis.
+  Job yang sedang berjalan saat restart ditandai `terputus` dan berkas
+  sementaranya dibersihkan.
 
 ### 1. Cari arsip
 
@@ -182,33 +190,37 @@ waktu lokal `Asia/Jakarta`, `Type: h264`.
   kandidat lebih dulu; ini bisa mempersingkat analisis secara besar.
 - Tidak ada rekaman → pesan jelas, bukan error 500.
 
-### 2. Unduh klip
+### 2. Unduh file arsip
 
 `OPPlayBack` Claim + `DownloadStart` (pesan 1424/1420), `TransMode: TCP`,
 `StreamType: 0` (main stream).
 
-- Baca paket 32 KB sampai **idle 12 detik** setelah ada data, atau batas keras
-  `CCTV_FETCH_MAX_SECONDS` (default 300).
-- Kirim keepalive (pesan 1006) tiap 5 detik saat idle agar sesi tidak mati.
+- **Selalu unduh file arsip utuh** yang beririsan dengan rentang (biasanya
+  1–6 file `[R]` berdurasi 10 menit), bukan sub-rentang. Sub-rentang di tengah
+  file dimulai tanpa SPS/PPS dan tidak bisa didekode; file utuh selalu dimulai
+  keyframe + SPS/PPS dan terbukti tepat 600,0 detik.
+- Baca paket 32 KB sampai **idle 15 detik** setelah ada data, atau batas keras
+  per job `CCTV_FETCH_MAX_SECONDS` (default 900). Satu file 10 menit terukur
+  ~31 detik.
+- Kirim keepalive (pesan 1006) tiap 5 detik saat idle.
 - Paket panjang 0 diperlakukan sebagai penanda, bukan akhir; lanjut membaca.
-- Setelah unduh: mux sementara dengan `-c copy`, lalu baca `avg_frame_rate`
-  (terbukti 16 fps) dan `duration` dari MP4. Potong ke durasi yang diminta
-  dengan `-t <detik>`. Bila hasil potong tidak masuk akal (0 frame atau jauh
-  lebih pendek), job ditandai “cakupan rendah” dan pengguna diberi tahu; bila
-  < 40% dari rentang, job gagal dengan saran mempersempit rentang.
-- Sambungkan beberapa file arsip (`[R]` berurutan) menjadi satu `source.h264`.
+- Sambungkan file berurutan menjadi satu `source.h264`; jangan memotong di
+  tengah NAL. Simpan `BeginTime` tiap file untuk perhitungan offset.
+- Verifikasi: mux sementara, lalu `nb_frames` harus ≈ 16 × durasi file
+  (9.600 frame untuk 600 detik). Bila < 90%, ulangi sekali; bila tetap gagal,
+  job ditandai “cakupan rendah”.
 - Kata sandi hanya ada di memori proses; tidak pernah ditulis ke `meta.json`.
 
-### 3. Susun MP4
+### 3. Susun MP4 dan potong ke rentang
 
-- `ffmpeg -framerate 16 -i source.h264 -c:v copy -movflags +faststart` sebagai
-  jalur utama: tanpa generasi ulang, kualitas sumber utuh. Nilai `-framerate`
-  diambil dari SPS/`r_frame_rate` perangkat (16 fps pada uji), bukan 25 fps.
-- Setelah mux, **potong ke durasi yang diminta** (`-t <detik>`), karena DVR
-  mengirim ~112% dari rentang. Verifikasi dengan ffprobe: durasi ≈ rentang,
-  resolusi tetap, `avc1` + `faststart`.
-- Bila hasil copy tidak bisa diputar/seek (mis. SPS/PPS terpotong), ulangi
-  dengan `-c:v libx264 -crf 20 -preset veryfast` pada resolusi sumber.
+- Mux `-framerate 16 -i source.h264 -c:v copy` (16 fps dari SPS; bukan 25).
+- Hitung `offset = BeginTime(file pertama) - requested_begin` dan
+  `durasi = requested_end - requested_begin`. Potong dengan
+  `-ss <offset> -t <durasi> -c copy -movflags +faststart`. Karena sumber sudah
+  dimux, potongan berbasis waktu akurat dan tetap diawali keyframe.
+- Verifikasi ffprobe: durasi ≈ rentang, resolusi tetap, `avc1` + `faststart`.
+- Bila `-c copy` tidak bisa diputar/seek, ulangi dengan
+  `-c:v libx264 -crf 20 -preset veryfast` pada resolusi sumber.
 - Audio tidak ditambahkan: arsip DVRIP tidak membawa audio dan uji MP4
   video-only sudah valid untuk WhatsApp. Bila kelak perlu, track AAC senyap
   dapat ditambahkan sebagai opsi, bukan syarat.
@@ -220,12 +232,15 @@ waktu lokal `Asia/Jakarta`, `Type: h264`.
 ### 4. Analisis
 
 **Zona.** Pengguna memilih kanal, melihat snapshot (RTSP, cache 30 detik), lalu
-menggambar satu atau lebih kotak. Zona disimpan ternormalisasi (0–1) sehingga
-tidak bergantung resolusi, dengan nama bebas (`Meja Depan`, `Pintu Masuk`).
+menggambar kotak. Zona disimpan ternormalisasi (0–1) sehingga tidak bergantung
+resolusi, dengan nama bebas (`Meja Depan`, `Pintu Masuk`). Maksimal **3 zona
+per job**; tiap zona dianalisis berurutan dengan pipe sendiri dan setiap momen
+diberi `zone_id` + nama zona. Tanpa zona, analisis memakai seluruh frame (lebih
+lambat dan lebih rawan false positive; UI menyarankan menggambar zona).
 Fallback snapshot: frame pertama dari klip yang sudah diunduh.
 
-**Pipeline frame.** Satu proses ffmpeg menghasilkan `rawvideo rgb24` agar tidak
-butuh OpenCV:
+**Pipeline frame.** Satu proses ffmpeg per zona menghasilkan `rawvideo rgb24`
+agar tidak butuh OpenCV:
 `fps=<n>, crop=<zona>, scale=<ukuran model>` → numpy.
 
 1. **Penyaring gerakan** — pada 2 fps, bandingkan frame dengan latar berjalan
@@ -263,8 +278,15 @@ Progres ditampilkan per persen; cancel menghentikan ffmpeg.
 ### Penyimpanan dan retensi
 
 - Root: `/app/data/cctv` → bind mount `/srv/bpf-workhub/data/cctv`.
-- Retensi hasil: **7 hari** (`CCTV_RETENTION_DAYS`), kuota lunak 50 GB; pembersihan
-  saat job baru dibuat dan saat startup.
+- Retensi hasil: **7 hari** (`CCTV_RETENTION_DAYS`). Pembersihan berjalan saat
+  startup dan saat job baru dibuat.
+- Kuota lunak **50 GB** menghitung seluruh isi `data/cctv` (sumber, frame,
+  MP4, thumbnail, audit). Saat kuota tercapai, job baru **ditolak** dengan pesan
+  jelas; hasil lama tidak dihapus diam-diam.
+- Setelah job selesai: hapus `source.h264` dan `frames/`, sisakan `output.mp4`,
+  thumbnail, `moments.json`, dan `meta.json`.
+- `MAX_JOBS=100` hanya membatasi entri in-memory; penghapusan berkas hanya
+  lewat retensi/kuota.
 - Audit: `data/cctv/audit.jsonl`, retensi 90 hari, berisi waktu, user, role, IP,
   aksi, recorder, kanal, rentang, job, dan nama berkas. Tanpa kata sandi.
 
@@ -285,9 +307,11 @@ DELETE /api/cctv/jobs/<id>
 GET  /api/cctv/jobs/<id>/download/<file>   → unduh hasil (path guard)
 ```
 
-Semua endpoint memakai `@role_required(['it_sby', 'admin'])` dan CSRF bawaan
-aplikasi. Validasi: rentang waktu wajar, `begin < end`, kanal ada di daftar,
-zona di dalam 0–1, ukuran/format file hasil diizinkan.
+Semua endpoint memakai pemeriksaan terpusat `cctv_allowed()` — role `it_sby`,
+atau role `admin` yang juga **admin HO** (`is_ho_admin()`); `admin_<kode>`
+cabang lain ditolak. CSRF bawaan aplikasi tetap berlaku. Validasi: rentang waktu
+wajar, `begin < end`, kanal ada di daftar, zona di dalam 0–1, ukuran/format file
+hasil diizinkan.
 
 ### UI
 
@@ -312,9 +336,10 @@ berbahasa Indonesia.
 
 ### Akses, peran, audit
 
-- `CCTV_ROLES = ('it_sby', 'admin')`. Role IT cabang lain ditolak di server,
-  bukan hanya disembunyikan di menu.
-- Admin kantor pusat boleh melihat semua job; `it_sby` hanya job miliknya.
+- `CCTV_ROLES = ('it_sby',)` ditambah **admin HO** lewat `is_ho_admin()`; role
+  IT cabang lain dan `admin_<kode>` cabang ditolak di server, bukan hanya
+  disembunyikan di menu.
+- Admin HO boleh melihat semua job; `it_sby` hanya job miliknya.
 - Setiap pencarian, analisis, dan unduhan dicatat di audit.
 - Tidak ada tautan publik. Bila nanti perlu berbagi ke WhatsApp, pengguna
   mengunduh lalu mengirim sendiri.
@@ -334,8 +359,9 @@ CCTV_DVR2_LABEL=DVR2
 CCTV_MAX_WINDOW_MIN=60
 CCTV_RETENTION_DAYS=7
 CCTV_QUOTA_GB=50
-CCTV_FETCH_IDLE_SECONDS=12
-CCTV_FETCH_MAX_SECONDS=300
+CCTV_FETCH_IDLE_SECONDS=15
+CCTV_FETCH_MAX_SECONDS=900
+CCTV_MAX_ZONES=3
 CCTV_DETECTOR=tiny_yolov3
 ```
 
@@ -348,8 +374,8 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 |---|---|
 | Rentang per job | maks. 60 menit (dapat diubah) |
 | Job berat bersamaan | 1 |
-| Unduhan | burst; berhenti setelah idle 12 dtk; verifikasi cakupan |
-| Frame rate | 16 fps dari SPS (terukur); durasi dipotong ke rentang yang diminta |
+| Unduhan | 1 file 10 mnt ≈31 dtk; idle 15 dtk; batas 900 dtk/job; verifikasi 9.600 frame |
+| Frame rate | 16 fps dari SPS; potong dengan offset `BeginTime` file |
 | Resolusi | sumber, tanpa penskalaan |
 | Analisis | 2 fps penyaring, 4 fps deteksi; target ≤ 10 mnt per jam |
 | Retensi hasil | 7 hari / 50 GB |
@@ -360,20 +386,26 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 **Unit (tanpa perangkat)**
 - `sofia_hash`, parsing header/paket DVRIP, penanganan paket panjang 0.
 - Konversi kanal 0-based/1-based dan pemetaan judul.
-- Perhitungan fps terukur dan cakupan; penolakan rentang tidak wajar.
+- Perhitungan offset `BeginTime`, fps SPS, dan cakupan; pemilihan file arsip
+  yang beririsan dan penolakan rentang tidak wajar.
 - Geometri zona (normalisasi, crop, clipping).
 - NMS, pelacakan centroid, penggabungan momen.
-- Siklus hidup job: antre, cancel, retensi, kuota, path guard.
-- Otorisasi: `it_sby` boleh, `it_hu`/`it_bdg` 403, `admin` boleh.
+- Siklus hidup job: antre, cancel, retensi, kuota, path guard, hidrasi ulang
+  dari `meta.json`.
+- Otorisasi: `it_sby` boleh, `it_hu`/`it_bdg`/`admin_<kode>` 403, admin HO boleh.
 
 **Integrasi (fixture)**
-- Klip `.h264` uji (dari unduhan baca-saja) → mux MP4 → ffprobe: codec h264,
-  fps 16, resolusi sama, durasi ≈ rentang setelah dipotong, `faststart`.
+- Satu file arsip `.h264` uji utuh → mux MP4 → ffprobe: 9.600 frame, 600 detik,
+  fps 16, resolusi sama, `faststart`; lalu potong 60 detik dengan offset dan
+  verifikasi durasinya.
+- Permintaan sub-rentang di tengah file ditolak oleh pemilih file (bukan
+  dikirim ke DVR).
 - Pipe frame → numpy: deteksi gerakan pada video sintetis dan pada klip uji.
 - Inferensi ONNX pada gambar contoh: orang terdeteksi, latar kosong tidak.
 
-**Uji hidup (baca-saja, setelah persetujuan)**
-- Cari + unduh 10 detik dari satu kanal, dua DVR.
+**Uji hidup (baca-saja)**
+- Cari + unduh satu file arsip utuh (10 menit) dari satu kanal, dua DVR;
+  verifikasi 9.600 frame / 600 detik dan waktu unduh.
 - Snapshot RTSP, simpan zona, jalankan mode perubahan area pada klip 1 menit.
 - Pastikan tidak ada tulisan ke pengaturan DVR.
 
@@ -394,20 +426,22 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 
 | Risiko | Mitigasi |
 |---|---|
-| Firmware DVR lambat/tidak konsisten | idle timeout + keepalive + verifikasi cakupan + retry sekali |
-| fps sumber berbeda per kanal | fps dihitung per job dari frame/durasi |
+| Firmware DVR lambat/tidak konsisten | idle 15 dtk + keepalive + verifikasi 9.600 frame + retry sekali |
+| fps sumber berbeda per kanal | fps diambil dari SPS dan diverifikasi tiap file |
 | Model salah deteksi / False positive | zona + ambang keyakinan + tampilkan skor; mode perubahan area terpisah |
 | RAM 1,5 GB container | satu job, frame 640 px, numpy streaming, tanpa torch |
-| Disk penuh karena ekspor | retensi 7 hari + kuota + pembersihan saat job baru |
+| Disk penuh karena ekspor | retensi 7 hari + kuota (tolak job baru) + hapus perantara |
 | Kredensial DVR bocor | hanya env, tidak di log/meta, akun DVR khusus |
-| Rekaman berisi data pribadi | akses `it_sby`/`admin`, audit, tanpa tautan publik |
+| Rekaman berisi data pribadi | akses `it_sby` + HO admin, audit, tanpa tautan publik |
 | Deploy guard menolak request | naikkan versi CHANGELOG sebelum rebuild |
 
 ## Keputusan yang diambil perancang
 
-- **`admin` disertakan** di samping `it_sby` untuk operasi kantor pusat. Bila
-  harus benar-benar hanya `it_sby`, hapus dari `CCTV_ROLES` dan menu.
+- **Akses `it_sby` + admin HO**, bukan semua `admin_<kode>`. Bila harus benar-
+  benar hanya `it_sby`, admin HO juga dihapus.
 - **Tanpa tabel DB baru**; zona/job/audit berupa berkas JSON/JSONL.
+- **Mengunduh file arsip utuh lalu memotong**, bukan meminta sub-rentang —
+  sub-rentang tidak membawa SPS/PPS dan tidak bisa didekode.
 - **MP4 `-c copy`** sebagai default (kualitas utuh); re-encode hanya bila perlu.
 - **MP4 video-only**: arsip DVRIP tidak membawa audio; MP4 tanpa audio sudah
   valid untuk WhatsApp. Track senyap hanya opsi bila nanti diperlukan.
@@ -420,11 +454,41 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 
 - Pilihan final model ONNX (Tiny YOLOv3 vs YOLOX-Nano) setelah uji akurasi pada
   klip nyata; keduanya Apache-2.0 dan berbentuk satu berkas.
-- Cara tepat mendeteksi akhir unduhan per firmware (idle vs jumlah frame target)
-  — sudah ada dua sinyal, tinggal dipilih yang paling stabil.
-- Strategi penyambungan beberapa file `[R]` dan penanganan potongan SPS/PPS di
-  batas file.
 - Detail tampilan garis waktu momen (kartu vs timeline) selama tetap sederhana
   dan mobile-friendly.
-- Apakah `[M]` (rekaman kejadian) tersedia dan layak dijadikan kandidat utama;
-  bila tidak, alur tetap berjalan tanpa itu.
+- Penanganan berkas `[R]` yang tidak tepat 10 menit (mis. file terakhir yang
+  masih terbuka) dan verifikasi offset per file.
+- Apakah `[M]` (rekaman kejadian) tersedia di kemudian hari; saat ini tidak
+  ditemukan, jadi alur tidak boleh bergantung padanya.
+
+## Lampiran A — DVRIP yang sudah terbukti (baca-saja, 1 Des 2026)
+
+Header 16 byte: `<BB2xII2xHI` = `FF`, versi, session ID, sequence, msg ID,
+panjang payload. Payload = JSON + `\x0a\x00`. Semua nilai di bawah sudah
+diuji pada kedua perangkat.
+
+| Msg | Nama | Payload inti | Hasil |
+|---|---|---|---|
+| 1000 | Login | `EncryptType: MD5`, `LoginType: DVRIP-Web`, `PassWord: sofia_hash(pass)`, `UserName` | `Ret=100`, `SessionID` hex, `DeviceType ` (spasi di akhir) |
+| 1020 | SystemInfo | `Name: SystemInfo` | `SerialNo`, `DigChannel=0`, `SoftWareVersion`, `HardWare` |
+| 1042 | NetWork.ChnStatus | `Name: NetWork.ChnStatus` | 64 slot kosong pada HVR analog |
+| 1048 | ChannelTitle | `Name: ChannelTitle` | 32 judul kamera |
+| 1440 | OPFileQuery | `BeginTime`, `Channel` (0-based), `DriverTypeMask: 0x0000FFFF`, `EndTime`, `Event: *`, `StreamType: 0x00000000`, `Type: h264` | daftar file + `BeginTime`/`EndTime`/`FileName` |
+| 1424 | OPPlayBack Claim | `Action: Claim`, `Parameter: {PlayMode: ByName, FileName, StreamType: 0, Value: 0, TransMode: TCP}`, `StartTime`, `EndTime` | `Ret=100` |
+| 1420 | DownloadStart/Stop | struktur sama dengan Claim | mulai/stop aliran |
+| 1426 | Paket media | payload Annex-B | potongan 32 KB |
+| 1006 | KeepAlive | `Name: KeepAlive` | menjaga sesi saat idle |
+
+Catatan yang wajib dipatuhi implementasi:
+
+- `sofia_hash`: MD5 kata sandi, lalu tiap pasangan byte dipetakan ke alfabet
+  `0-9A-Za-z` (8 karakter). Kata sandi asli tidak pernah dikirim.
+- Kanal DVRIP **0-based**; folder arsip dan RTSP **1-based**.
+- File arsip utuh = 600 detik = 9.600 frame pada 16 fps; sub-rentang di tengah
+  file tidak membawa SPS/PPS dan gagal didekode.
+- Perangkat mengirim burst lalu diam tanpa EOF; hentikan setelah idle dan
+  verifikasi jumlah frame. Sesi tetap hidup dengan keepalive.
+- `ChannelNum` hanya muncul di respons login; `SystemInfo` tidak memberikannya.
+- RTSP snapshot: `rtsp://<user>:<pass>@<host>:554/user=<user>&password=<pass>&channel=<1-based>&stream=0.sdp?real_stream`.
+  Jalur ini membawa audio `pcm_alaw`; arsip DVRIP tidak.
+
