@@ -65,3 +65,6 @@ agent/subsiditepat/node_modules/
 
 # Superpowers SDD scratch (ledger, briefs, review packages)
 .superpowers/
+
+# Model ONNX CCTV diunduh saat build (lihat modules/cctv/models/fetch.sh)
+modules/cctv/models/*.onnx
