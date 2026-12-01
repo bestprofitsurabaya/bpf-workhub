@@ -66,6 +66,25 @@ def test_writes_packets_and_stops(tmp_path):
     assert 1424 in fake.sent and 1420 in fake.sent
 
 
+def test_empty_marker_packets_still_idle_out(tmp_path):
+    """Penanda kosong tanpa EOF tidak boleh membuat unduhan menggantung."""
+    import time
+    from datetime import datetime
+    from modules.cctv.archive import ArchiveFile
+    rec = type('R', (), {'host': 'h', 'port': 34567})()
+    af = ArchiveFile('/x', datetime(2026, 11, 27, 19, 0),
+                     datetime(2026, 11, 27, 19, 10))
+    fake = FakeClient([])
+    fake.recv_packet = lambda idle_timeout=None: dvrip.Packet(1426, b'')
+    started = time.monotonic()
+    stats = download.download_file(
+        rec, af, str(tmp_path / 'x'), client_factory=lambda r: fake,
+        idle_timeout=0.05, max_seconds=5.0)
+    assert stats.reason == 'idle'
+    assert stats.bytes == 0
+    assert time.monotonic() - started < 1.0
+
+
 def test_cancel_raises_and_sends_stop(tmp_path):
     from datetime import datetime
     from modules.cctv.archive import ArchiveFile

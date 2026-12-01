@@ -54,7 +54,7 @@ def download_file(recorder, archive_file, out_path, *, stop_event=None,
     client = _client_for(recorder, client_factory)
     stats = DownloadStats()
     started = time.monotonic()
-    idle = 0.0
+    last_data = started
     try:
         client.login(getattr(recorder, 'user', ''), getattr(recorder, 'password', ''))
         client.send(1424, _playback_payload(client, 'Claim', archive_file))
@@ -67,6 +67,7 @@ def download_file(recorder, archive_file, out_path, *, stop_event=None,
             raise dvrip.DvrError('DVR menolak klaim file arsip')
 
         client.send(1420, _playback_payload(client, 'DownloadStart', archive_file))
+        last_data = time.monotonic()
 
         with open(out_path, 'ab') as fh:
             while True:
@@ -78,6 +79,13 @@ def download_file(recorder, archive_file, out_path, *, stop_event=None,
                     stats.reason = 'max_seconds'
                     break
 
+                # DVR mengirim paket penanda kosong tanpa EOF. Hitung idle dari
+                # data terakhir yang benar-benar ditulis, bukan dari timeout
+                # socket — penanda kosong tidak boleh memperpanjang unduhan.
+                if time.monotonic() - last_data >= idle_timeout:
+                    stats.reason = 'idle'
+                    break
+
                 try:
                     packet = client.recv_packet(idle_timeout=5.0)
                 except (TimeoutError, OSError):
@@ -86,10 +94,6 @@ def download_file(recorder, archive_file, out_path, *, stop_event=None,
                     except Exception:
                         stats.reason = 'eof'
                         break
-                    idle += 5.0
-                    if idle >= idle_timeout:
-                        stats.reason = 'idle'
-                        break
                     continue
 
                 if packet.payload:
@@ -97,7 +101,7 @@ def download_file(recorder, archive_file, out_path, *, stop_event=None,
                     fh.flush()
                     stats.bytes += len(packet.payload)
                     stats.packets += 1
-                    idle = 0.0
+                    last_data = time.monotonic()
                     if on_bytes is not None:
                         on_bytes(len(packet.payload))
                 # payload kosong = penanda, bukan akhir; jangan reset idle
