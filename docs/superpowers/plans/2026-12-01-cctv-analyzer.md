@@ -1729,17 +1729,68 @@ git log --oneline -8
 
 ## 4. Definition of Done
 
-- [ ] `tests/test_cctv_*.py` hijau, termasuk di dalam container.
-- [ ] Dua DVR terbaca; judul kanal asli tampil.
-- [ ] Ekspor 10 menit menghasilkan 9.600 frame / 600 detik / 16 fps.
-- [ ] Ekspor 60 menit selesai < 5 menit unduh + mux.
-- [ ] Analisis 1 jam selesai ≤ 10 menit pada rekaman normal.
-- [ ] `it_sby` + admin HO boleh; role lain 403.
-- [ ] Tidak ada kredensial di repo, log, `meta.json`, atau respons.
-- [ ] Retensi 7 hari dan kuota 50 GB bekerja.
-- [ ] `v2.136.0` di CHANGELOG dan `IDENTITY_DEFAULTS`.
-- [ ] Deploy guard tidak menolak setelah rebuild.
-- [ ] Rollback: `CCTV_ENABLED=0` atau image sebelumnya.
+- [x] `tests/test_cctv_*.py` hijau, termasuk di dalam container.
+  Bukti: 140 tes lokal (CCTV + transcoder + deploy guard + versi) dan 114
+  tes di image `bpf-workhub-web:cctv-2.136.1`.
+- [x] Dua DVR terbaca; judul kanal asli tampil.
+  Bukti: `/api/cctv/channels` mengembalikan 32 kanal untuk DVR1 dan DVR2,
+  termasuk `KORIDOR MUSHOLLA`, `RECEPTIONIS 1`, dan `IT`.
+- [x] Ekspor 10 menit menghasilkan 9.600 frame / 600 detik / 16 fps.
+  Bukti: 9.600 frame / 600 dtk / 16 fps / 928×576 (dvr2 ch20). Job
+  `RECEPTIONIS 1` yang unduhannya lambat tetap menghasilkan 9.599 frame /
+  599,94 dtk.
+- [x] Ekspor 60 menit selesai < 5 menit unduh + mux.
+  Bukti: 57.600 frame / 3.600 dtk / 16 fps / 928×576, selesai 69 dtk
+  (19:00–20:00, dvr2 ch20, 6 berkas `[R]`).
+- [x] Analisis 1 jam selesai ≤ 10 menit pada rekaman normal.
+  Bukti: 175 dtk total, 2.138 inferensi, 49 momen, `coverage=1.0`,
+  `truncated=false` (19:00–20:00, satu zona, orang + perubahan area).
+  Selama job berjalan `/api/health` tetap sehat: p95 15,6 ms, 0 gagal.
+- [x] `it_sby` + admin HO boleh; role lain 403.
+  Bukti hidup: `it_sby` 200, `admin` 200, `admin_sby` 403, `it_hu` 403.
+- [x] Tidak ada kredensial di repo, log, `meta.json`, atau respons.
+  Bukti: pencarian nilai `CCTV_DVR1_PASS`/`CCTV_DVR2_PASS` di
+  `/app/data/cctv` dan `/var/log` tidak menemukan berkas; tidak ada kunci
+  `password` di data CCTV; respons API hanya memuat metadata job.
+- [x] Retensi 7 hari dan kuota 50 GB bekerja.
+  Bukti: `test_retention` dan `test_quota` di `tests/test_cctv_jobs.py`.
+- [x] `v2.136.1` di CHANGELOG dan `IDENTITY_DEFAULTS`.
+  Bukti: tujuh titik stamp versi konsisten (`test_version_stamp_guard`).
+- [x] Deploy guard tidak menolak setelah rebuild.
+  Bukti: `/api/health` → `deploy.state=ok`, `stale=false`,
+  `repo_version=running_version=v2.136.1`.
+- [x] Rollback: `CCTV_ENABLED=0` atau image sebelumnya.
+  Bukti: `test_status_disabled` (503 saat nonaktif); image
+  `bpf-workhub-web:cctv-2.136.1` dan tag `latest` tersedia; cadangan
+  `.env.bak-cctv-20261201` ada di NAS.
+
+### Bukti verifikasi hidup (1 Desember 2026)
+
+- Ekspor 60 menit: 69 dtk, 57.600 frame; probe kesehatan 1.437 sampel,
+  0 gagal, p95 11 ms, maks 322 ms.
+- Analisis 60 menit: 175 dtk, 2.138 inferensi; probe kesehatan 562 sampel,
+  0 gagal, p95 15,6 ms.
+- Deteksi orang tervalidasi pada `RECEPTIONIS 1` 08:00–08:10: 8 momen
+  `orang`, skor 0,60–0,95, thumbnail 200 `image/jpeg`. Koridor yang kosong
+  memang menghasilkan nol momen orang, bukan kegagalan detektor.
+- Thumbnail sebelum/sesudah perubahan area dan unduhan klip momen
+  mengembalikan 200 (`image/jpeg` dan `video/mp4`).
+- Kanal lambat: unduhan 10 menit `RECEPTIONIS 1` memerlukan ~15 menit
+  (masih di bawah `CCTV_FETCH_MAX_SECONDS=900`) tetapi hasilnya lengkap.
+
+### Batasan yang diketahui
+
+- Momen adalah deteksi per bingkai; belum ada pelacakan centroid/ID, jadi
+  satu orang yang sama bisa muncul sebagai beberapa momen.
+- Detektor berjalan pada 256 px; orang/objek yang sangat kecil atau jauh
+  dapat terlewat. Naikkan `CCTV_DETECT_SIZE` bila CPU mencukupi.
+- Hanya berkas `[R]` yang dipakai. Celah di awal/akhir arsip tidak diisi;
+  `coverage` dan `actual_start`/`lead_seconds` ditampilkan di UI.
+- Pengenalan wajah belum termasuk fase ini (fase berikutnya).
+- Satu job berat pada satu waktu; antrean menolak job baru bila kuota
+  lunak 50 GB terlampaui.
+- Throughput per kanal DVR bisa lambat; job tetap bisa dibatalkan dan
+  dibatasi oleh `CCTV_FETCH_MAX_SECONDS`.
 
 ## 5. Catatan risiko implementasi
 

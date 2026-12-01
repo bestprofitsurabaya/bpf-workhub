@@ -60,14 +60,22 @@ describe('ExpensesView', () => {
   })
 
   it('tabel bulanan mengikuti rentang bulan + baris total', async () => {
-    const w = await mountView()
-    const table = w.findAll('table').at(0)
-    expect(table.find('thead').text()).not.toContain('Pembelian')
-    const trs = table.findAll('tbody tr')
-    // Default YTD: Jan–Nov (2026-11) → 11 baris + 1 total.
-    expect(trs.length).toBe(12)
-    expect(trs[11].text()).toContain('Total')
-    expect(trs[1].text()).toContain('Rp 150.000')
+    // Bekukan tanggal: default YTD memakai bulan berjalan, sehingga tes ini
+    // akan berubah hasilnya saat kalender berganti bulan/tahun.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-15T09:00:00'))
+    try {
+      const w = await mountView()
+      const table = w.findAll('table').at(0)
+      expect(table.find('thead').text()).not.toContain('Pembelian')
+      const trs = table.findAll('tbody tr')
+      // Default YTD: Jan–Nov (2026-11) → 11 baris + 1 total.
+      expect(trs.length).toBe(12)
+      expect(trs[11].text()).toContain('Total')
+      expect(trs[1].text()).toContain('Rp 150.000')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('scope semua cabang menampilkan ringkasan per cabang + porsi', async () => {

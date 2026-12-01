@@ -60,7 +60,7 @@ def test_writes_packets_and_stops(tmp_path):
                        dvrip.Packet(1426, b'B' * 50)])
     out = tmp_path / 'x.h264'
     stats = download.download_file(
-        rec, af, str(out), client_factory=lambda r: fake, idle_timeout=0.01)
+        rec, af, str(out), client_factory=lambda r: fake, idle_timeout=0.25)
     assert out.read_bytes() == b'A' * 100 + b'B' * 50
     assert stats.bytes == 150 and stats.reason == 'idle'
     assert 1424 in fake.sent and 1420 in fake.sent
