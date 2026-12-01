@@ -209,6 +209,27 @@ def get_job(job_id) -> dict | None:
         return _public_copy(job) if job else None
 
 
+def update(base, job: dict, **fields) -> None:
+    """Simpan perubahan stage/progres ke memori dan ``meta.json``."""
+    with _lock:
+        job.update(fields)
+        job['updated_at'] = _iso(_now())
+        try:
+            _write_meta(base, job)
+        except OSError:
+            pass
+
+
+def job_event(job_id) -> threading.Event:
+    """Event pembatalan milik job (dibuat bila belum ada)."""
+    with _lock:
+        event = _events.get(job_id)
+        if event is None:
+            event = threading.Event()
+            _events[job_id] = event
+        return event
+
+
 def _internal(job_id) -> dict | None:
     with _lock:
         return _jobs.get(job_id)

@@ -14,12 +14,15 @@ CCTV_ROLES = ('it_sby',)
 
 
 def register_cctv_routes(app) -> None:
-    """Pasang blueprint + siapkan folder kerja CCTV."""
-    from .config import base_dir
+    """Pasang blueprint + siapkan folder kerja dan registry CCTV."""
+    from . import config, jobs
+    from . import routes  # noqa: F401 - mendaftarkan route ke blueprint
 
-    base = base_dir(app)
+    base = config.base_dir(app)
     for sub in ('jobs', 'cache', 'zones'):
         os.makedirs(os.path.join(base, sub), exist_ok=True)
     app.config['CCTV_DIR'] = base
+    jobs.rehydrate(base)
+    jobs.cleanup(base)
     app.register_blueprint(cctv_bp)
     print('[cctv] blueprint terpasang — dir:', base)
