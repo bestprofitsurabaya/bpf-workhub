@@ -437,8 +437,9 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 
 ## Keputusan yang diambil perancang
 
-- **Akses `it_sby` + admin HO**, bukan semua `admin_<kode>`. Bila harus benar-
-  benar hanya `it_sby`, admin HO juga dihapus.
+- **Akses `it_sby` + admin HO** (dikonfirmasi 1 Des 2026), bukan semua
+  `admin_<kode>` cabang. Admin HO boleh melihat semua job; `it_sby` hanya
+  miliknya.
 - **Tanpa tabel DB baru**; zona/job/audit berupa berkas JSON/JSONL.
 - **Mengunduh file arsip utuh lalu memotong**, bukan meminta sub-rentang —
   sub-rentang tidak membawa SPS/PPS dan tidak bisa didekode.
