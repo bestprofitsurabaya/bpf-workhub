@@ -600,6 +600,7 @@ from modules.routes_first_work import register_first_work_routes             # v
 from modules.routes_profile import register_profile_routes                   # v2.81.0
 from modules.approvals import register_approval_routes
 from modules.transcoder import register_transcoder_routes
+from modules.cctv import register_cctv_routes                              # v2.136.0
 from modules.pdfkit import register_pdfkit_routes
 from modules.deploy_guard import install_deploy_guard  # v2.98.0
 from modules.routes_voucher import register_voucher_routes              # v2.107.0
@@ -656,6 +657,7 @@ register_retention_routes(app)
 register_document_routes(app)
 register_approval_routes(app)
 register_transcoder_routes(app)
+register_cctv_routes(app)  # v2.136.0 — CCTV Surabaya (it_sby + admin HO)
 register_pdfkit_routes(app)
 register_subsidy_routes(app)  # v2.50.0 — integrasi Subsidi Tepat
 register_voucher_routes(app)  # v2.107.0 — voucher rekanan
