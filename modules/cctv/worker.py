@@ -61,14 +61,18 @@ def _write_json(path: str, data) -> None:
     os.replace(tmp, path)
 
 
-def _trim(full: str, output: str, start: float, duration: float) -> None:
+def _trim(full: str, output: str, start: float, duration: float,
+          stop_event=None) -> None:
     try:
-        media.trim_copy(full, output, start, duration)
+        media.trim_copy(full, output, start, duration,
+                        stop_event=stop_event)
         if media.probe_duration(output) >= max(0.5, duration * 0.5):
             return
     except Exception:
-        pass
-    media.trim_reencode(full, output, start, duration)
+        if stop_event is not None and stop_event.is_set():
+            raise
+    media.trim_reencode(full, output, start, duration,
+                        stop_event=stop_event)
 
 
 def run_job(base: str, job: dict) -> None:
@@ -76,6 +80,7 @@ def run_job(base: str, job: dict) -> None:
     cfg = config.load_config()
     job_dir = os.path.join(base, 'jobs', job['id'])
     os.makedirs(job_dir, exist_ok=True)
+    stop_event = jobs.job_event(job['id'])
     recorder = _recorder(cfg, job['recorder'])
     begin = _naive(job['begin'])
     end = _naive(job['end'])
@@ -116,18 +121,19 @@ def run_job(base: str, job: dict) -> None:
     _save(base, job, stage='susun', progress=46, message='Menyusun MP4...')
     full = os.path.join(job_dir, 'full.mp4')
     output = os.path.join(job_dir, 'output.mp4')
-    media.mux_annexb(srcs, full)
+    media.mux_annexb(srcs, full, stop_event=stop_event)
 
     actual_start = media.keyframe_at_or_before(full, plan.offset)
     duration_out = plan.offset + plan.duration - actual_start
     if duration_out <= 0.2:
         actual_start = max(0.0, plan.offset)
         duration_out = plan.duration
-    _trim(full, output, actual_start, duration_out)
+    _trim(full, output, actual_start, duration_out, stop_event=stop_event)
 
     duration = media.probe_duration(output)
     if duration < max(0.5, duration_out * 0.5) or duration > duration_out + 5:
-        media.trim_reencode(full, output, actual_start, duration_out)
+        media.trim_reencode(full, output, actual_start, duration_out,
+                            stop_event=stop_event)
         duration = media.probe_duration(output)
     frames = media.probe_frames(output)
     coverage = frames / (media.SOURCE_FPS * duration_out) if duration_out else 0
@@ -151,12 +157,14 @@ def run_job(base: str, job: dict) -> None:
             motion_fps=cfg.motion_fps, detect_fps=cfg.detect_fps,
             progress_cb=lambda frac: _save(
                 base, job, progress=60 + int(38 * frac)),
-            stop_event=jobs.job_event(job['id']), metrics=metrics)
+            stop_event=stop_event, metrics=metrics)
         metrics.update({'detect_fps': cfg.detect_fps,
                         'detect_size': cfg.detect_size})
         _write_json(os.path.join(job_dir, 'moments.json'), moments)
+        note = ' (analisis dipersingkat: batas inferensi tercapai)' \
+            if metrics.get('truncated') else ''
         _save(base, job, moments=moments, metrics=metrics, progress=98,
-              message=f'{len(moments)} momen ditemukan.')
+              message=f'{len(moments)} momen ditemukan.{note}')
 
     _stop(job)
     for path in srcs:

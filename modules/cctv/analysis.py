@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image
 
-from . import media
+from . import media, runtime
 
 DEFAULT_MODEL = os.path.join(os.path.dirname(__file__), 'models',
                              'tiny-yolov3-11.onnx')
@@ -105,13 +105,16 @@ def _gray160(frame) -> np.ndarray:
 
 
 def motion_intervals(frames, fps, *, threshold=8.0, min_ratio=0.01,
-                     pad=1.0, gap=1.0) -> list[tuple[float, float]]:
+                     pad=1.0, gap=1.0,
+                     stop_event=None) -> list[tuple[float, float]]:
     """Interval detik yang punya gerakan; frame pertama jadi latar awal."""
     fps = float(fps) or 1.0
     active = []
     background = None
     index = 0
     for frame in frames:
+        if stop_event is not None and stop_event.is_set():
+            break
         gray = _gray160(frame)
         if background is None:
             background = gray
@@ -174,8 +177,9 @@ def merge_moments(items, *, gap=5.0) -> list[dict]:
                 if float(item.get('score', 0)) > float(
                         current.get('score', 0)):
                     current['score'] = item.get('score', 0)
-                    if 'thumb_index' in item:
-                        current['thumb_index'] = item['thumb_index']
+                    for key in ('thumb_index', 'thumb_before', 'thumb_after'):
+                        if key in item:
+                            current[key] = item[key]
             else:
                 merged.append(current)
                 current = item
@@ -226,6 +230,27 @@ def _save_thumb(base, frame, index) -> int | None:
         return None
 
 
+def _prune_thumbs(base, moments) -> None:
+    """Hapus JPEG yang tidak lagi dirujuk momen (mis. setelah penggabungan)."""
+    keep = set()
+    for item in moments or []:
+        for key in ('thumb_index', 'thumb_before', 'thumb_after'):
+            value = item.get(key)
+            if isinstance(value, int):
+                keep.add(f'thumb_{value}.jpg')
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return
+    for name in names:
+        if (name.startswith('thumb_') and name.endswith('.jpg')
+                and name not in keep):
+            try:
+                os.remove(os.path.join(base, name))
+            except OSError:
+                pass
+
+
 def analyze_video(mp4, *, zones, filters, detector, motion_fps=4.0,
                   detect_fps=2.0, progress_cb=None, stop_event=None,
                   metrics=None) -> list[dict]:
@@ -263,7 +288,8 @@ def analyze_video(mp4, *, zones, filters, detector, motion_fps=4.0,
             break
         crop = _crop_px(zone, width, height) if zones else None
         intervals = motion_intervals(
-            media.iter_frames(mp4, motion_fps, 160, crop), motion_fps)
+            media.iter_frames(mp4, motion_fps, 160, crop), motion_fps,
+            stop_event=stop_event)
         stats['zones'] += 1
         zone_id = zone.get('id') if isinstance(zone, dict) else None
         zone_name = zone.get('name') if isinstance(zone, dict) else ''
@@ -279,17 +305,21 @@ def analyze_video(mp4, *, zones, filters, detector, motion_fps=4.0,
             candidate = any(a - step <= moment_time <= b + step
                             for a, b in intervals)
             if not candidate:
-                if before is None:
-                    before = frame.copy()
+                # Bingkai terakhir saat adegan diam = baseline pembanding.
+                before = frame.copy()
                 continue
             if before is None:
                 before = frame.copy()
-            thumb = None
             if want_region:
                 change = region_change(before, frame)
                 if change['changed']:
-                    thumb = _save_thumb(base, change['after'], thumb_index)
-                    if thumb is not None:
+                    before_thumb = _save_thumb(
+                        base, change['before'], thumb_index)
+                    if before_thumb is not None:
+                        thumb_index += 1
+                    after_thumb = _save_thumb(
+                        base, change['after'], thumb_index)
+                    if after_thumb is not None:
                         thumb_index += 1
                     moments.append({
                         'start': moment_time,
@@ -298,15 +328,21 @@ def analyze_video(mp4, *, zones, filters, detector, motion_fps=4.0,
                         'score': change['ratio'],
                         'zone_id': zone_id,
                         'zone_name': zone_name,
-                        'thumb_index': thumb,
+                        'thumb_before': before_thumb,
+                        'thumb_after': after_thumb,
+                        'thumb_index': after_thumb,
                     })
+                    # Bandingkan bingkai berikutnya dengan kondisi BARU supaya
+                    # satu perubahan tidak memicu momen di setiap bingkai.
+                    before = frame.copy()
             if allowed:
                 if stats['inferences'] >= max_inferences:
                     stats['truncated'] = True
                     stopped = True
                     break
                 stats['inferences'] += 1
-                detections = detector.detect(frame, crop=crop)
+                detections = runtime.run_blocking(
+                    detector.detect, frame, crop=crop)
                 for det in detections:
                     if det.cls not in allowed:
                         continue
@@ -330,4 +366,6 @@ def analyze_video(mp4, *, zones, filters, detector, motion_fps=4.0,
         if stopped:
             break
     stats['elapsed'] = time.monotonic() - started
-    return merge_moments(moments)
+    merged = merge_moments(moments)
+    _prune_thumbs(base, merged)
+    return merged

@@ -422,6 +422,8 @@ def cctv_job_delete(job_id):
     job, error = _job_for(job_id)
     if error:
         return error
+    if job.get('status') in ('antre', 'jalan'):
+        return _err('Batalkan job sebelum menghapus.', 409)
     if not jobs.delete_job(job_id, _user(), include_all=_include_all()):
         return _err('Job tidak dapat dihapus.', 404)
     _audit('cctv.job.delete', job=job_id)
@@ -480,3 +482,20 @@ def cctv_job_moment(job_id, index):
     return send_file(path, as_attachment=False,
                      download_name=f'momen-{index + 1}.mp4',
                      mimetype='video/mp4')
+
+
+@cctv_bp.get('/api/cctv/jobs/<job_id>/thumb/<int:index>.jpg')
+@config.cctv_required
+def cctv_job_thumb(job_id, index):
+    _cfg, error = _enabled_or_error()
+    if error:
+        return error
+    job, error = _job_for(job_id)
+    if error:
+        return error
+    base = config.base_dir(_current_app())
+    name = f'thumb_{int(index)}.jpg'
+    path = resolve_job_file(base, job_id, name, {name})
+    if not path:
+        return _err('Thumbnail tidak ditemukan.', 404)
+    return send_file(path, mimetype='image/jpeg')

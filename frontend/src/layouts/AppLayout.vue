@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
+import { canAccessMeta } from '../router/access'
 import { useRealtimeStore } from '../stores/realtime'
 import { identity } from '../stores/identity'
 import NotificationBell from '../components/NotificationBell.vue'
@@ -161,11 +162,10 @@ const MENU_GROUPS = [
 ]
 
 function canSee(m) {
-  if (!m.roles.includes(auth.role)) return false
+  // v2.136.1 — `hoAdminOnly` (CCTV) hanya menolak admin cabang; it_sby lolos.
+  if (!canAccessMeta(m, auth)) return false
   // v2.37.0: Admin cabang (admin_<kode>) tidak melihat menu lintas cabang
   if (['/access-review', '/logs'].includes(m.path) && !auth.isHoAdmin) return false
-  // v2.136.0: CCTV lintas cabang hanya untuk Admin Pusat.
-  if (m.hoAdminOnly && !auth.isHoAdmin) return false
   // v2.45.0: ACC urusan divisi terkait — admin tidak terlibat ACC apa pun
   if (m.path === '/approvals' && auth.role === 'admin') return false
   return true

@@ -43,6 +43,22 @@ def test_cancel_running_job(tmp_path):
     release.set()
 
 
+def test_cannot_delete_running_job(tmp_path):
+    import threading
+    started = threading.Event()
+    release = threading.Event()
+
+    def runner(job):
+        started.set()
+        release.wait(3)
+
+    job = _mk(tmp_path, runner=runner)
+    assert started.wait(2)
+    assert jobs.delete_job(job['id'], 'it_sby') is False
+    assert (tmp_path / 'jobs' / job['id']).is_dir()
+    release.set()
+
+
 def test_rehydrate_after_restart(tmp_path):
     job = _mk(tmp_path)
     jobs._jobs.clear()

@@ -206,7 +206,7 @@ def _run(base, job, runner) -> None:
 def get_job(job_id) -> dict | None:
     with _lock:
         job = _jobs.get(job_id)
-        return _public_copy(job) if job else None
+        return public(job) if job else None
 
 
 def update(base, job: dict, **fields) -> None:
@@ -241,7 +241,7 @@ def list_jobs(user, include_all=False) -> list[dict]:
     if not include_all:
         items = [j for j in items if j.get('user') == user]
     items.sort(key=lambda j: str(j.get('created_at', '')), reverse=True)
-    return [_public_copy(j) for j in items]
+    return [public(j) for j in items]
 
 
 def _may_touch(job, user, include_all) -> bool:
@@ -275,10 +275,9 @@ def delete_job(job_id, user, include_all=False) -> bool:
         job = _jobs.get(job_id)
         if not job or not _may_touch(job, user, include_all):
             return False
-        event = _events.get(job_id)
-        if event is not None:
-            event.set()
-        job['status'] = 'dibatalkan'
+        # Job aktif masih menulis ke foldernya; hapus hanya setelah berhenti.
+        if job.get('status') in _ACTIVE:
+            return False
         _jobs.pop(job_id, None)
         _events.pop(job_id, None)
     if not _base:
@@ -292,7 +291,8 @@ def public(job: dict) -> dict:
         'id', 'user', 'role', 'created_at', 'updated_at', 'status', 'stage',
         'progress', 'message', 'recorder', 'recorder_label', 'channel',
         'channel_number', 'channel_title', 'begin', 'end', 'mode', 'zones',
-        'filters', 'actual_start', 'coverage', 'files', 'moments', 'metrics',
+        'filters', 'actual_start', 'lead_seconds', 'coverage', 'files',
+        'moments', 'metrics',
     )
     return {k: _public_copy(job.get(k)) for k in keys if k in job}
 

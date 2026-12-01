@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore, ROLE_META } from '../stores/auth'
+import { canAccessMeta } from './access'
 
 // v2.113.2 — tautan laporan lama (bookmark/WA/email) membawa periode dengan
 // nama lama: `start_date`/`end_date` (Rekap & Analisis) atau `from`/`to`.
@@ -149,12 +150,9 @@ router.beforeEach(async (to) => {
   if (to.name === 'first-work') {
     return { path: '/recruitment', query: { ...to.query, tab: 'firstwork' } }
   }
-  const roles = to.meta.roles
-  if (roles && !roles.includes(auth.role)) {
-    return { name: 'forbidden' }
-  }
-  // v2.136.0 — halaman lintas cabang (CCTV) hanya untuk Admin Pusat.
-  if (to.meta.hoAdminOnly && !auth.isHoAdmin) {
+  // v2.136.1 — `hoAdminOnly` hanya mempersempit admin cabang; it_sby tetap
+  // boleh membuka CCTV sesuai `roles`.
+  if (!canAccessMeta(to.meta, auth)) {
     return { name: 'forbidden' }
   }
   return true

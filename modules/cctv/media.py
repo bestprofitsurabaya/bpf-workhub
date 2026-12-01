@@ -8,15 +8,49 @@ from urllib.parse import quote
 
 import numpy as np
 
-from modules.transcoder._proc import cancel_timeout, drain_stderr, setup_timeout
+from modules.transcoder._proc import (DEFAULT_PROC_TIMEOUT, cancel_timeout,
+                                      drain_stderr, setup_timeout)
 
 SOURCE_FPS = 16.0
 
 
-def _ffmpeg(*args, timeout=None):
-    return subprocess.run(['ffmpeg', *args], check=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          timeout=timeout)
+def _ffmpeg(*args, timeout=None, stop_event=None):
+    """Jalankan ffmpeg dengan batas waktu dan pembatalan yang membunuh proses."""
+    timeout = DEFAULT_PROC_TIMEOUT if timeout is None else timeout
+    if stop_event is not None and stop_event.is_set():
+        raise RuntimeError('Job dibatalkan.')
+    cmd = ['ffmpeg', *args]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE, text=True)
+    stderr = drain_stderr(proc)
+    state = setup_timeout(proc, timeout)
+    cancelled = False
+    try:
+        while proc.poll() is None:
+            if stop_event is not None:
+                if stop_event.wait(0.2):
+                    cancelled = True
+                    proc.kill()
+                    break
+            else:
+                try:
+                    proc.wait(timeout=0.2)
+                except subprocess.TimeoutExpired:
+                    continue
+    finally:
+        cancel_timeout(state)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    if cancelled:
+        raise RuntimeError('Job dibatalkan.')
+    if state.get('timed_out'):
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    if proc.returncode != 0:
+        raise subprocess.CalledProcessError(
+            proc.returncode, cmd, stderr=stderr.tail())
 
 
 def _ffprobe(*args, timeout=60):
@@ -51,22 +85,24 @@ def _concat_bytes(paths, dest):
                 shutil.copyfileobj(src, fh, 1024 * 1024)
 
 
-def _fallback_concat(paths, out_mp4, fps):
+def _fallback_concat(paths, out_mp4, fps, stop_event=None):
     with tempfile.TemporaryDirectory(dir=os.path.dirname(out_mp4) or None) as td:
         list_path = os.path.join(td, 'list.txt')
         lines = []
         for i, path in enumerate(paths):
             part = os.path.join(td, f'part{i}.mp4')
             _ffmpeg('-y', '-v', 'error', '-framerate', str(fps), '-i', path,
-                    '-c:v', 'copy', part)
+                    '-c:v', 'copy', part, stop_event=stop_event)
             lines.append(f"file '{part}'")
         with open(list_path, 'w', encoding='utf-8') as fh:
             fh.write('\n'.join(lines) + '\n')
         _ffmpeg('-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i',
-                list_path, '-c:v', 'copy', '-movflags', '+faststart', out_mp4)
+                list_path, '-c:v', 'copy', '-movflags', '+faststart', out_mp4,
+                stop_event=stop_event)
 
 
-def mux_annexb(paths: list[str], out_mp4: str, fps: float = SOURCE_FPS) -> None:
+def mux_annexb(paths: list[str], out_mp4: str, fps: float = SOURCE_FPS,
+               stop_event=None) -> None:
     """Gabungkan segmen Annex-B jadi satu MP4 pada resolusi sumber."""
     out_dir = os.path.dirname(out_mp4) or '.'
     os.makedirs(out_dir, exist_ok=True)
@@ -76,12 +112,13 @@ def mux_annexb(paths: list[str], out_mp4: str, fps: float = SOURCE_FPS) -> None:
         _concat_bytes(paths, tmp)
         try:
             _ffmpeg('-y', '-v', 'error', '-framerate', str(fps), '-i', tmp,
-                    '-c:v', 'copy', '-movflags', '+faststart', out_mp4)
+                    '-c:v', 'copy', '-movflags', '+faststart', out_mp4,
+                    stop_event=stop_event)
             if os.path.getsize(out_mp4) > 0:
                 return
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             pass
-        _fallback_concat(paths, out_mp4, fps)
+        _fallback_concat(paths, out_mp4, fps, stop_event=stop_event)
     finally:
         try:
             os.remove(tmp)
@@ -108,18 +145,20 @@ def keyframe_at_or_before(mp4: str, seconds: float) -> float:
     return max(candidates) if candidates else 0.0
 
 
-def trim_copy(src: str, out: str, start: float, duration: float) -> None:
+def trim_copy(src: str, out: str, start: float, duration: float,
+              stop_event=None) -> None:
     """Potong tanpa re-encode. ``start`` wajib tepat di keyframe."""
     _ffmpeg('-y', '-v', 'error', '-ss', f'{start:.6f}', '-i', src,
             '-t', f'{duration:.6f}', '-c', 'copy',
-            '-movflags', '+faststart', out)
+            '-movflags', '+faststart', out, stop_event=stop_event)
 
 
-def trim_reencode(src: str, out: str, start: float, duration: float) -> None:
+def trim_reencode(src: str, out: str, start: float, duration: float,
+                  stop_event=None) -> None:
     _ffmpeg('-y', '-v', 'error', '-ss', f'{start:.6f}', '-i', src,
             '-t', f'{duration:.6f}', '-c:v', 'libx264', '-crf', '20',
             '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
-            '-movflags', '+faststart', out)
+            '-movflags', '+faststart', out, stop_event=stop_event)
 
 
 def rtsp_url(recorder, channel_number: int) -> str:

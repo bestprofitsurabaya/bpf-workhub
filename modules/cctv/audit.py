@@ -43,37 +43,39 @@ def record(base, action, *, user, role, ip, **fields) -> None:
 
 def cleanup(base, days=90, now=None) -> None:
     path = _path(base)
-    if not os.path.isfile(path):
-        return
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(days=days)
-    kept = []
-    try:
-        with open(path, encoding='utf-8') as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    item = json.loads(line)
-                    ts = datetime.fromisoformat(str(item.get('ts')))
-                except (TypeError, ValueError):
-                    continue
-                if ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=_TZ)
-                if ts >= cutoff:
-                    kept.append(line)
-    except OSError:
-        return
-    tmp = path + '.tmp'
-    try:
-        with _LOCK:
+    # Baca + tulis di dalam lock yang sama; record() menulis di lock ini juga,
+    # sehingga entri baru tidak hilang di antara pembacaan dan penggantian.
+    with _LOCK:
+        if not os.path.isfile(path):
+            return
+        kept = []
+        try:
+            with open(path, encoding='utf-8') as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        item = json.loads(line)
+                        ts = datetime.fromisoformat(str(item.get('ts')))
+                    except (TypeError, ValueError):
+                        continue
+                    if ts.tzinfo is None:
+                        ts = ts.replace(tzinfo=_TZ)
+                    if ts >= cutoff:
+                        kept.append(line)
+        except OSError:
+            return
+        tmp = path + '.tmp'
+        try:
             with open(tmp, 'w', encoding='utf-8') as fh:
                 for line in kept:
                     fh.write(line + '\n')
             os.replace(tmp, path)
-    except OSError:
-        try:
-            os.remove(tmp)
         except OSError:
-            pass
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass

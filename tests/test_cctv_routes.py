@@ -100,6 +100,57 @@ def test_download_path_guard(tmp_path):
     assert resolve_job_file(str(base), 'j1', 'secret.txt', allowed) is None
 
 
+def test_thumbnail_route_only_serves_own_job(monkeypatch, tmp_path):
+    monkeypatch.setattr(jobs, '_default_runner', lambda job: None)
+    c = _client(monkeypatch, tmp_path=tmp_path)
+    _login(c)
+    now = datetime.now()
+    body = {
+        'recorder': 'dvr1', 'channel': 20, 'channel_title': 'IT',
+        'begin': (now - timedelta(minutes=10)).strftime('%Y-%m-%d %H:%M:%S'),
+        'end': (now - timedelta(minutes=5)).strftime('%Y-%m-%d %H:%M:%S'),
+        'mode': 'analyze', 'zones': [], 'filters': {'region_change': True},
+    }
+    created = c.post('/api/cctv/jobs', json=body)
+    assert created.status_code == 200, created.get_data(as_text=True)
+    job_id = created.get_json()['job']['id']
+    job_dir = tmp_path / 'jobs' / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    (job_dir / 'thumb_0.jpg').write_bytes(b'\xff\xd8\xff\xd9')
+
+    served = c.get(f'/api/cctv/jobs/{job_id}/thumb/0.jpg')
+    assert served.status_code == 200
+    assert served.mimetype == 'image/jpeg'
+    assert c.get(f'/api/cctv/jobs/{job_id}/thumb/9.jpg').status_code == 404
+
+    _login(c, 'it_sby', 'orang_lain')
+    assert c.get(f'/api/cctv/jobs/{job_id}/thumb/0.jpg').status_code in (403, 404)
+
+
+def test_delete_running_job_returns_409(monkeypatch, tmp_path):
+    c = _client(monkeypatch, tmp_path=tmp_path)
+    _login(c)
+    monkeypatch.setattr(jobs, 'get_job', lambda job_id: {
+        'id': job_id, 'user': 'it_sby', 'status': 'jalan'})
+    assert c.delete('/api/cctv/jobs/j1').status_code == 409
+
+
+def test_audit_cleanup_removes_old_keeps_new(tmp_path):
+    from datetime import timezone
+    from modules.cctv import audit
+    now = datetime.now(timezone.utc)
+    old = now - timedelta(days=100)
+    new = now - timedelta(days=1)
+    path = tmp_path / 'audit.jsonl'
+    path.write_text('\n'.join([
+        json.dumps({'ts': old.isoformat(), 'action': 'lama'}),
+        json.dumps({'ts': new.isoformat(), 'action': 'baru'}),
+    ]) + '\n')
+    audit.cleanup(str(tmp_path), days=90)
+    text = path.read_text()
+    assert 'baru' in text and 'lama' not in text
+
+
 def test_audit_never_writes_password(tmp_path):
     from modules.cctv import audit
     audit.record(str(tmp_path), 'cctv.search', user='it_sby', role='it_sby',

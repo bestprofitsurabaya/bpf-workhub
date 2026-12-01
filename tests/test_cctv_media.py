@@ -49,6 +49,23 @@ def test_iter_frames(clip, tmp_path):
     assert frames[0].shape == (64, 64, 3)
 
 
+def test_cancel_event_stops_before_spawn(clip, tmp_path):
+    import threading
+    event = threading.Event()
+    event.set()
+    with pytest.raises(RuntimeError):
+        media.trim_copy(clip, str(tmp_path / 'cut.mp4'), 0.0, 1.0,
+                        stop_event=event)
+    assert not (tmp_path / 'cut.mp4').exists()
+
+
+def test_ffmpeg_timeout_kills_hung_process():
+    with pytest.raises(subprocess.TimeoutExpired):
+        media._ffmpeg('-v', 'error', '-f', 'lavfi', '-i',
+                      'testsrc=size=64x64:rate=16', '-f', 'null', '-',
+                      timeout=0.3)
+
+
 def test_rtsp_url_encodes_password():
     rec = type('R', (), {'host': 'h', 'user': 'u', 'password': 'p@ss'})()
     url = media.rtsp_url(rec, 20)

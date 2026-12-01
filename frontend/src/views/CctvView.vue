@@ -28,6 +28,7 @@ const vehicle = ref(false)
 const regionChange = ref(false)
 
 const zones = ref([])
+const maxZones = ref(3)
 const zonesBusy = ref(false)
 const snapTick = ref(0)
 const draft = ref(null)
@@ -87,6 +88,7 @@ async function loadStatus() {
   try {
     const data = await api('/api/cctv/status')
     recorders.value = data.recorders || []
+    maxZones.value = Number(data.max_zones) || 3
     recorder.value = (recorders.value.find((r) => r.key === 'dvr2')
       || recorders.value[0] || {}).key || ''
   } catch (e) {
@@ -126,16 +128,27 @@ function refreshSnapshot() {
   snapTick.value += 1
 }
 
+function stamp(d) {
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} `
+    + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
 function range() {
   if (!date.value || !start.value || !end.value) {
     throw new Error('Lengkapi tanggal dan jam.')
   }
-  const begin = `${date.value} ${start.value.length === 5 ? start.value + ':00' : start.value}`
-  const finish = `${date.value} ${end.value.length === 5 ? end.value + ':00' : end.value}`
-  if (new Date(`${date.value}T${end.value}`) <= new Date(`${date.value}T${start.value}`)) {
+  const beginAt = new Date(`${date.value}T${start.value}`)
+  let endAt = new Date(`${date.value}T${end.value}`)
+  if (Number.isNaN(beginAt.getTime()) || Number.isNaN(endAt.getTime())) {
+    throw new Error('Tanggal atau jam tidak valid.')
+  }
+  if (endAt.getTime() === beginAt.getTime()) {
     throw new Error('Jam selesai harus setelah jam mulai.')
   }
-  return { begin, end: finish }
+  // Rentang lintas tengah malam, mis. 23:50 → 00:10, memakai hari berikutnya.
+  if (endAt < beginAt) endAt = new Date(endAt.getTime() + 86400000)
+  return { begin: stamp(beginAt), end: stamp(endAt) }
 }
 
 async function cekArsip() {
@@ -246,6 +259,13 @@ function mainDownload(j) {
 function momentUrl(j, index) {
   return `/api/cctv/jobs/${encodeURIComponent(j.id)}/moment/${index}.mp4`
 }
+function thumbUrl(j, moment, side) {
+  const index = side === 'before'
+    ? moment.thumb_before
+    : (moment.thumb_after ?? moment.thumb_index)
+  if (index === null || index === undefined) return null
+  return `/api/cctv/jobs/${encodeURIComponent(j.id)}/thumb/${index}.jpg`
+}
 
 // ---------------------------------------------------------------- zona
 function boxStyle(box) {
@@ -290,6 +310,10 @@ async function onPointerUp() {
   const w = Math.abs(d.x2 - d.x1)
   const h = Math.abs(d.y2 - d.y1)
   if (w < 0.02 || h < 0.02) return
+  if (zones.value.length >= maxZones.value) {
+    err.value = `Maksimal ${maxZones.value} zona per kanal.`
+    return
+  }
   const name = await ask('Nama zona (mis. Pintu masuk, Meja depan):', {
     input: true, required: false, title: 'Simpan zona', confirmText: 'Simpan',
   })
@@ -437,7 +461,7 @@ onBeforeUnmount(() => clearTimeout(pollTimer))
             </button>
           </div>
           <p class="muted small" style="margin:8px 0 0">
-            Gambar area penting (maks. 3 zona) agar deteksi lebih akurat. Tanpa zona, seluruh bingkai dianalisis.
+            Gambar area penting (maks. {{ maxZones }} zona) agar deteksi lebih akurat. Tanpa zona, seluruh bingkai dianalisis.
           </p>
         </template>
 
@@ -456,7 +480,7 @@ onBeforeUnmount(() => clearTimeout(pollTimer))
             <div v-if="draft" class="zone draft" :style="draftStyle()"></div>
           </div>
           <div class="zone-list">
-            <div class="muted small">Zona tersimpan ({{ zones.length }}/3)</div>
+            <div class="muted small">Zona tersimpan ({{ zones.length }}/{{ maxZones }})</div>
             <div v-for="z in zones" :key="z.id" class="zone-item">
               <span>▭ {{ z.name }}</span>
               <button class="btn btn-danger btn-xs" @click="removeZone(z)">Hapus</button>
@@ -509,6 +533,13 @@ onBeforeUnmount(() => clearTimeout(pollTimer))
           <h3>Momen ditemukan ({{ job.moments.length }})</h3>
           <div class="moments">
             <div v-for="(m, i) in job.moments" :key="i" class="moment">
+              <div v-if="thumbUrl(job, m, 'before') || thumbUrl(job, m, 'after')"
+                class="moment-thumbs">
+                <img v-if="thumbUrl(job, m, 'before')" :src="thumbUrl(job, m, 'before')"
+                  class="thumb" alt="Sebelum perubahan" loading="lazy" />
+                <img v-if="thumbUrl(job, m, 'after')" :src="thumbUrl(job, m, 'after')"
+                  class="thumb" alt="Sesudah perubahan" loading="lazy" />
+              </div>
               <div class="moment-main">
                 <strong>{{ fmtSeconds(m.start) }}–{{ fmtSeconds(m.end) }}</strong>
                 <span class="badge s-done">{{ m.label }}</span>
@@ -611,6 +642,8 @@ h3 { margin: 16px 0 8px; font-size: 14px; }
 .moments { display: flex; flex-direction: column; gap: 8px; }
 .moment { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; padding: 8px 11px; }
 .moment-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.moment-thumbs { display: flex; gap: 6px; }
+.thumb { width: 104px; height: 66px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border, #e2e8f0); }
 .moment-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .job-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--border, #eef2f7); padding: 9px 0; }
 .job-row:last-child { border-bottom: 0; }

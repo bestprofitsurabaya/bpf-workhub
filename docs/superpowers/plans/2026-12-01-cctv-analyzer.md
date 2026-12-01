@@ -12,7 +12,9 @@
 
 ## Global Constraints
 
-- Branch `feat/cctv-sby`; target rilis `v2.136.0`; naikkan `modules/company_identity.py` dan `CHANGELOG.md` sebelum rebuild (`DEPLOY_GUARD=block`).
+- Branch `feat/cctv-sby`; rilis awal `v2.136.0`, patch verifikasi hidup
+  `v2.136.1` (semua 7 titik stamp). Naikkan `modules/company_identity.py` dan
+  `CHANGELOG.md` sebelum rebuild (`DEPLOY_GUARD=block`).
 - Python 3.11; dependensi baru hanya `onnxruntime`; tanpa OpenCV, torch, atau ultralytics.
 - Hanya `it_sby` dan admin HO (`is_ho_admin()`); role IT cabang lain dan `admin_<kode>` ditolak di server.
 - Rahasia DVR hanya dari env; tidak pernah di repo, log, `meta.json`, pesan error, atau respons API.
@@ -1444,10 +1446,13 @@ Router:
           hoAdminOnly: true } },
 ```
 
-Guard di `router.beforeEach`, setelah cek `roles`:
+Guard di `router.beforeEach` memakai aturan bersama
+`frontend/src/router/access.js`:
 
 ```js
-if (to.meta.hoAdminOnly && !auth.isHoAdmin) {
+// v2.136.1 — hoAdminOnly hanya mempersempit admin cabang; it_sby lolos
+// lewat `roles`. Aturan lama (!auth.isHoAdmin) mengunci it_sby.
+if (!canAccessMeta(to.meta, auth)) {
   return { name: 'forbidden' }
 }
 ```
@@ -1459,9 +1464,13 @@ Menu di grup **Perkakas IT**:
   roles: ['it_sby', 'admin'], hoAdminOnly: true },
 ```
 
-`canSee` juga menolak `m.hoAdminOnly && !auth.isHoAdmin`.
+`canSee` memakai `canAccessMeta(m, auth)` yang sama; khusus `/access-review`
+dan `/logs` tetap memakai aturan `!auth.isHoAdmin` lama.
 `auth.isHoAdmin` sudah ada di `stores/auth.js` (memakai `user.is_ho_admin`
 bila tersedia, lalu fallback username), jadi tidak perlu getter baru.
+
+Regresi v2.136.1: `frontend/src/router/access.test.js` menguji `it_sby`
+boleh, Admin Pusat boleh, Admin Cabang ditolak, dan IT cabang lain ditolak.
 
 - [ ] **Step 2: bangun halaman**
 

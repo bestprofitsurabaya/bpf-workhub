@@ -7,6 +7,24 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.136.1 — 1 Desember 2026 (CCTV: akses it_sby dan verifikasi hidup)
+
+- Perbaikan akses: `it_sby` kembali bisa membuka halaman CCTV. Aturan
+  `hoAdminOnly` kini hanya menolak Admin Cabang, bukan semua peran non-admin.
+- Unduhan arsip berhenti tepat di jumlah frame yang diharapkan; DVR yang
+  mengirim penanda kosong atau terus meneteskan data setelah file selesai
+  tidak lagi membuat job menggantung.
+- Analisis perubahan area memakai baseline yang diperbarui sehingga satu
+  perubahan tidak memicu momen di setiap bingkai. Foto sebelum/sesudah
+  disimpan, ditampilkan di UI, dan thumbnail tak terpakai dibersihkan.
+- Inferensi ONNX berjalan di thread pool gevent agar request lain tetap
+  responsif; ffmpeg diberi batas waktu dan ikut berhenti saat job dibatalkan.
+- Saat batas inferensi tercapai, pesan job menyebut "analisis dipersingkat".
+  Job yang masih berjalan harus dibatalkan sebelum bisa dihapus.
+- Audit 90 hari dibersihkan di dalam lock yang sama dengan penulisannya.
+
+---
+
 ## v2.136.0 — 1 Desember 2026 (CCTV Surabaya: unduh MP4 dan cari objek)
 
 - Modul CCTV untuk `it_sby` dan Admin Pusat (HO): pilih DVR dan kanal,

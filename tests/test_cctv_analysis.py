@@ -70,6 +70,90 @@ def test_merge_moments():
     assert merged[0]['end'] == 14
 
 
+def test_merge_moments_keeps_best_thumb_pair():
+    items = [{'start': 10, 'end': 11, 'label': 'perubahan', 'score': .2,
+              'thumb_before': 0, 'thumb_after': 1},
+             {'start': 12, 'end': 13, 'label': 'perubahan', 'score': .8,
+              'thumb_before': 2, 'thumb_after': 3}]
+    merged = analysis.merge_moments(items, gap=5)
+    assert merged[0]['thumb_before'] == 2
+    assert merged[0]['thumb_after'] == 3
+
+
+def test_region_change_fires_once_and_keeps_before_after(tmp_path, monkeypatch):
+    """Satu perubahan adegan tidak boleh memicu momen di setiap bingkai."""
+    dark = np.zeros((60, 80, 3), np.uint8)
+    bright = np.full((60, 80, 3), 255, np.uint8)
+    motion = [dark] * 3 + [bright] * 12
+    detect = [dark] * 4 + [bright] * 12
+
+    def fake_frames(mp4, fps, size, crop):
+        return iter(motion if float(fps) == 4.0 else detect)
+
+    monkeypatch.setattr(analysis.media, 'iter_frames', fake_frames)
+    monkeypatch.setattr(analysis, '_probe_size', lambda path: (80, 60))
+
+    moments = analysis.analyze_video(
+        str(tmp_path / 'x.mp4'), zones=[],
+        filters={'region_change': True}, detector=object())
+
+    changes = [m for m in moments if m['label'] == 'perubahan']
+    assert len(changes) == 1
+    item = changes[0]
+    assert isinstance(item['thumb_before'], int)
+    assert isinstance(item['thumb_after'], int)
+    for key in ('thumb_before', 'thumb_after'):
+        path = tmp_path / f"thumb_{item[key]}.jpg"
+        assert path.is_file() and path.stat().st_size > 0
+
+
+def test_analysis_truncates_at_inference_budget(tmp_path, monkeypatch):
+    import modules.cctv.config as config
+
+    dark = np.zeros((60, 80, 3), np.uint8)
+    bright = np.full((60, 80, 3), 255, np.uint8)
+    motion = [dark] * 3 + [bright] * 12
+    detect = [dark] * 4 + [bright] * 12
+
+    def fake_frames(mp4, fps, size, crop):
+        return iter(motion if float(fps) == 4.0 else detect)
+
+    monkeypatch.setattr(analysis.media, 'iter_frames', fake_frames)
+    monkeypatch.setattr(analysis, '_probe_size', lambda path: (80, 60))
+    monkeypatch.setattr(config, 'load_config',
+                        lambda env=None: type('C', (), {'max_inferences': 1})())
+
+    calls = []
+
+    class FakeDetector:
+        size = 256
+
+        def detect(self, frame, crop=None):
+            calls.append(1)
+            return [analysis.Detection('orang', 0, 0.9, (1, 1, 2, 2))]
+
+    metrics = {}
+    moments = analysis.analyze_video(
+        str(tmp_path / 'x.mp4'), zones=[],
+        filters={'person': True}, detector=FakeDetector(), metrics=metrics)
+
+    assert metrics['truncated'] is True
+    assert metrics['inferences'] == 1
+    assert len(calls) == 1
+    assert len(moments) == 1
+
+
+def test_prune_thumbs_removes_unreferenced(tmp_path):
+    for i in range(3):
+        (tmp_path / f'thumb_{i}.jpg').write_bytes(b'x')
+    (tmp_path / 'keep.txt').write_text('bukan thumb')
+    analysis._prune_thumbs(str(tmp_path), [
+        {'thumb_before': 0, 'thumb_after': 2}])
+    assert sorted(p.name for p in tmp_path.glob('thumb_*.jpg')) == [
+        'thumb_0.jpg', 'thumb_2.jpg']
+    assert (tmp_path / 'keep.txt').is_file()
+
+
 @pytest.mark.skipif(not os.path.isfile(MODEL), reason='model belum diunduh')
 def test_model_smoke():
     frame = np.zeros((256, 256, 3), np.uint8)
