@@ -65,8 +65,8 @@ bukan dengan mengindeks seluruh kanal sepanjang waktu.
 - **Penomoran kanal tidak konsisten**: DVRIP/OPMonitor 0-based, RTSP 1-based,
   folder arsip 1-based. Konversi harus eksplisit.
 - **Arsip**: file `.h264` Annex-B, video saja (audio tidak terbukti terbawa
-  lewat DVRIP), laju frame terukur ~18 fps pada uji, resolusi sumber
-  960×1080 atau 928×576 tergantung kanal.
+  lewat DVRIP), laju frame **16 fps** (dari SPS; terukur 1.076 frame =
+  67,25 detik), resolusi sumber 960×1080 atau 928×576 tergantung kanal.
 - **Deploy**: ada deploy guard; image harus di-rebuild dan `CHANGELOG.md`
   dinaikkan versinya sebelum rilis.
 - **Tanpa perubahan skema DB**: status zona, job, dan audit disimpan sebagai
@@ -89,8 +89,10 @@ bukan dengan mengindeks seluruh kanal sepanjang waktu.
   Sesi tetap hidup bila dikirimi keepalive. Karena itu akhir unduhan ditentukan
   oleh **idle timeout + verifikasi cakupan**, bukan oleh paket penutup.
 - Hasil uji: permintaan 60 detik menghasilkan 1.076 frame; permintaan 120 detik
-  menghasilkan 2.158 frame — keduanya ≈ **18 fps**, bukan 25 fps. Ini wajib
-  dipakai saat menyusun MP4.
+  menghasilkan 2.158 frame. Setelah dimux, keduanya konsisten **16 fps**, dan
+  durasinya ~112% dari rentang yang diminta (67,25 dtk untuk 60 dtk). Artinya
+  DVR mengirim sedikit lebih banyak dari yang diminta; klip harus dipotong ke
+  durasi yang diminta.
 - RTSP 554 hidup untuk live/snapshot dan membawa audio `pcm_alaw`; jalur ini
   dipakai untuk mengambil gambar acuan zona, bukan untuk arsip.
 
@@ -186,22 +188,27 @@ waktu lokal `Asia/Jakarta`, `Type: h264`.
   `CCTV_FETCH_MAX_SECONDS` (default 300).
 - Kirim keepalive (pesan 1006) tiap 5 detik saat idle agar sesi tidak mati.
 - Paket panjang 0 diperlakukan sebagai penanda, bukan akhir; lanjut membaca.
-- Setelah unduh: hitung `frame_count` dengan ffprobe dan
-  `fps_terukur = frame_count / durasi_diminta`. Bandingkan dengan target;
-  bila cakupan < 80%, job ditandai “cakupan rendah” dan pengguna diberi tahu.
-  Bila < 40%, job gagal dengan saran mempersempit rentang.
+- Setelah unduh: mux sementara dengan `-c copy`, lalu baca `avg_frame_rate`
+  (terbukti 16 fps) dan `duration` dari MP4. Potong ke durasi yang diminta
+  dengan `-t <detik>`. Bila hasil potong tidak masuk akal (0 frame atau jauh
+  lebih pendek), job ditandai “cakupan rendah” dan pengguna diberi tahu; bila
+  < 40% dari rentang, job gagal dengan saran mempersempit rentang.
 - Sambungkan beberapa file arsip (`[R]` berurutan) menjadi satu `source.h264`.
 - Kata sandi hanya ada di memori proses; tidak pernah ditulis ke `meta.json`.
 
 ### 3. Susun MP4
 
-- `ffmpeg -framerate <fps_terukur> -i source.h264 -c:v copy -movflags +faststart`
-  sebagai jalur utama: tanpa generasi ulang, kualitas sumber utuh.
+- `ffmpeg -framerate 16 -i source.h264 -c:v copy -movflags +faststart` sebagai
+  jalur utama: tanpa generasi ulang, kualitas sumber utuh. Nilai `-framerate`
+  diambil dari SPS/`r_frame_rate` perangkat (16 fps pada uji), bukan 25 fps.
+- Setelah mux, **potong ke durasi yang diminta** (`-t <detik>`), karena DVR
+  mengirim ~112% dari rentang. Verifikasi dengan ffprobe: durasi ≈ rentang,
+  resolusi tetap, `avc1` + `faststart`.
 - Bila hasil copy tidak bisa diputar/seek (mis. SPS/PPS terpotong), ulangi
   dengan `-c:v libx264 -crf 20 -preset veryfast` pada resolusi sumber.
-- Tambahkan track audio AAC senyap (`anullsrc`) agar pemutar dan WhatsApp paling
-  kompatibel.
-- Tidak ada penskalaan: 960×1080 tetap 960×1080, 928×576 tetap 928×576.
+- Audio tidak ditambahkan: arsip DVRIP tidak membawa audio dan uji MP4
+  video-only sudah valid untuk WhatsApp. Bila kelak perlu, track AAC senyap
+  dapat ditambahkan sebagai opsi, bukan syarat.
 - Nama file:
   `cctv_<recorder>_<kanal>_<YYYYMMDD-HHMMSS>_<judul>.mp4` (judul disanitasi).
 - UI memberi catatan: untuk WhatsApp, potong ≤ 60 detik; kirim sebagai dokumen
@@ -339,7 +346,7 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 | Rentang per job | maks. 60 menit (dapat diubah) |
 | Job berat bersamaan | 1 |
 | Unduhan | burst; berhenti setelah idle 12 dtk; verifikasi cakupan |
-| Frame rate | dihitung `frame_count / durasi`; bukan asumsi 25 fps |
+| Frame rate | 16 fps dari SPS (terukur); durasi dipotong ke rentang yang diminta |
 | Resolusi | sumber, tanpa penskalaan |
 | Analisis | 2 fps penyaring, 4 fps deteksi; target ≤ 10 mnt per jam |
 | Retensi hasil | 7 hari / 50 GB |
@@ -358,7 +365,7 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
 
 **Integrasi (fixture)**
 - Klip `.h264` uji (dari unduhan baca-saja) → mux MP4 → ffprobe: codec h264,
-  resolusi sama, durasi ≈ rentang, `faststart`.
+  fps 16, resolusi sama, durasi ≈ rentang setelah dipotong, `faststart`.
 - Pipe frame → numpy: deteksi gerakan pada video sintetis dan pada klip uji.
 - Inferensi ONNX pada gambar contoh: orang terdeteksi, latar kosong tidak.
 
@@ -399,8 +406,8 @@ endpoint mengembalikan 503 dengan pesan yang tidak membocorkan detail.
   harus benar-benar hanya `it_sby`, hapus dari `CCTV_ROLES` dan menu.
 - **Tanpa tabel DB baru**; zona/job/audit berupa berkas JSON/JSONL.
 - **MP4 `-c copy`** sebagai default (kualitas utuh); re-encode hanya bila perlu.
-- **Audio senyap** ditambahkan agar kompatibel, karena arsip DVRIP tidak
-  membawa audio.
+- **MP4 video-only**: arsip DVRIP tidak membawa audio; MP4 tanpa audio sudah
+  valid untuk WhatsApp. Track senyap hanya opsi bila nanti diperlukan.
 - **Model default Apache-2.0** (bukan YOLOv8 AGPL) untuk menghindari kewajiban
   lisensi jaringan.
 - **Batas 60 menit per job** dan satu job bersamaan; dapat dinaikkan lewat env
