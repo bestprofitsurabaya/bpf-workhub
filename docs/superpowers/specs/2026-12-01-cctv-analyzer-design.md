@@ -85,6 +85,9 @@ bukan dengan mengindeks seluruh kanal sepanjang waktu.
   menghasilkan `/idea0/2026-11-27/020/19.00.00-19.10.00[R][@140002][26].h264`.
   Nama contoh dari pengguna (`dvr2.bpfsby_19_20261127190000.h264`) memakai pola
   recorder–kanal–waktu yang sama, sehingga pola nama itu dipertahankan.
+- Arsip tersusun dari segmen `[R]` 10 menit. Pemindaian 10 jam (60 file) pada
+  kanal sibuk hanya menemukan `[R]`; tidak ada `[M]`. Fitur tidak boleh
+  bergantung pada rekaman kejadian — deteksi dilakukan pada `[R]`.
 - Unduhan DVRIP mengirim paket 32 KB secara burst, lalu diam tanpa penanda EOF.
   Sesi tetap hidup bila dikirimi keepalive. Karena itu akhir unduhan ditentukan
   oleh **idle timeout + verifikasi cakupan**, bukan oleh paket penutup.
