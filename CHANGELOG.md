@@ -7,6 +7,20 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.136.0 — 1 Desember 2026 (CCTV Surabaya: unduh MP4 dan cari objek)
+
+- Modul CCTV untuk `it_sby` dan Admin Pusat (HO): pilih DVR dan kanal,
+  tentukan rentang waktu maksimal 60 menit, lalu unduh MP4 resolusi sumber
+  atau cari objek di zona tertentu.
+- Deteksi objek memakai gerbang gerakan + Tiny YOLOv3 ONNX (Apache-2.0) di
+  CPU, dengan filter orang, kendaraan, dan perubahan area (barang
+  hilang/bertambah). Maksimal 3 zona per job.
+- Hasil disimpan di volume host `/srv/bpf-workhub/data/cctv` (retensi 7 hari,
+  kuota lunak 50 GB, audit 90 hari). Kredensial DVR hanya dari `.env`.
+- Satu job berat berjalan sekaligus; progres dan pembatalan tersedia di UI.
+
+---
+
 ## v2.135.19 — 28 November 2026 (Daftar artikel kembali menyertakan featured media)
 
 - Perbaikan: parameter `_fields` pada daftar artikel ternyata membuang

@@ -68,6 +68,8 @@ services:
       # v2.126.0: rilis APK BPF Agenda (manifest latest.json + file .apk)
       # dibaca endpoint /api/app/* untuk update otomatis aplikasi Android.
       - /srv/bpf-workhub/apk:/app/data/apk
+      # v2.136.0: job CCTV, zona, audit, dan MP4 hasil analisis (retensi 7 hari).
+      - /srv/bpf-workhub/data/cctv:/app/data/cctv
       - ./fonts:/app/fonts
       # v2.48.0: PWA mobile — bind mount supaya edit file tidak perlu rebuild image
       - ./mobile:/app/mobile:ro
@@ -116,6 +118,29 @@ services:
       - IT_DISCOVERY_TOKEN=${IT_DISCOVERY_TOKEN:-}
       - IT_ASSET_PUBLIC_BASE=${IT_ASSET_PUBLIC_BASE:-}
       - IT_DISCOVERY_SUBNETS=${IT_DISCOVERY_SUBNETS:-192.168.2.0/23}
+      # v2.136.0: CCTV Surabaya — kredensial hanya dari .env, jangan commit.
+      - CCTV_ENABLED=${CCTV_ENABLED:-0}
+      - CCTV_DVR1_HOST=${CCTV_DVR1_HOST:-}
+      - CCTV_DVR1_PORT=${CCTV_DVR1_PORT:-34567}
+      - CCTV_DVR1_USER=${CCTV_DVR1_USER:-}
+      - CCTV_DVR1_PASS=${CCTV_DVR1_PASS:-}
+      - CCTV_DVR1_LABEL=${CCTV_DVR1_LABEL:-DVR1}
+      - CCTV_DVR2_HOST=${CCTV_DVR2_HOST:-}
+      - CCTV_DVR2_PORT=${CCTV_DVR2_PORT:-34567}
+      - CCTV_DVR2_USER=${CCTV_DVR2_USER:-}
+      - CCTV_DVR2_PASS=${CCTV_DVR2_PASS:-}
+      - CCTV_DVR2_LABEL=${CCTV_DVR2_LABEL:-DVR2}
+      - CCTV_MAX_WINDOW_MIN=${CCTV_MAX_WINDOW_MIN:-60}
+      - CCTV_RETENTION_DAYS=${CCTV_RETENTION_DAYS:-7}
+      - CCTV_QUOTA_GB=${CCTV_QUOTA_GB:-50}
+      - CCTV_FETCH_IDLE_SECONDS=${CCTV_FETCH_IDLE_SECONDS:-15}
+      - CCTV_FETCH_MAX_SECONDS=${CCTV_FETCH_MAX_SECONDS:-900}
+      - CCTV_MAX_ZONES=${CCTV_MAX_ZONES:-3}
+      - CCTV_MOTION_FPS=${CCTV_MOTION_FPS:-4}
+      - CCTV_DETECT_FPS=${CCTV_DETECT_FPS:-2}
+      - CCTV_DETECT_SIZE=${CCTV_DETECT_SIZE:-256}
+      - CCTV_MAX_INFERENCES=${CCTV_MAX_INFERENCES:-20000}
+      - CCTV_DETECTOR=${CCTV_DETECTOR:-tiny_yolov3}
     depends_on:
       db:
         condition: service_healthy

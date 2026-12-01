@@ -57,6 +57,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
     && pip uninstall -y pip setuptools wheel jaraco.context 2>/dev/null || true
 COPY . .
+# v2.136.0: model Tiny YOLOv3 diunduh saat build + checksum (tidak di-commit).
+RUN sh modules/cctv/models/fetch.sh
 COPY static/ /app/static/
 
 # Fonts untuk PDF generator (DejaVuSans)
