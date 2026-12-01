@@ -154,6 +154,8 @@ const MENU_GROUPS = [
       { label: 'News Scraper', path: '/it', icon: '📰', roles: IT_ROLES },
       { label: 'Transcoder', path: '/transcoder', icon: '🎬', roles: [...IT_ROLES, 'content_creator'] },
       { label: 'PDF Kit', path: '/pdfkit', icon: '📄', roles: IT_ROLES },
+      { label: 'CCTV Surabaya', path: '/cctv', icon: '🎥',
+        roles: ['it_sby', 'admin'], hoAdminOnly: true },
     ],
   },
 ]
@@ -162,6 +164,8 @@ function canSee(m) {
   if (!m.roles.includes(auth.role)) return false
   // v2.37.0: Admin cabang (admin_<kode>) tidak melihat menu lintas cabang
   if (['/access-review', '/logs'].includes(m.path) && !auth.isHoAdmin) return false
+  // v2.136.0: CCTV lintas cabang hanya untuk Admin Pusat.
+  if (m.hoAdminOnly && !auth.isHoAdmin) return false
   // v2.45.0: ACC urusan divisi terkait — admin tidak terlibat ACC apa pun
   if (m.path === '/approvals' && auth.role === 'admin') return false
   return true

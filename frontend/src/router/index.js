@@ -102,6 +102,9 @@ const routes = [
       { path: 'transcoder', name: 'transcoder', component: () => import('../views/TranscoderView.vue'), meta: { roles: ['it_sby', 'it_hu', 'it_jkt2', 'it_bdg', 'it_smg', 'it_mlg', 'it_mdn', 'it_bjm', 'it_plm', 'it_lpg', 'admin', 'content_creator'] } },
       // PDF Kit (v2.47.0) — kompres PDF (role IT cabang + admin)
       { path: 'pdfkit', name: 'pdfkit', component: () => import('../views/PdfKitView.vue'), meta: { roles: ['it_sby', 'it_hu', 'it_jkt2', 'it_bdg', 'it_smg', 'it_mlg', 'it_mdn', 'it_bjm', 'it_plm', 'it_lpg', 'admin'] } },
+      // v2.136.0 — CCTV Surabaya (it_sby + admin HO)
+      { path: 'cctv', name: 'cctv', component: () => import('../views/CctvView.vue'),
+        meta: { title: 'CCTV Surabaya', roles: ['it_sby', 'admin'], hoAdminOnly: true } },
     ],
   },
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('../views/NotFoundView.vue'), meta: { public: true } },
@@ -148,6 +151,10 @@ router.beforeEach(async (to) => {
   }
   const roles = to.meta.roles
   if (roles && !roles.includes(auth.role)) {
+    return { name: 'forbidden' }
+  }
+  // v2.136.0 — halaman lintas cabang (CCTV) hanya untuk Admin Pusat.
+  if (to.meta.hoAdminOnly && !auth.isHoAdmin) {
     return { name: 'forbidden' }
   }
   return true
