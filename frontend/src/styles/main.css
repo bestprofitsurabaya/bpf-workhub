@@ -31,6 +31,20 @@
   --info: #0891b2;
   --radius: 12px;
   --radius-sm: 8px;
+  --radius-md: 10px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --text-xs: 11px;
+  --text-sm: 12.5px;
+  --success-soft: #d1fae5;
+  --warning-soft: #fef3c7;
+  --danger-soft: #fee2e2;
+  --info-soft: #dbeafe;
+  --neutral-soft: #f1f5f9;
+  --focus-ring: 0 0 0 3px rgba(37, 99, 235, .25);
   --shadow: 0 1px 3px rgba(15, 23, 42, .08), 0 8px 24px rgba(15, 23, 42, .06);
   --shadow-lg: 0 12px 40px rgba(15, 23, 42, .18);
   --sidebar-w: 244px;
@@ -47,6 +61,12 @@ html.dark {
   --text: #e2e8f0;
   --text-2: #94a3b8;
   --text-3: #64748b;
+  --success-soft: #064e3b;
+  --warning-soft: #78350f;
+  --danger-soft: #7f1d1d;
+  --info-soft: #1e3a5f;
+  --neutral-soft: #1e293b;
+  --focus-ring: 0 0 0 3px rgba(59, 130, 246, .35);
   --shadow: 0 1px 3px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .35);
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, .5);
 }
@@ -63,6 +83,11 @@ body {
 a { color: var(--primary); text-decoration: none; }
 button { font-family: var(--font); cursor: pointer; }
 input, select, textarea { font-family: var(--font); }
+/* Utilitas aksesibilitas: teks hanya untuk pembaca layar. */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
 
 /* ---------- Aksesibilitas: fokus keyboard terlihat (WCAG 2.4.7) ---------- */
 :focus-visible {
