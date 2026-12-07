@@ -71,6 +71,26 @@ describe('LogsView', () => {
     expect(w.text()).toContain('FIN1')
   })
 
+  it('memakai FilterBar, DataTable, dan StatusBadge standar', async () => {
+    const w = mount(LogsView)
+    await flushPromises()
+    expect(w.find('.filter-bar').exists()).toBe(true)
+    expect(w.find('.data-table').exists()).toBe(true)
+    expect(w.find('.tbl-logs').exists()).toBe(true)
+    expect(w.findAll('.status-badge').length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('reset filter mengembalikan seluruh log', async () => {
+    const w = mount(LogsView)
+    await flushPromises()
+    await w.findAll('select')[1].setValue('approve_ga')
+    expect(w.text()).toContain('Total: 2 / 3')
+    const reset = w.findAll('button').find((b) => b.text() === 'Reset')
+    expect(reset).toBeTruthy()
+    await reset.trigger('click')
+    expect(w.text()).toContain('Total: 3 / 3')
+  })
+
   it('menampilkan pesan kosong saat tidak ada log', async () => {
     apiMock.mockResolvedValue([])
     const w = mount(LogsView)

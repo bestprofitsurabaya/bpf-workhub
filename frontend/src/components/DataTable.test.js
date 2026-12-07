@@ -75,6 +75,21 @@ describe('DataTable', () => {
     expect(w.emitted('update:page')[0]).toEqual([1])
   })
 
+  it('meneruskan kelas tabel khusus (mis. tbl-logs, tbl-stick)', () => {
+    const w = mount(DataTable, {
+      props: { columns: COLUMNS, rows: ROWS, tableClass: 'tbl tbl-logs tbl-stick' },
+    })
+    expect(w.find('table').classes()).toEqual(['tbl', 'tbl-logs', 'tbl-stick'])
+  })
+
+  it('merender slot table-footer di dalam tfoot', () => {
+    const w = mount(DataTable, {
+      props: { columns: COLUMNS, rows: ROWS },
+      slots: { 'table-footer': '<tr><td colspan="2" class="foot-uji">Total 2</td></tr>' },
+    })
+    expect(w.find('tfoot .foot-uji').text()).toBe('Total 2')
+  })
+
   it('memakai indeks sebagai key bila baris tidak punya id', () => {
     const w = mount(DataTable, {
       props: { columns: COLUMNS, rows: [{ name: 'Tanpa ID', status: 'ok' }] },

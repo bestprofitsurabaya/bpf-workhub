@@ -17,6 +17,7 @@ const props = defineProps({
   loadingLabel: { type: String, default: 'Memuat data…' },
   emptyText: { type: String, default: 'Tidak ada data.' },
   caption: { type: String, default: '' },
+  tableClass: { type: String, default: 'tbl' },
   rowClass: { type: Function, default: null },
   page: { type: Number, default: 1 },
   pageCount: { type: Number, default: 1 },
@@ -37,7 +38,7 @@ function keyFor(row, index) {
     <div v-else-if="error"><ErrorState :message="error" @retry="$emit('retry')" /></div>
     <template v-else>
       <div class="table-wrap">
-        <table class="tbl">
+        <table :class="tableClass">
           <caption v-if="caption" class="sr-only">{{ caption }}</caption>
           <thead>
             <tr>
@@ -66,6 +67,9 @@ function keyFor(row, index) {
               </td>
             </tr>
           </tbody>
+          <tfoot v-if="$slots['table-footer']">
+            <slot name="table-footer" />
+          </tfoot>
         </table>
       </div>
       <slot name="footer" :total="total" />
