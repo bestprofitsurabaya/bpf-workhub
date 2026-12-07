@@ -189,6 +189,57 @@ describe('SettingsView', () => {
     w.unmount()
   })
 
+  it('Fase 3B: panel sistem memakai SectionCard, StatusBadge, dan FormField terhubung', async () => {
+    const w = await mountView({ scope: 'system', tab: 'deploy' })
+    expect(w.find('.section-card').exists()).toBe(true)
+    expect(w.find('.status-badge').exists()).toBe(true)
+    const id = w.find('.form-field input').attributes('id')
+    expect(id).toBeTruthy()
+    expect(w.find(`label[for="${id}"]`).exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('Fase 3B: form identitas seluruhnya punya label terprogram', async () => {
+    const w = await mountView({ tab: 'branding' })
+    const controls = w.findAll('.section-card input')
+    expect(controls.length).toBeGreaterThanOrEqual(6)
+    for (const c of controls) {
+      const id = c.attributes('id')
+      expect(id, c.html()).toBeTruthy()
+      expect(w.find(`label[for="${id}"]`).exists(), `label untuk ${id}`).toBe(true)
+    }
+    w.unmount()
+  })
+
+  it('Fase 3B: tabel cabang dan nomor dokumen memakai DataTable standar', async () => {
+    const w = await mountView({ tab: 'cabang' })
+    expect(w.findAll('.data-table').length).toBeGreaterThanOrEqual(2)
+    expect(w.findAll('.section-card').length).toBeGreaterThanOrEqual(1)
+    w.unmount()
+  })
+
+  it('Fase 3B: form operasional air, voucher, dan sheet memakai label terprogram', async () => {
+    for (const tab of ['air', 'voucher', 'sheetsync']) {
+      const w = await mountView({ tab })
+      const controls = w.findAll('.form-field input')
+      expect(controls.length, tab).toBeGreaterThan(0)
+      for (const c of controls) {
+        const id = c.attributes('id')
+        expect(id, `${tab}: ${c.html()}`).toBeTruthy()
+        expect(w.find(`label[for="${id}"]`).exists(), `${tab}: label untuk ${id}`).toBe(true)
+      }
+      w.unmount()
+    }
+  })
+
+  it('Fase 3B: tab aktif ditandai aria-current untuk pembaca layar', async () => {
+    const w = await mountView({ tab: 'voucher' })
+    const active = w.findAll('.settings-nav-btn').filter((b) => b.attributes('aria-current') === 'page')
+    expect(active).toHaveLength(1)
+    expect(active[0].text()).toContain('Voucher')
+    w.unmount()
+  })
+
   it('v2.37.0: toggle edit/hapus air minum — status nonaktif lalu PUT saat diaktifkan', async () => {
     waterEditEnabled = false
     const w = await mountView({ tab: 'air' })

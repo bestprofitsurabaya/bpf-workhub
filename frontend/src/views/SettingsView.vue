@@ -7,6 +7,10 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import LoadingState from '../components/LoadingState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import PageHeader from '../components/PageHeader.vue'
+import SectionCard from '../components/SectionCard.vue'
+import StatusBadge from '../components/StatusBadge.vue'
+import FormField from '../components/FormField.vue'
+import DataTable from '../components/DataTable.vue'
 import { identity } from '../stores/identity'
 import { useAuthStore } from '../stores/auth'
 import { useStepupStore } from '../stores/stepup'
@@ -104,6 +108,28 @@ const deployBadge = computed(() => {
   if (deployStatus.value.state === 'ok') return { label: '✅ Sinkron', cls: 'badge-green' }
   return { label: '❔ Tidak diketahui', cls: 'badge-gray' }
 })
+const deployTone = computed(() => {
+  if (!deployStatus.value) return 'neutral'
+  if (deployStatus.value.stale) return 'danger'
+  return deployStatus.value.state === 'ok' ? 'success' : 'neutral'
+})
+
+const BRANCH_COLUMNS = [
+  { key: 'code', label: 'Kode' },
+  { key: 'name', label: 'Nama Cabang' },
+  { key: 'db_name', label: 'Database' },
+  { key: 'city', label: 'Kota' },
+  { key: 'status', label: 'Status' },
+  { key: 'actions', label: 'Aksi' },
+]
+const DOCSEQ_COLUMNS = [
+  { key: 'branch', label: 'Cabang' },
+  { key: 'prefix_label', label: 'Jenis Dokumen' },
+  { key: 'prefix', label: 'Prefix' },
+  { key: 'date', label: 'Tanggal' },
+  { key: 'seq', label: 'Nomor Terakhir' },
+  { key: 'actions', label: '' },
+]
 
 // Cabang (v2.19.2) — multi-cabang: satu instalasi, banyak cabang (DB terpisah)
 const branches = ref([])
@@ -742,51 +768,63 @@ watch(() => props.scope, () => loadScopeData())
   <div>
     <PageHeader icon="⚙️" :title="isSystemScope ? 'Sistem & Tata Kelola' : 'Pengaturan'"
                 :subtitle="isSystemScope ? 'Kebijakan, versi, dan teknis — Admin Pusat; IT read-only' : 'Konfigurasi operasional — data master, tarif & integrasi'" />
-    <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : 'alert-error'">{{ msg }}</div>
+    <div v-if="msg" class="alert" role="status" aria-live="polite"
+         :class="msg.startsWith('✅') ? 'alert-success' : 'alert-error'">{{ msg }}</div>
     <div v-if="loading"><LoadingState :rows="4" label="Memuat pengaturan…" /></div>
     <div v-else-if="err"><ErrorState :message="err" @retry="load" /></div>
     <template v-else>
       <!-- Peta seksi: tab, URL `?tab=` bisa di-bookmark -->
       <nav class="settings-nav card" aria-label="Peta pengaturan">
-        <button v-for="s in SECTIONS" :key="s.key" class="settings-nav-btn"
-                :class="{ active: activeTab === s.key }" @click="selectTab(s.key)">{{ s.label }}</button>
+        <button v-for="s in SECTIONS" :key="s.key" type="button" class="settings-nav-btn"
+                :class="{ active: activeTab === s.key }"
+                :aria-current="activeTab === s.key ? 'page' : undefined"
+                @click="selectTab(s.key)">{{ s.label }}</button>
       </nav>
 
       <template v-if="activeTab === 'master'">
-      <div id="sec-master" class="card card-pad" style="margin-bottom:16px;display:flex;align-items:center;">
-        <div class="grow">
-          <h3 style="margin:0;">🚗 Data Master</h3>
-          <p class="muted" style="font-size:11px;">Kendaraan &amp; tipe BBM · data driver dikelola di <b>Manajemen User</b> (satu akun = satu driver)</p>
-        </div>
-        <router-link class="btn btn-primary btn-sm" to="/users">👥 User &amp; Driver</router-link>
-        <button class="btn btn-sm" style="margin-left:8px;" @click="showVehicleForm = true">🚙 Tambah Kendaraan</button>
-        <button class="btn btn-sm" style="margin-left:8px;" :disabled="busy" @click="resetDriverPinMassal" title="Reset PIN semua akun driver ke PIN acak aman">🔑 Reset PIN Driver (acak)</button>
-      </div>
+      <SectionCard id="sec-master" icon="🚗" title="Data Master"
+                   description="Kendaraan & tipe BBM · data driver dikelola di Manajemen User (satu akun = satu driver)">
+        <template #actions>
+          <router-link class="btn btn-primary btn-sm" to="/users">👥 User &amp; Driver</router-link>
+          <button class="btn btn-sm" @click="showVehicleForm = true">🚙 Tambah Kendaraan</button>
+          <button class="btn btn-sm" :disabled="busy" @click="resetDriverPinMassal" title="Reset PIN semua akun driver ke PIN acak aman">🔑 Reset PIN Driver (acak)</button>
+        </template>
+      </SectionCard>
 
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">👥 Buat Akun Sekaligus</h3>
-        <p class="muted" style="font-size:11px;">
-          Buat akun login (role driver / marketing, <b>PIN acak aman</b> yang ditampilkan setelah dibuat) untuk semua driver aktif dan
-          semua user di dropdown marketing yang belum punya akun. Akun yang sudah ada dilewati — idempoten.
-        </p>
-        <div class="row" style="margin-top:10px;gap:8px;">
+      <SectionCard icon="👥" title="Buat Akun Sekaligus"
+                   description="Buat akun login (role driver / marketing, PIN acak aman yang ditampilkan setelah dibuat) untuk semua driver aktif dan semua user di dropdown marketing yang belum punya akun. Akun yang sudah ada dilewati — idempoten.">
+        <div class="row" style="gap:8px;">
           <button class="btn btn-primary btn-sm" :disabled="bulkBusy" @click="bulkCreate('driver')">🚗 Buat Akun Semua Driver</button>
           <button class="btn btn-sm" :disabled="bulkBusy" @click="bulkCreate('marketing')">📣 Buat Akun User Marketing</button>
-          <span v-if="bulkMsg" class="alert" :class="bulkMsg.startsWith('✅') ? 'alert-success' : 'alert-error'" style="margin:0;padding:6px 10px;">{{ bulkMsg }}</span>
+          <span v-if="bulkMsg" class="alert" role="status" aria-live="polite"
+                :class="bulkMsg.startsWith('✅') ? 'alert-success' : 'alert-error'"
+                style="margin:0;padding:6px 10px;">{{ bulkMsg }}</span>
         </div>
-      </div>
+      </SectionCard>
       </template>
 
       <div v-if="activeTab === 'air'" id="sec-air" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🚰 Tanda Terima Air Minum</h3>
         <p class="muted" style="font-size:11px;">Nama penandatangan dokumen PDF pembelian air minum — Finance selaku <b>Menyerahkan</b> &amp; GA selaku <b>Menerima</b></p>
         <div class="form-grid" style="margin-top:12px;">
-          <div class="field"><label>Nama Finance (Menyerahkan)</label><input class="input" v-model="waterNames.finance" placeholder="mis. Rina Wijaya" /></div>
-          <div class="field"><label>Nama GA (Menerima)</label><input class="input" v-model="waterNames.ga" placeholder="mis. Andi Prasetyo" /></div>
-          <div class="field"><label>Nama Kepala Cabang (Mengetahui — export rekap)</label><input class="input" v-model="waterNames.head" placeholder="mis. Budi Santoso" /></div>
+          <FormField label="Nama Finance (Menyerahkan)" field-id="water-finance">
+            <template #default="{ id }">
+              <input :id="id" class="input" v-model="waterNames.finance" placeholder="mis. Rina Wijaya" />
+            </template>
+          </FormField>
+          <FormField label="Nama GA (Menerima)" field-id="water-ga">
+            <template #default="{ id }">
+              <input :id="id" class="input" v-model="waterNames.ga" placeholder="mis. Andi Prasetyo" />
+            </template>
+          </FormField>
+          <FormField label="Nama Kepala Cabang (Mengetahui — export rekap)" field-id="water-head">
+            <template #default="{ id }">
+              <input :id="id" class="input" v-model="waterNames.head" placeholder="mis. Budi Santoso" />
+            </template>
+          </FormField>
         </div>
         <div class="row" style="justify-content:flex-end;gap:8px;margin-top:8px;">
-          <span class="muted" style="font-size:12px;">{{ waterMsg }}</span>
+          <span v-if="waterMsg" class="muted" role="status" aria-live="polite" style="font-size:12px;">{{ waterMsg }}</span>
           <button class="btn btn-primary btn-sm" :disabled="busy" @click="saveWaterNames">💾 Simpan Nama TTD</button>
         </div>
         <div class="water-toggle" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
@@ -816,12 +854,16 @@ watch(() => props.scope, () => loadScopeData())
           sehingga perubahan harga tidak mengubah histori.
         </p>
         <div class="form-grid" style="margin-top:12px;">
-          <div class="field"><label>Nilai Voucher (Rp)</label>
-            <input class="input" type="number" min="1" v-model.number="voucherCfg.value" data-testid="voucher-cfg-value" />
-          </div>
-          <div class="field"><label>Nama SPBU Mitra (default)</label>
-            <input class="input" v-model="voucherCfg.partner" placeholder="mis. SPBU 54.601.01" data-testid="voucher-cfg-partner" />
-          </div>
+          <FormField label="Nilai Voucher (Rp)" field-id="voucher-value">
+            <template #default="{ id }">
+              <input :id="id" class="input" type="number" min="1" v-model.number="voucherCfg.value" data-testid="voucher-cfg-value" />
+            </template>
+          </FormField>
+          <FormField label="Nama SPBU Mitra (default)" field-id="voucher-partner">
+            <template #default="{ id }">
+              <input :id="id" class="input" v-model="voucherCfg.partner" placeholder="mis. SPBU 54.601.01" data-testid="voucher-cfg-partner" />
+            </template>
+          </FormField>
         </div>
         <div class="alert" style="padding:6px 10px;font-size:12px;margin-top:8px;">
           Nominal yang ditagihkan ke mitra = <b>nilai voucher + kode harian</b> cabang.
@@ -829,7 +871,7 @@ watch(() => props.scope, () => loadScopeData())
           = Rp {{ (Number(voucherCfg.value || 0) + 700).toLocaleString('id-ID') }}.
         </div>
         <div class="row" style="justify-content:flex-end;gap:8px;margin-top:8px;">
-          <span class="muted" style="font-size:12px;">{{ voucherMsg }}</span>
+          <span v-if="voucherMsg" class="muted" role="status" aria-live="polite" style="font-size:12px;">{{ voucherMsg }}</span>
           <button class="btn btn-primary btn-sm" :disabled="busy" @click="saveVoucherCfg">💾 Simpan Pengaturan Voucher</button>
         </div>
       </div>
@@ -842,24 +884,30 @@ watch(() => props.scope, () => loadScopeData())
           dengan akun yang punya akses, lalu tempel URL <code>/exec</code> di sini — tanpa ubah kode.
         </p>
         <div class="form-grid" style="margin-top:12px;">
-          <div class="field" style="grid-column:1/-1;">
-            <label>Sheet Pelamar (kolom: Tanggal Interview, Jam, Nama, …)</label>
-            <div class="row" style="gap:6px;">
-              <input class="input" v-model="sheetUrls.applicants" placeholder="https://docs.google.com/…/gviz/tq?tqx=out:csv atau …/exec" style="flex:1;" />
-              <button class="btn btn-sm" :disabled="sheetTestBusy === 'applicants'" @click="testSheetUrl('applicants')">{{ sheetTestBusy === 'applicants' ? '⏳…' : '🧪 Uji' }}</button>
-            </div>
-            <div v-if="sheetSyncMeta.applicants" class="muted" style="font-size:11px;margin-top:4px;">Sinkron terakhir: {{ sheetSyncMeta.applicants }}</div>
-          </div>
-          <div class="field" style="grid-column:1/-1;">
-            <label>Sheet In-Out Karyawan (kolom: Nama, Jabatan, Pergi, …)</label>
-            <div class="row" style="gap:6px;">
-              <input class="input" v-model="sheetUrls.inout" placeholder="https://docs.google.com/…/gviz/tq?tqx=out:csv atau …/exec" style="flex:1;" />
-              <button class="btn btn-sm" :disabled="sheetTestBusy === 'inout'" @click="testSheetUrl('inout')">{{ sheetTestBusy === 'inout' ? '⏳…' : '🧪 Uji' }}</button>
-            </div>
-            <div v-if="sheetSyncMeta.inout" class="muted" style="font-size:11px;margin-top:4px;">Sinkron terakhir: {{ sheetSyncMeta.inout }}</div>
-          </div>
+          <FormField label="Sheet Pelamar (kolom: Tanggal Interview, Jam, Nama, …)" field-id="sheet-applicants"
+                     :hint="sheetSyncMeta.applicants ? `Sinkron terakhir: ${sheetSyncMeta.applicants}` : ''">
+            <template #default="{ id, describedby }">
+              <div class="row" style="gap:6px;">
+                <input :id="id" :aria-describedby="describedby" class="input" v-model="sheetUrls.applicants"
+                       placeholder="https://docs.google.com/…/gviz/tq?tqx=out:csv atau …/exec" style="flex:1;" />
+                <button class="btn btn-sm" :disabled="sheetTestBusy === 'applicants'" @click="testSheetUrl('applicants')">{{ sheetTestBusy === 'applicants' ? '⏳…' : '🧪 Uji' }}</button>
+              </div>
+            </template>
+          </FormField>
+          <FormField label="Sheet In-Out Karyawan (kolom: Nama, Jabatan, Pergi, …)" field-id="sheet-inout"
+                     :hint="sheetSyncMeta.inout ? `Sinkron terakhir: ${sheetSyncMeta.inout}` : ''">
+            <template #default="{ id, describedby }">
+              <div class="row" style="gap:6px;">
+                <input :id="id" :aria-describedby="describedby" class="input" v-model="sheetUrls.inout"
+                       placeholder="https://docs.google.com/…/gviz/tq?tqx=out:csv atau …/exec" style="flex:1;" />
+                <button class="btn btn-sm" :disabled="sheetTestBusy === 'inout'" @click="testSheetUrl('inout')">{{ sheetTestBusy === 'inout' ? '⏳…' : '🧪 Uji' }}</button>
+              </div>
+            </template>
+          </FormField>
         </div>
-        <div v-if="sheetTest" class="alert" :class="sheetTest.status === 'success' && sheetTest.header_ok ? 'alert-success' : sheetTest.status === 'success' ? 'alert-warning' : 'alert-error'" style="margin-top:10px;font-size:12px;">
+        <div v-if="sheetTest" class="alert" role="status" aria-live="polite"
+             :class="sheetTest.status === 'success' && sheetTest.header_ok ? 'alert-success' : sheetTest.status === 'success' ? 'alert-warning' : 'alert-error'"
+             style="margin-top:10px;font-size:12px;">
           <template v-if="sheetTest.status === 'success'">
             {{ sheetTest.header_ok ? '✅' : '⚠️' }} {{ sheetTest.rows }} baris terbaca.
             Header dikenali: {{ sheetTest.header_ok ? 'YA' : 'TIDAK' }}.
@@ -869,7 +917,7 @@ watch(() => props.scope, () => loadScopeData())
           <template v-else>❌ Gagal mengambil: {{ sheetTest.detail }}</template>
         </div>
         <div class="row" style="justify-content:flex-end;gap:8px;margin-top:8px;">
-          <span class="muted" style="font-size:12px;">{{ sheetMsg }}</span>
+          <span v-if="sheetMsg" class="muted" role="status" aria-live="polite" style="font-size:12px;">{{ sheetMsg }}</span>
           <button class="btn btn-primary btn-sm" :disabled="sheetBusy" @click="saveSheetUrls">💾 Simpan URL</button>
         </div>
       </div>
@@ -913,93 +961,74 @@ watch(() => props.scope, () => loadScopeData())
         </div>
       </div>
 
-      <div v-if="activeTab === 'cabang'" id="sec-cabang" class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">{{ auth.isHoAdmin ? '🏢 Cabang (Multi-Cabang)' : '🏢 Cabang Anda' }}</h3>
-        <p class="muted" style="font-size:11px;">
-          <template v-if="auth.isHoAdmin">
-            Satu instalasi melayani banyak cabang — setiap cabang punya <b>database sendiri</b> (isolasi data penuh).
-            Alamat &amp; telepon tiap cabang dipakai sebagai <b>kop dokumen resmi</b> (PDF/Excel export) —
-            perbarui di sini bila kantor pindah. Cabang aktif: <b>{{ currentBranch?.name || '—' }}</b>
-          </template>
-          <template v-else>
-            Anda login sebagai <b>Admin Cabang</b> — data dan operasional dibatasi ke cabang aktif.
-            Perubahan identitas cabang, database, dan status aktif hanya dapat dilakukan Admin Pusat.
-            Cabang aktif: <b>{{ currentBranch?.name || '—' }}</b>
-          </template>
-        </p>
-        <div class="row" style="margin-top:10px;gap:8px;align-items:center;flex-wrap:wrap;">
+      <SectionCard v-if="activeTab === 'cabang'" id="sec-cabang" icon="🏢"
+                   :title="auth.isHoAdmin ? 'Cabang (Multi-Cabang)' : 'Cabang Anda'"
+                   :description="auth.isHoAdmin ? 'Satu instalasi melayani banyak cabang — setiap cabang punya database sendiri (isolasi data penuh). Alamat & telepon tiap cabang dipakai sebagai kop dokumen resmi (PDF/Excel export) — perbarui di sini bila kantor pindah.' : 'Anda login sebagai Admin Cabang — data dan operasional dibatasi ke cabang aktif. Perubahan identitas cabang, database, dan status aktif hanya dapat dilakukan Admin Pusat.'">
+        <template #actions>
           <button v-if="auth.isHoAdmin" class="btn btn-primary btn-sm" @click="openBranchForm(null)">➕ Tambah Cabang</button>
           <template v-if="auth.isHoAdmin">
-            <label class="muted" style="font-size:12px;">Ganti cabang (Admin Pusat):</label>
-            <select class="select" style="width:auto;" :value="currentBranch?.code" :disabled="branchBusy" @change="switchBranch($event.target.value)">
+            <label class="muted" for="settings-switch-branch" style="font-size:12px;">Ganti cabang (Admin Pusat):</label>
+            <select id="settings-switch-branch" class="select" style="width:auto;" :value="currentBranch?.code"
+                    :disabled="branchBusy" @change="switchBranch($event.target.value)">
               <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }} ({{ b.code }})</option>
             </select>
           </template>
-          <span v-else class="badge badge-gray">🔒 Admin cabang — operasional cabang ini saja</span>
-          <span v-if="branchMsg" class="alert" :class="branchMsg.startsWith('✅') ? 'alert-success' : 'alert-error'" style="margin:0;padding:6px 10px;">{{ branchMsg }}</span>
-        </div>
-        <div class="table-wrap" style="margin-top:10px;">
-          <table class="tbl">
-            <thead><tr><th>Kode</th><th>Nama Cabang</th><th>Database</th><th>Kota</th><th>Status</th><th></th></tr></thead>
-            <tbody>
-              <tr v-for="b in branches" :key="b.code">
-                <td><b>{{ b.code }}</b></td>
-                <td>{{ b.name }}</td>
-                <td>{{ b.db_name }}</td>
-                <td>{{ b.city || '—' }}</td>
-                <td><span class="badge" :class="b.is_active ? 'badge-green' : 'badge-red'">{{ b.is_active ? 'Aktif' : 'Nonaktif' }}</span></td>
-                <td>
-                  <template v-if="auth.isHoAdmin">
-                    <button class="btn btn-sm" @click="openBranchForm(b)" title="Edit identitas cabang (nama, kota, alamat kop dokumen, telepon)">✏️ Edit</button>
-                    <button class="btn btn-sm" @click="ensureDb(b.code)" title="Buat/sinkronkan database cabang">🗄️ DB</button>
-                    <button class="btn btn-sm" @click="seedDemoBranch(b.code)" title="Tanam data demo (rute + transaksi dummy) ke cabang ini">🧪 Demo</button>
-                    <button class="btn btn-sm" @click="cleanDemoBranch(b.code)" title="Bersihkan data demo (rute + transaksi dummy) di cabang ini" :disabled="branchBusy">🧹 Demo</button>
-                    <button class="btn btn-sm" @click="toggleBranch(b.code, !b.is_active)" :disabled="branchBusy">{{ b.is_active ? '🔴 Nonaktifkan' : '🟢 Aktifkan' }}</button>
-                  </template>
-                  <span v-else class="muted" style="font-size:11px;">Read-only</span>
-                </td>
-              </tr>
-              <tr v-if="!branches.length"><td colspan="6" class="empty">Belum ada cabang.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+          <StatusBadge v-else tone="neutral" label="🔒 Admin cabang — operasional cabang ini saja" />
+          <span v-if="branchMsg" class="alert" role="status" aria-live="polite"
+                :class="branchMsg.startsWith('✅') ? 'alert-success' : 'alert-error'"
+                style="margin:0;padding:6px 10px;">{{ branchMsg }}</span>
+        </template>
+        <p class="muted" style="font-size:11px;margin:0 0 10px;">Cabang aktif: <b>{{ currentBranch?.name || '—' }}</b></p>
+        <DataTable :columns="BRANCH_COLUMNS" :rows="branches" row-key="code" caption="Daftar cabang">
+          <template #cell-code="{ row: b }"><b>{{ b.code }}</b></template>
+          <template #cell-city="{ row: b }">{{ b.city || '—' }}</template>
+          <template #cell-status="{ row: b }">
+            <StatusBadge :tone="b.is_active ? 'success' : 'danger'"
+                         :label="b.is_active ? 'Aktif' : 'Nonaktif'" />
+          </template>
+          <template #cell-actions="{ row: b }">
+            <template v-if="auth.isHoAdmin">
+              <button class="btn btn-sm" @click="openBranchForm(b)" title="Edit identitas cabang (nama, kota, alamat kop dokumen, telepon)">✏️ Edit</button>
+              <button class="btn btn-sm" @click="ensureDb(b.code)" title="Buat/sinkronkan database cabang">🗄️ DB</button>
+              <button class="btn btn-sm" @click="seedDemoBranch(b.code)" title="Tanam data demo (rute + transaksi dummy) ke cabang ini">🧪 Demo</button>
+              <button class="btn btn-sm" @click="cleanDemoBranch(b.code)" title="Bersihkan data demo (rute + transaksi dummy) di cabang ini" :disabled="branchBusy">🧹 Demo</button>
+              <button class="btn btn-sm" @click="toggleBranch(b.code, !b.is_active)" :disabled="branchBusy">{{ b.is_active ? '🔴 Nonaktifkan' : '🟢 Aktifkan' }}</button>
+            </template>
+            <span v-else class="muted" style="font-size:11px;">Read-only</span>
+          </template>
+          <template #empty>Belum ada cabang.</template>
+        </DataTable>
+      </SectionCard>
 
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">🔢 Nomor Dokumen (Penomoran)</h3>
-        <p class="muted" style="font-size:11px;">
-          Nomor urut harian per cabang &amp; jenis dokumen — format <code>PREFIX-CABANG-TANGGAL-0001</code>
-          (mis. <code>WTR-SBY-20260905-0001</code>). Daftar ini hanya menampilkan counter yang sudah terpakai.
-          <b>Reset</b> dipakai untuk memulai dari 0001 lagi (mis. selesai uji coba / awal hari) —
-          hati-hati: jangan reset bila masih ada dokumen dengan nomor tersebut hari ini.
-        </p>
-        <div class="row" style="margin-top:10px;gap:8px;align-items:center;flex-wrap:wrap;">
-          <label class="muted" style="font-size:12px;">Filter cabang:</label>
-          <select class="select" style="width:auto;" v-model="docseqFilter">
+      <SectionCard icon="🔢" title="Nomor Dokumen (Penomoran)"
+                   description="Nomor urut harian per cabang & jenis dokumen — format PREFIX-CABANG-TANGGAL-0001 (mis. WTR-SBY-20260905-0001). Daftar ini hanya menampilkan counter yang sudah terpakai. Reset dipakai untuk memulai dari 0001 lagi — hati-hati: jangan reset bila masih ada dokumen dengan nomor tersebut hari ini.">
+        <template #actions>
+          <label class="muted" for="docseq-filter" style="font-size:12px;">Filter cabang:</label>
+          <select id="docseq-filter" class="select" style="width:auto;" v-model="docseqFilter">
             <option value="">Semua cabang</option>
             <option v-for="b in docseqs" :key="b.code" :value="b.code">{{ b.name }} ({{ b.code }})</option>
           </select>
           <button class="btn btn-sm" :disabled="docseqLoading" @click="loadDocSequences">🔄 Muat Ulang</button>
-          <span v-if="docseqMsg" class="alert" :class="docseqMsg.startsWith('✅') ? 'alert-success' : 'alert-error'" style="margin:0;padding:6px 10px;">{{ docseqMsg }}</span>
-        </div>
-        <div class="table-wrap" style="margin-top:10px;">
-          <table class="tbl">
-            <thead><tr><th>Cabang</th><th>Jenis Dokumen</th><th>Prefix</th><th>Tanggal</th><th>Nomor Terakhir</th><th></th></tr></thead>
-            <tbody>
-              <tr v-for="(r, i) in docseqRows" :key="r.seq_key + i">
-                <td><b>{{ r.branch }}</b><br><span class="muted" style="font-size:11px;">{{ r.branchName }}</span></td>
-                <td>{{ r.prefix_label }}</td>
-                <td><code>{{ r.prefix }}</code></td>
-                <td>{{ fmtSeqDate(r.date) }}</td>
-                <td><b>{{ String(r.seq).padStart(4, '0') }}</b></td>
-                <td><button class="btn btn-sm" @click="resetSeq(r)">🔄 Reset</button></td>
-              </tr>
-              <tr v-if="docseqLoading"><td colspan="6" class="empty">Memuat…</td></tr>
-              <tr v-if="!docseqLoading && !docseqRows.length"><td colspan="6" class="empty">Belum ada nomor dokumen — semua counter bersih.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+          <span v-if="docseqMsg" class="alert" role="status" aria-live="polite"
+                :class="docseqMsg.startsWith('✅') ? 'alert-success' : 'alert-error'"
+                style="margin:0;padding:6px 10px;">{{ docseqMsg }}</span>
+        </template>
+        <DataTable :columns="DOCSEQ_COLUMNS" :rows="docseqRows" row-key="seq_key"
+                   :loading="docseqLoading" loading-label="Memuat nomor dokumen…"
+                   caption="Counter nomor dokumen per cabang">
+          <template #cell-branch="{ row: r }">
+            <b>{{ r.branch }}</b>
+            <div class="muted" style="font-size:11px;">{{ r.branchName }}</div>
+          </template>
+          <template #cell-prefix="{ row: r }"><code>{{ r.prefix }}</code></template>
+          <template #cell-date="{ row: r }">{{ fmtSeqDate(r.date) }}</template>
+          <template #cell-seq="{ row: r }"><b>{{ String(r.seq).padStart(4, '0') }}</b></template>
+          <template #cell-actions="{ row: r }">
+            <button class="btn btn-sm" @click="resetSeq(r)">🔄 Reset</button>
+          </template>
+          <template #empty>Belum ada nomor dokumen — semua counter bersih.</template>
+        </DataTable>
+      </SectionCard>
 
       <div v-if="activeTab === 'kepatuhan'" id="sec-kepatuhan" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🗄️ Retensi &amp; Arsip Dokumen <span class="badge" style="font-size:10px;vertical-align:middle;">Tahap 5/6 ISO · A.8.2 · ISO 15489</span></h3>
@@ -1204,69 +1233,90 @@ watch(() => props.scope, () => loadScopeData())
         </div>
       </div>
 
-      <div v-if="activeTab === 'deploy'" id="sec-deploy" class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">🚀 Status Deploy <span class="badge" :class="deployBadge.cls" style="font-size:10px;vertical-align:middle;">{{ deployBadge.label }}</span></h3>
-        <p class="muted" style="font-size:11px;">
-          Guard deploy membandingkan versi image yang berjalan dengan versi repo
-          (<code>CHANGELOG.md</code>). Bila repo lebih baru, server menolak request
-          non-health dengan 503 sampai image di-rebuild — mencegah perilaku lama
-          tetap melayani pengguna.
-        </p>
-        <div v-if="deployStatus" class="form-grid" style="margin-top:12px;">
-          <div class="field"><label>Versi berjalan (image)</label><input class="input" :value="deployStatus.running_version || '—'" readonly /></div>
-          <div class="field"><label>Versi repo (CHANGELOG)</label><input class="input" :value="deployStatus.repo_version || '—'" readonly /></div>
-          <div class="field"><label>Mode guard</label><input class="input" :value="deployStatus.mode || '—'" readonly /></div>
+      <SectionCard v-if="activeTab === 'deploy'" id="sec-deploy" icon="🚀" title="Status Deploy"
+                   description="Guard deploy membandingkan versi image yang berjalan dengan versi repo (CHANGELOG.md). Bila repo lebih baru, server menolak request non-health dengan 503 sampai image di-rebuild — mencegah perilaku lama tetap melayani pengguna.">
+        <template #actions>
+          <StatusBadge :tone="deployTone" :label="deployBadge.label" />
+          <button class="btn btn-sm" :disabled="deployBusy" @click="loadDeployStatus">↩️ Muat Ulang</button>
+        </template>
+        <div v-if="deployStatus" class="form-grid">
+          <FormField label="Versi berjalan (image)" field-id="deploy-running">
+            <template #default="{ id }">
+              <input :id="id" class="input" :value="deployStatus.running_version || '—'" readonly />
+            </template>
+          </FormField>
+          <FormField label="Versi repo (CHANGELOG)" field-id="deploy-repo">
+            <template #default="{ id }">
+              <input :id="id" class="input" :value="deployStatus.repo_version || '—'" readonly />
+            </template>
+          </FormField>
+          <FormField label="Mode guard" field-id="deploy-mode">
+            <template #default="{ id }">
+              <input :id="id" class="input" :value="deployStatus.mode || '—'" readonly />
+            </template>
+          </FormField>
         </div>
-        <p v-if="deployStatus?.stale" class="alert alert-error" style="margin-top:10px;">
+        <p v-if="deployStatus?.stale" class="alert alert-error" role="status" aria-live="polite" style="margin-top:10px;">
           ⚠️ Image tertinggal dari repo. Jalankan <code>docker compose up -d --build web</code>.
         </p>
-        <p v-else-if="deployStatus" class="alert alert-success" style="margin-top:10px;">
+        <p v-else-if="deployStatus" class="alert alert-success" role="status" aria-live="polite" style="margin-top:10px;">
           ✅ Versi image dan repo sudah sinkron.
         </p>
-        <p v-else-if="deployErr" class="alert alert-error" style="margin-top:10px;">{{ deployErr }}</p>
-        <div class="row" style="justify-content:flex-end;margin-top:8px;">
-          <button class="btn btn-sm" :disabled="deployBusy" @click="loadDeployStatus">↩️ Muat Ulang</button>
-        </div>
-      </div>
+        <p v-else-if="deployErr" class="alert alert-error" role="alert" style="margin-top:10px;">{{ deployErr }}</p>
+      </SectionCard>
 
       <!-- Fase 2 UX — versi hanya bisa dibaca; berubah lewat rilis, bukan form. -->
-      <div v-if="activeTab === 'versi'" id="sec-versi" class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">🏷️ Versi Sistem</h3>
-        <p class="muted" style="font-size:11px;">
-          Versi dipakai untuk stamp rilis dan guard deploy. Nilainya mengikuti
-          rilis yang berjalan dan tidak dapat diubah dari halaman ini.
-        </p>
-        <div class="form-grid" style="margin-top:12px;">
-          <div class="field">
-            <label>Versi aplikasi</label>
-            <input class="input" :value="identity.system_version || identityForm.system_version || '—'" readonly />
-          </div>
-        </div>
-      </div>
+      <SectionCard v-if="activeTab === 'versi'" id="sec-versi" icon="🏷️" title="Versi Sistem"
+                   description="Versi dipakai untuk stamp rilis dan guard deploy. Nilainya mengikuti rilis yang berjalan dan tidak dapat diubah dari halaman ini.">
+        <FormField label="Versi aplikasi" field-id="system-version">
+          <template #default="{ id }">
+            <input :id="id" class="input" :value="identity.system_version || identityForm.system_version || '—'" readonly />
+          </template>
+        </FormField>
+      </SectionCard>
 
-      <div v-if="activeTab === 'branding'" id="sec-branding" class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">🏢 Identitas Perusahaan / Cabang</h3>
-        <p class="muted" style="font-size:11px;">
-          Variabel branding dipakai di PDF (kop surat &amp; footer), halaman login, sidebar &amp; watermark foto —
-          bisa diubah Admin saat aplikasi dipakai cabang lain (siap multi-cabang).
-        </p>
-        <div class="form-grid" style="margin-top:12px;">
-          <div class="field"><label>Nama Perusahaan</label><input class="input" v-model="identityForm.company_name" placeholder="PT BESTPROFIT FUTURES" /></div>
-          <div class="field"><label>Nama Sistem / Aplikasi</label><input class="input" v-model="identityForm.system_name" placeholder="BPF WorkHub" /></div>
-          <div class="field"><label>Subjudul (kantor | kota)</label><input class="input" v-model="identityForm.company_subtitle" placeholder="Kantor Pusat | Jakarta" /></div>
-          <div class="field">
-            <label>Motto Halaman Login</label>
-            <input class="input" v-model="identityForm.company_motto" placeholder="Satu Platform, Semua Operasional" maxlength="80" />
-            <span class="muted" style="font-size:10px;">Tampil di bawah nama perusahaan pada halaman login (maks. 80 karakter).</span>
-          </div>
-          <div class="field"><label>Alamat Kantor</label><input class="input" v-model="identityForm.company_address" placeholder="Jl. Darmo 45, Surabaya" /></div>
-          <div class="field"><label>Telepon</label><input class="input" v-model="identityForm.company_phone" placeholder="031-1234567" /></div>
+      <SectionCard v-if="activeTab === 'branding'" id="sec-branding" icon="🏢"
+                   title="Identitas Perusahaan / Cabang"
+                   description="Variabel branding dipakai di PDF (kop surat & footer), halaman login, sidebar & watermark foto — bisa diubah Admin saat aplikasi dipakai cabang lain (siap multi-cabang).">
+        <div class="form-grid">
+          <FormField label="Nama Perusahaan" field-id="brand-company">
+            <template #default="{ id }">
+              <input :id="id" class="input" v-model="identityForm.company_name" placeholder="PT BESTPROFIT FUTURES" />
+            </template>
+          </FormField>
+          <FormField label="Nama Sistem / Aplikasi" field-id="brand-system">
+            <template #default="{ id }">
+              <input :id="id" class="input" v-model="identityForm.system_name" placeholder="BPF WorkHub" />
+            </template>
+          </FormField>
+          <FormField label="Subjudul (kantor | kota)" field-id="brand-subtitle">
+            <template #default="{ id }">
+              <input :id="id" class="input" v-model="identityForm.company_subtitle" placeholder="Kantor Pusat | Jakarta" />
+            </template>
+          </FormField>
+          <FormField label="Motto Halaman Login" field-id="brand-motto"
+                     hint="Tampil di bawah nama perusahaan pada halaman login (maks. 80 karakter).">
+            <template #default="{ id, describedby }">
+              <input :id="id" :aria-describedby="describedby" class="input" v-model="identityForm.company_motto"
+                     placeholder="Satu Platform, Semua Operasional" maxlength="80" />
+            </template>
+          </FormField>
+          <FormField label="Alamat Kantor" field-id="brand-address">
+            <template #default="{ id }">
+              <input :id="id" class="input" v-model="identityForm.company_address" placeholder="Jl. Darmo 45, Surabaya" />
+            </template>
+          </FormField>
+          <FormField label="Telepon" field-id="brand-phone">
+            <template #default="{ id }">
+              <input :id="id" class="input" v-model="identityForm.company_phone" placeholder="031-1234567" />
+            </template>
+          </FormField>
         </div>
         <div class="row" style="justify-content:flex-end;gap:8px;margin-top:8px;">
-          <span class="muted" style="font-size:12px;">{{ identityMsg }}</span>
+          <span v-if="identityMsg" class="muted" role="status" aria-live="polite" style="font-size:12px;">{{ identityMsg }}</span>
           <button class="btn btn-primary btn-sm" :disabled="identityBusy" @click="saveIdentity">💾 Simpan Identitas</button>
         </div>
-      </div>
+      </SectionCard>
 
       <div v-if="activeTab === 'demo' && auth.isHoAdmin" id="sec-demo" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🧪 Data Demo</h3>
