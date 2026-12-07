@@ -32,11 +32,11 @@ function makeRouter() {
   })
 }
 
-async function mountLayout({ role = 'admin', userName = 'admin', isHo = true, path = '/settings' } = {}) {
+async function mountLayout({ role = 'admin', userName = 'admin', isHo = true, path = '/settings', branchName = '' } = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
-  auth.user = { role, user_name: userName, full_name: 'Uji', is_ho_admin: isHo }
+  auth.user = { role, user_name: userName, full_name: 'Uji', is_ho_admin: isHo, branch_name: branchName }
   apiMock.mockImplementation((p) => {
     if (p === '/api/nav/badges') return Promise.resolve({ badges: { ga_pending: 3, first_work_pending: 4 } })
     return Promise.resolve({})
@@ -182,12 +182,41 @@ describe('AppLayout — P1 navigasi', () => {
     expect(banner.exists()).toBe(true)
     expect(banner.text()).toContain('Admin Pusat')
     expect(banner.text()).toContain('Surabaya')
+    // Hanya satu banner: banner konteks cabang menang atas banner lingkup HO.
+    expect(w.find('.scope-banner').exists()).toBe(false)
 
     await banner.find('button').trigger('click')
     await flushPromises()
     expect(w.find('.ho-ctx').exists()).toBe(false)
     expect(localStorage.getItem(BRANCH_CTX_KEY)).toBeNull()
     expect(router.currentRoute.value.path).toBe('/dashboard')
+    w.unmount()
+  })
+
+  it('Admin Pusat tanpa konteks cabang melihat banner "akses semua cabang"', async () => {
+    const { w } = await mountLayout({ userName: 'admin_master', isHo: true })
+    const banner = w.find('.scope-banner')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('akses semua cabang')
+    expect(w.find('.ho-ctx').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('admin cabang melihat banner lingkup cabang, bukan banner Pusat', async () => {
+    const { w } = await mountLayout({ userName: 'admin_sby', isHo: false, branchName: 'Surabaya' })
+    const banner = w.find('.scope-banner')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('Admin Cabang')
+    expect(banner.text()).toContain('Surabaya')
+    expect(banner.text()).toContain('hanya data cabang ini')
+    expect(w.find('.ho-ctx').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('role non-admin tidak melihat banner lingkup', async () => {
+    const { w } = await mountLayout({ role: 'ga', userName: 'ga_sby', isHo: false, path: '/cash' })
+    expect(w.find('.scope-banner').exists()).toBe(false)
+    expect(w.find('.ho-ctx').exists()).toBe(false)
     w.unmount()
   })
 })

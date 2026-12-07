@@ -35,6 +35,23 @@ const branchBusy = ref(false)
 const branchSwitchErr = ref('')
 const showBranchSwitcher = computed(() => auth.role === 'admin' && auth.isHoAdmin)
 
+// Fase 1 UI/UX — satu banner lingkup peran, tiga keadaan, agar tidak ada dua
+// banner yang saling bertentangan. Prioritas: konteks cabang aktif > HO > cabang.
+const scopeBanner = computed(() => {
+  if (showBranchSwitcher.value && branchActive.value) {
+    return { kind: 'ho-branch' }
+  }
+  if (auth.role !== 'admin') return null
+  if (auth.isHoAdmin) {
+    return { kind: 'ho', text: 'Admin Pusat — akses semua cabang.' }
+  }
+  const branch = auth.user?.branch_name || auth.user?.branch_code || ''
+  return {
+    kind: 'branch',
+    text: `Admin Cabang${branch ? ` ${branch}` : ''} — hanya data cabang ini.`,
+  }
+})
+
 async function loadBranches() {
   if (!showBranchSwitcher.value) return
   try {
@@ -415,12 +432,19 @@ onBeforeUnmount(() => {
 
       <main class="content" id="konten" tabindex="-1">
         <!-- v2.114.0 — banner konteks Admin Pusat: jangan sampai aksi nyasar -->
-        <div v-if="showBranchSwitcher && branchActive" class="ho-ctx" role="status">
+        <div v-if="scopeBanner?.kind === 'ho-branch'" class="ho-ctx" role="status">
           <span>
             ⚠️ Anda <b>Admin Pusat</b> sedang melihat <b>{{ branchActive.name }}</b>
             ({{ branchActive.code }}). Aksi di halaman ini tercatat atas nama cabang tersebut.
           </span>
           <button class="btn btn-sm" @click="backToPusat">🏛 Kembali ke Pusat</button>
+        </div>
+        <!-- Fase 1 UI/UX — lingkup peran terlihat tanpa harus menebak dari menu. -->
+        <div v-else-if="scopeBanner" class="scope-banner" :class="`scope-${scopeBanner.kind}`" role="status">
+          <span>
+            {{ scopeBanner.kind === 'ho' ? '🛡' : '🔒' }} {{ scopeBanner.text }}
+          </span>
+          <button class="btn btn-sm" type="button" @click="openHelp">Apa bedanya?</button>
         </div>
         <div v-if="branchSwitchErr" class="alert alert-error" style="margin-bottom:10px;">{{ branchSwitchErr }}</div>
         <nav v-if="breadcrumb.length" class="crumb" aria-label="Breadcrumb">
@@ -539,6 +563,17 @@ onBeforeUnmount(() => {
   border-radius: 10px; background: rgba(245, 158, 11, .1);
   font-size: 12px; color: var(--text);
 }
+/* Fase 1 UI/UX — banner lingkup peran (HO / cabang). */
+.scope-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 12px; padding: 8px 14px;
+  border: 1px solid var(--border); border-left: 4px solid #2563eb;
+  border-radius: 10px; background: var(--surface-2);
+  font-size: 12px; color: var(--text-2);
+}
+.scope-banner.scope-branch { border-left-color: #0d9488; }
+.scope-banner .btn { padding: 2px 8px; font-size: 11px; }
 @media (max-width: 900px) {
   .ho-branch-switch { display: none; }
   .topbar-date { display: none; }
