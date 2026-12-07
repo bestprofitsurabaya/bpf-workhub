@@ -7,6 +7,17 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.136.2 — 7 Desember 2026 (MFA: sesi pendaftaran tidak lagi tertimpa)
+
+- Perbaikan: sesi pending MFA tidak lagi `permanent`. Sebelumnya Flask
+  mengirim ulang cookie sesi pada **setiap** response, sehingga request yang
+  dikirim sebelum `/api/auth/mfa/enroll/start` (mis. `/api/auth/me` atau aset
+  service worker) bisa menimpa cookie yang baru berisi rahasia QR — pengguna
+  melihat "Sesi pendaftaran tidak ditemukan" saat konfirmasi, kadang berganti
+  "Kode salah". Sesi penuh setelah MFA tetap `permanent` (12 jam).
+- Test regresi: login wajib MFA tidak menandai sesi `permanent`, dan GET biasa
+  selama pending tidak mengirim ulang cookie sesi.
+
 ## v2.136.1 — 1 Desember 2026 (CCTV: akses it_sby dan verifikasi hidup)
 
 - Perbaikan akses: `it_sby` kembali bisa membuka halaman CCTV. Aturan

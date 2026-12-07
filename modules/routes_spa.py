@@ -207,7 +207,14 @@ def register_spa_routes(app):
             session['mfa_pending_branch_name'] = branch['name']
             session['mfa_pending_at'] = time.time()
             session['mfa_pending_mode'] = _mfa.get('mode') or 'verify'
-            session.permanent = True
+            # v2.136.2 — JANGAN `permanent`. Flask mengirim ulang cookie sesi
+            # permanent di SETIAP response (SESSION_REFRESH_EACH_REQUEST),
+            # sehingga request yang dikirim sebelum enroll/start (mis.
+            # /api/auth/me atau aset service worker) bisa menimpa cookie yang
+            # baru berisi `mfa_pending_secret` → "Sesi pendaftaran tidak
+            # ditemukan". Sesi pending hanya hidup 10 menit; sesi penuh
+            # setelah MFA tetap permanent (lihat _establish_session).
+            session.permanent = False
             _ensure_csrf()
             log_activity_async(None, 'mfa_challenge', 'user', user['username'],
                                new_data={'mode': session['mfa_pending_mode']},

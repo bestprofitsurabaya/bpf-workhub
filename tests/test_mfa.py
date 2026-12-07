@@ -363,6 +363,57 @@ def test_enroll_confirm_menyimpan_dan_memberi_10_kode_pemulihan(client, monkeypa
         assert s.get('user_role') == 'admin'
 
 
+def test_login_mfa_pending_tidak_permanen(monkeypatch):
+    """Regresi: sesi pending MFA tidak boleh `permanent`.
+
+    Flask mengirim ulang cookie sesi `permanent` pada SETIAP response
+    (`SESSION_REFRESH_EACH_REQUEST`). Request yang dikirim sebelum
+    `/api/auth/mfa/enroll/start` — mis. `/api/auth/me` atau aset service
+    worker — lalu menimpa cookie yang baru berisi rahasia QR, sehingga
+    konfirmasi gagal dengan "Sesi pendaftaran tidak ditemukan".
+    """
+    import modules.routes_spa as rsp
+    import modules.branch_manager as bm
+    import modules.mfa as mfa_mod
+
+    user = {
+        'id': 55, 'username': 'ga_hr_sby', 'full_name': 'GA HR', 'role': 'ga_hr',
+        'branch_code': 'SBY', 'is_active': 1, 'pin': '123456',
+        'mfa_enabled': 0, 'mfa_secret': None, 'mfa_last_step': None,
+    }
+    conn = FakeConn(user=user)
+    monkeypatch.setattr(rsp, 'get_master_connection', lambda: conn)
+    monkeypatch.setattr(rsp, 'log_activity_async', lambda *a, **k: None)
+    monkeypatch.setattr(rsp, 'login_rate_check', lambda ip, username='': (True, 0))
+    monkeypatch.setattr(rsp, 'login_success', lambda *a, **k: None)
+    monkeypatch.setattr(rsp, 'login_fail', lambda *a, **k: None)
+    monkeypatch.setattr(bm, 'get_branch',
+                        lambda code: {'code': 'SBY', 'name': 'Surabaya', 'is_active': True})
+    monkeypatch.setattr(mfa_mod, 'requirement_for_user',
+                        lambda u: {'required': True, 'mode': 'enroll'})
+
+    a = Flask(__name__)
+    a.secret_key = 'test-secret'
+    rsp.register_spa_routes(a)
+    register_mfa_routes(a)
+    monkeypatch.setattr(routes_mfa, 'log_activity_async', lambda *a, **k: None)
+    monkeypatch.setattr(routes_mfa, 'mfa_rate_check', lambda ip, username='': (True, 0))
+    c = a.test_client()
+
+    r = c.post('/api/auth/login', json={'username': 'ga_hr_sby', 'pin': '123456'})
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()['status'] == 'mfa_required'
+    with c.session_transaction() as s:
+        assert not s.permanent
+
+    # GET biasa setelah start tidak boleh mengirim ulang cookie sesi pending —
+    # kalau mengirim, rahasia QR dari enroll/start bisa tertimpa.
+    r_me = c.get('/api/auth/me')
+    assert r_me.status_code == 200
+    assert not r_me.headers.getlist('Set-Cookie'), (
+        'GET biasa tidak boleh mengirim ulang cookie sesi pending MFA')
+
+
 def test_admin_settings_menolak_kebijakan_tidak_dikenal(client):
     with client.session_transaction() as s:
         s['user_role'] = 'admin'
