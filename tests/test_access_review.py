@@ -169,10 +169,25 @@ class TestBuildReport:
         csv_text = ra._build_csv(rep)
         assert csv_text.startswith('\ufeff')
         lines = csv_text.strip('\ufeff').strip().split('\n')
-        assert lines[0].startswith('Username,Nama Lengkap,Role,Tim,Cabang,Status Akun')
-        assert 'ga_sby' in lines[1]
-        assert 'GA' in lines[1]
-        assert 'Basi' in lines[1]
+        # Paket bukti: metadata tanggal/reviewer/ringkasan sebelum header user.
+        assert lines[0].startswith('Laporan Review Akses')
+        assert any(line.startswith('Dibuat,') for line in lines)
+        assert any(line.startswith('Review terakhir,Belum pernah') for line in lines)
+        assert any(line.startswith('Ringkasan,') for line in lines)
+        header = next(i for i, line in enumerate(lines)
+                      if line.startswith('Username,Nama Lengkap,Role,Tim,Cabang,Status Akun'))
+        data = lines[header + 1]
+        assert 'ga_sby' in data
+        assert 'GA' in data
+        assert 'Basi' in data
+
+    def test_csv_menyertakan_review_terakhir(self):
+        rows = [_user(id=1, username='ga_sby', role='ga', last_login=None)]
+        rep = ra._build_report(rows)
+        csv_text = ra._build_csv(rep, review={'last_at': '2026-06-01 09:00:00',
+                                              'last_by': 'Administrator'})
+        assert 'Review terakhir,2026-06-01 09:00:00,Oleh,Administrator' in csv_text
+        assert 'Ringkasan,Total 1; Aktif 1; Nonaktif 0; OK 0; Basi 0; Belum Pernah Login 1' in csv_text
 
 
 # ================================================================
@@ -220,13 +235,17 @@ class TestAccessReviewAPI:
 
     def test_export_csv(self, monkeypatch):
         users = [_user(id=1, username='ga_sby', last_login=datetime.now() - timedelta(days=2))]
-        c, _ = _make_client(monkeypatch, users=users)
+        c, _ = _make_client(monkeypatch, users=users,
+                            config=[{'config_key': ra.REVIEW_AT_KEY, 'config_value': '2026-06-01 09:00:00'},
+                                    {'config_key': ra.REVIEW_BY_KEY, 'config_value': 'Administrator'}])
         r = c.get('/api/admin/access-review/export')
         assert r.status_code == 200
         assert 'text/csv' in r.content_type
         text = r.get_data(as_text=True)
         assert text.startswith('\ufeff')
         assert 'ga_sby' in text
+        assert 'Review terakhir,2026-06-01 09:00:00,Oleh,Administrator' in text
+        assert 'Ringkasan,' in text
 
     def test_db_tidak_tersedia(self, monkeypatch):
         monkeypatch.setattr(ra, 'get_master_connection', lambda: None)

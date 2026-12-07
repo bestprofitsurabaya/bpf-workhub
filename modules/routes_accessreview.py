@@ -152,10 +152,26 @@ def _build_report(rows):
     return {'users': users, 'summary': summary}
 
 
-def _build_csv(report):
-    """CSV (UTF-8 BOM) satu baris per user — arsip review triwulanan."""
+def _build_csv(report, review=None):
+    """CSV (UTF-8 BOM) paket bukti review triwulanan.
+
+    Baris meta (judul, tanggal dibuat, review terakhir, ringkasan) mendahului
+    tabel user agar file dapat berdiri sendiri sebagai bukti audit. `review`
+    opsional supaya pemanggil lama tetap aman.
+    """
+    review = review or {}
+    s = report['summary']
     buf = _io.StringIO()
     w = csv.writer(buf)
+    w.writerow(['Laporan Review Akses (ISO/IEC 27001 A.5.15)'])
+    w.writerow(['Dibuat', datetime.now().strftime('%Y-%m-%d %H:%M:%S')])
+    w.writerow(['Review terakhir', review.get('last_at') or 'Belum pernah',
+                'Oleh', review.get('last_by') or '—'])
+    w.writerow(['Ringkasan',
+                f"Total {s['total']}; Aktif {s['active']}; Nonaktif {s['inactive']}; "
+                f"OK {s['ok']}; Basi {s['stale']}; "
+                f"Belum Pernah Login {s['never_login']}"])
+    w.writerow([])
     w.writerow(['Username', 'Nama Lengkap', 'Role', 'Tim', 'Cabang',
                 'Status Akun', 'Aktif', 'Terakhir Login'])
     for u in report['users']:
@@ -246,8 +262,9 @@ def register_access_review_routes(app):
             return make_response('DB tidak tersedia', 500)
         try:
             rows = _fetch_users(conn)
+            review = _fetch_review_info(conn)
             report = _build_report(rows)
-            csv_text = _build_csv(report)
+            csv_text = _build_csv(report, review)
             resp = make_response(csv_text)
             resp.headers['Content-Type'] = 'text/csv; charset=utf-8'
             fname = f'AccessReview_{datetime.now().strftime("%Y%m%d_%H%M")}.csv'
