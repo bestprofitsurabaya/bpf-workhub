@@ -105,11 +105,25 @@ def test_recovery_code_format_dan_hash():
     assert len(codes) == 10
     assert len(set(codes)) == 10
     for code in codes:
-        assert len(code) == 11 and code[5] == '-'
-    # Hash peka normalisasi (huruf kecil/spasi tetap sama).
-    assert core.hash_recovery(codes[0]) == core.hash_recovery(codes[0].lower().replace('-', ' '))
+        # v2: 80-bit (20 hex) dalam 4 grup -> 23 karakter termasuk 3 tanda '-'.
+        assert len(code) == 23
+        assert code[5] == code[11] == code[17] == '-'
+        assert core.verify_recovery(code, core.hash_recovery(code)) is True
+        # Hash peka normalisasi (huruf kecil/spasi tetap sama).
+        assert core.verify_recovery(code.lower().replace('-', ' '), core.hash_recovery(code)) is True
+    assert core.hash_recovery(codes[0]).startswith('v2$')
     assert core.hash_recovery(codes[0]) != core.hash_recovery(codes[1])
-    assert len(core.hash_recovery(codes[0])) == 64
+
+
+def test_recovery_code_v1_lama_tetap_valid():
+    """Kode pemulihan lama (40-bit, SHA-256) tetap bisa dipakai setelah upgrade."""
+    import hashlib
+    code = 'ABCDE-12345'
+    legacy = hashlib.sha256(
+        b'bpf-mfa-recovery-v1|' + core.normalize_recovery(code).encode('utf-8')
+    ).hexdigest()
+    assert core.verify_recovery(code, legacy) is True
+    assert core.verify_recovery('ABCDE-12346', legacy) is False
 
 
 # ---------------------------------------------------------------------------
@@ -186,6 +200,7 @@ class FakeCursor:
     def __init__(self, conn):
         self.conn = conn
         self.rows = []
+        self.rowcount = 1
 
     def execute(self, sql, params=None):
         self.conn.executed.append((sql, params))
@@ -205,6 +220,8 @@ class FakeCursor:
             self.rows = []
         else:
             self.rows = []
+        if s.startswith('UPDATE users SET mfa_last_step') and self.conn.update_rowcount is not None:
+            self.rowcount = self.conn.update_rowcount
 
     def fetchone(self):
         return self.rows[0] if self.rows else None
@@ -217,12 +234,13 @@ class FakeCursor:
 
 
 class FakeConn:
-    def __init__(self, user=None, recovery=None):
+    def __init__(self, user=None, recovery=None, update_rowcount=None):
         self.user = user
         self.recovery = recovery or []
         self.executed = []
         self.committed = False
         self.rolled = False
+        self.update_rowcount = update_rowcount
 
     def cursor(self, dictionary=False):
         return FakeCursor(self)
@@ -247,6 +265,8 @@ def app(monkeypatch):
     monkeypatch.setattr(routes_mfa, 'mfa_rate_check', lambda ip, username='': (True, 0))
     monkeypatch.setattr(routes_mfa, 'mfa_fail', lambda ip, username='': (False, 0))
     monkeypatch.setattr(routes_mfa, 'mfa_success', lambda ip, username='': None)
+    # Default: sesi admin dianggap Admin Pusat. Tes admin-cabang menimpanya.
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: True, raising=False)
     return a
 
 
@@ -449,3 +469,103 @@ def test_kebijakan_gagal_dibaca_fail_open_kecuali_akun_ber_mfa():
     assert core.requirement_for_user(_user('admin'), broken)['required'] is False
     enrolled = core.requirement_for_user(_user('admin', enrolled=True), broken)
     assert enrolled['required'] is True and enrolled['mode'] == 'verify'
+
+
+# ---------------------------------------------------------------------------
+# Regresi audit keamanan (v2.136.3)
+# ---------------------------------------------------------------------------
+def test_enroll_start_ditolak_saat_mode_verify(client):
+    """User yang sudah ber-MFA tidak boleh memulai re-enrollment dari sesi verify."""
+    _pending(client, mode='verify')
+    r = client.post('/api/auth/mfa/enroll/start')
+    assert r.status_code == 409
+    assert r.get_json()['code'] == 'MFA_MODE_INVALID'
+    with client.session_transaction() as s:
+        assert s.get('mfa_pending_secret') is None
+
+
+def test_enroll_confirm_ditolak_saat_mode_verify(client, monkeypatch):
+    """Jalur enroll/confirm juga harus menolak sesi verify (bukan hanya start)."""
+    secret = core.generate_secret()
+    conn = FakeConn(user=_enrolled_user(secret))
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    _pending(client, mode='verify')
+    r = client.post('/api/auth/mfa/enroll/confirm',
+                    json={'code': core.totp_now(secret)})
+    assert r.status_code == 409
+    assert r.get_json()['code'] == 'MFA_MODE_INVALID'
+    assert not any('UPDATE users SET mfa_enabled=1' in sql for sql, _ in conn.executed)
+
+
+def test_enroll_confirm_ditolak_bila_user_sudah_terdaftar(client, monkeypatch):
+    """Defense-in-depth: mode enroll tidak boleh menimpa rahasia yang sudah ada."""
+    _pending(client, mode='enroll')
+    start = client.post('/api/auth/mfa/enroll/start').get_json()
+    conn = FakeConn(user=_enrolled_user(core.generate_secret()))
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    r = client.post('/api/auth/mfa/enroll/confirm',
+                    json={'code': core.totp_now(start['secret'])})
+    assert r.status_code == 409
+    assert r.get_json()['code'] == 'MFA_ALREADY_ENROLLED'
+    assert not any('UPDATE users SET mfa_enabled=1' in sql for sql, _ in conn.executed)
+
+
+def test_admin_mfa_settings_ditolak_untuk_admin_cabang(client, monkeypatch):
+    """Kebijakan MFA global hanya boleh diubah Admin Pusat (HO)."""
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: False)
+    with client.session_transaction() as s:
+        s['user_role'] = 'admin'
+        s['user_name'] = 'admin_sby'
+        s['branch_code'] = 'SBY'
+        s['stepup_until'] = time.time() + 60
+    assert client.get('/api/security/mfa/settings').status_code == 403
+    r = client.put('/api/security/mfa/settings',
+                   json={'policy': 'off', 'required_roles': [], 'grace_days': 0})
+    assert r.status_code == 403
+    assert r.get_json()['status'] == 'error'
+
+
+def test_admin_mfa_reset_ditolak_untuk_admin_cabang(client, monkeypatch):
+    """Admin cabang tidak boleh mereset MFA user lain (termasuk Admin Pusat)."""
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: False)
+    with client.session_transaction() as s:
+        s['user_role'] = 'admin'
+        s['user_name'] = 'admin_sby'
+        s['branch_code'] = 'SBY'
+        s['stepup_until'] = time.time() + 60
+    r = client.post('/api/security/mfa/users/admin_master/reset')
+    assert r.status_code == 403
+    assert r.get_json()['status'] == 'error'
+
+
+def test_setup_start_wajib_kode_lama_bila_sudah_aktif(client, monkeypatch):
+    """Rotasi authenticator wajib membuktikan TOTP lama, bukan hanya step-up PIN."""
+    old_secret = core.generate_secret()
+    conn = FakeConn(user=_enrolled_user(old_secret))
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    with client.session_transaction() as s:
+        s['user_role'] = 'admin'
+        s['user_name'] = 'admin'
+        s['stepup_until'] = time.time() + 60
+
+    r = client.post('/api/auth/mfa/setup/start', json={})
+    assert r.status_code == 401
+    assert r.get_json()['code'] == 'MFA_CURRENT_CODE_REQUIRED'
+
+    r = client.post('/api/auth/mfa/setup/start',
+                    json={'code': core.totp_now(old_secret)})
+    assert r.status_code == 200
+    assert r.get_json()['secret']
+
+
+def test_verify_menolak_bila_update_last_step_tidak_berubah(client, monkeypatch):
+    """Anti-replay atomik: UPDATE bersyarat yang tidak mengenai baris = kode ditolak."""
+    secret = core.generate_secret()
+    conn = FakeConn(user=_enrolled_user(secret), update_rowcount=0)
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    _pending(client)
+    r = client.post('/api/auth/mfa/verify', json={'code': core.totp_now(secret)})
+    assert r.status_code == 401
+    assert r.get_json()['code'] == 'MFA_INVALID'
+    assert any('mfa_last_step IS NULL OR mfa_last_step <' in ' '.join(sql.split())
+               for sql, _ in conn.executed)

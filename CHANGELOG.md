@@ -7,6 +7,41 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.136.3 — 7 Desember 2026 (hardening MFA + scraper)
+
+- **Kritis — MFA bypass ditutup.** `enroll/start` dan `enroll/confirm` kini
+  menolak sesi pending mode `verify`. Sebelumnya siapa pun yang tahu
+  username + PIN bisa mendaftarkan authenticator baru, menimpa rahasia lama,
+  dan mendapat sesi penuh tanpa TOTP lama. `enroll/confirm` juga menolak bila
+  akun sudah terdaftar (defense-in-depth).
+- **Kritis — isolasi cabang untuk admin MFA.** `GET/PUT
+  /api/security/mfa/settings` dan `POST /api/security/mfa/users/<u>/reset`
+  kini hanya untuk Admin Pusat (`is_ho_admin`). Admin cabang tidak bisa lagi
+  mematikan kebijakan MFA global atau mereset MFA Admin Pusat.
+- Rotasi authenticator dari Profil Saya wajib kode TOTP lama (bukan hanya
+  step-up PIN); UI menambahkan tombol "Ganti perangkat authenticator".
+- Kode pemulihan naik ke 80-bit, di-hash HMAC-SHA256 dengan kunci server
+  (format `v2$…`); kode lama tetap valid. Rahasia TOTP baru memakai
+  AES-256-GCM; blob lama tetap dibaca.
+- Anti-replay TOTP memakai `UPDATE ... WHERE mfa_last_step < %s` sehingga dua
+  request paralel dengan kode sama tidak bisa dua-duanya lolos.
+- Scraper — featured image tidak lagi hilang. Sejak Desember 2026 seluruh
+  `og:image` newsmaker.id menunjuk host `portalnews.newsmaker.id` yang
+  NXDOMAIN, sehingga unggahan gagal pada percobaan pertama dan artikel terbit
+  tanpa hero. `WpClient.upload_image` kini mencoba URL asli lalu proxy image
+  optimizer Next.js `newsmaker.id/_next/image?url=…`; nama berkas diturunkan
+  dari Content-Type (bukan URL) sehingga `.jfif`/`%20` tidak ditolak
+  WordPress. Pipeline upload juga mencoba gambar pertama di konten sebagai
+  kandidat cadangan dan mencatat alasan bila semua gagal.
+- Ringkasan auto-scrape menampilkan jumlah gambar yang dilewati (tidak lagi
+  terlihat "0 errors" padahal ada featured image gagal).
+- Kebijakan MFA yang gagal dibaca kini menulis `[mfa][ALERT]` (tetap
+  fail-open demi ketersediaan login) agar bisa dipantau.
+- Guard versi: titik stamp `pdf_generator`, `identity.js`, dan `sw.js` yang
+  tertinggal di v2.136.1 diselaraskan.
+
+---
+
 ## v2.136.2 — 7 Desember 2026 (MFA: sesi pendaftaran tidak lagi tertimpa)
 
 - Perbaikan: sesi pending MFA tidak lagi `permanent`. Sebelumnya Flask

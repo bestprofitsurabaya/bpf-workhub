@@ -34,6 +34,7 @@ from modules.helpers import (client_ip, home_for_role, log_activity_async,
                              login_required, mfa_fail, mfa_rate_check,
                              mfa_success, role_required)
 from modules.stepup import stepup_required
+from modules.admin_scope import is_ho_admin, scope_denied_response
 
 PENDING_MAX_AGE = 600          # 10 menit untuk menyelesaikan langkah kedua
 _PENDING_PREFIX = 'mfa_pending_'
@@ -138,13 +139,11 @@ def _issue_recovery_codes(cur, user_id):
 
 def _consume_recovery_code(cur, user_id, code):
     """Pakai satu kode pemulihan. Return True bila valid (sekali pakai)."""
-    import hmac
-    digest = core.hash_recovery(code)
     cur.execute(
         "SELECT id, code_hash FROM mfa_recovery_codes "
         "WHERE user_id=%s AND used_at IS NULL", (user_id,))
     for row in cur.fetchall() or []:
-        if hmac.compare_digest(str(row.get('code_hash') or ''), digest):
+        if core.verify_recovery(code, row.get('code_hash')):
             cur.execute(
                 "UPDATE mfa_recovery_codes SET used_at=NOW() WHERE id=%s",
                 (row['id'],))
@@ -263,6 +262,10 @@ def register_mfa_routes(app):
             _clear_pending()
             return jsonify({'status': 'error', 'code': 'MFA_EXPIRED',
                             'msg': 'Waktu verifikasi habis. Silakan login ulang.'}), 401
+        if pend.get('mode') != 'verify':
+            return jsonify({'status': 'error', 'code': 'MFA_MODE_INVALID',
+                            'msg': 'Sesi ini bukan untuk verifikasi MFA. '
+                                   'Muat ulang halaman login.'}), 409
 
         blocked = _rate_blocked()
         if blocked:
@@ -303,9 +306,14 @@ def register_mfa_routes(app):
                                     'msg': 'Data MFA rusak. Minta Admin mereset MFA akun Anda.'}), 409
                 step = core.match_step(secret, code, last_step=user.get('mfa_last_step'))
                 if step is not None:
-                    cur.execute("UPDATE users SET mfa_last_step=%s WHERE id=%s",
-                                (step, user['id']))
-                    ok = True
+                    # Anti-replay atomik: hanya berhasil bila step ini lebih
+                    # baru dari yang tersimpan. Dua request paralel dengan kode
+                    # yang sama tidak bisa dua-duanya lolos.
+                    cur.execute(
+                        "UPDATE users SET mfa_last_step=%s WHERE id=%s "
+                        "AND (mfa_last_step IS NULL OR mfa_last_step < %s)",
+                        (step, user['id'], step))
+                    ok = cur.rowcount > 0
             if ok:
                 conn.commit()
             else:
@@ -378,6 +386,10 @@ def register_mfa_routes(app):
             _clear_pending()
             return jsonify({'status': 'error', 'code': 'MFA_EXPIRED',
                             'msg': 'Waktu pendaftaran habis. Silakan login ulang.'}), 401
+        if pend.get('mode') != 'enroll':
+            return jsonify({'status': 'error', 'code': 'MFA_MODE_INVALID',
+                            'msg': 'Akun ini sudah terdaftar MFA. Masukkan kode '
+                                   'verifikasi, bukan mendaftar ulang.'}), 409
         secret = core.generate_secret()
         session['mfa_pending_secret'] = core.encrypt_secret(secret)
         uri = core.otpauth_uri(secret, pend['username'])
@@ -403,6 +415,10 @@ def register_mfa_routes(app):
             _clear_pending()
             return jsonify({'status': 'error', 'code': 'MFA_EXPIRED',
                             'msg': 'Waktu pendaftaran habis. Silakan login ulang.'}), 401
+        if pend.get('mode') != 'enroll':
+            return jsonify({'status': 'error', 'code': 'MFA_MODE_INVALID',
+                            'msg': 'Sesi ini bukan untuk pendaftaran MFA. '
+                                   'Muat ulang halaman login.'}), 409
 
         blocked = _rate_blocked()
         if blocked:
@@ -426,6 +442,13 @@ def register_mfa_routes(app):
         if not user or not user.get('is_active'):
             _clear_pending()
             return jsonify({'status': 'error', 'msg': 'Akun tidak aktif.'}), 403
+        if user.get('mfa_enabled') or user.get('mfa_secret'):
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({'status': 'error', 'code': 'MFA_ALREADY_ENROLLED',
+                            'msg': 'MFA sudah aktif. Muat ulang halaman login.'}), 409
 
         cur = conn.cursor(dictionary=True)
         try:
@@ -502,6 +525,78 @@ def register_mfa_routes(app):
     @stepup_required
     def api_mfa_setup_start():
         username = session.get('user_name')
+        user, conn = _fetch_user_by_name(username)
+        if not user:
+            return jsonify({'status': 'error', 'msg': 'User tidak ditemukan.'}), 404
+        if user.get('mfa_enabled') and user.get('mfa_secret'):
+            # Rotasi authenticator: buktikan dulu kode dari perangkat LAMA.
+            # Step-up PIN saja tidak cukup — PIN adalah faktor yang sama
+            # dengan login, sehingga sesi yang dicuri + PIN tidak boleh bisa
+            # mengganti MFA tanpa TOTP lama.
+            data = _body()
+            code = str(data.get('code') or '').strip()
+            recovery = str(data.get('recovery_code') or '').strip()
+            if not code and not recovery:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                return jsonify({
+                    'status': 'error', 'code': 'MFA_CURRENT_CODE_REQUIRED',
+                    'msg': 'Masukkan kode 6 digit dari authenticator lama '
+                           'untuk mengganti perangkat MFA.'}), 401
+            blocked = _rate_blocked()
+            if blocked:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                return blocked
+            cur = conn.cursor(dictionary=True)
+            ok = False
+            try:
+                if recovery:
+                    ok = _consume_recovery_code(cur, user['id'], recovery)
+                else:
+                    old_secret = core.decrypt_secret(user.get('mfa_secret'))
+                    step = (core.match_step(old_secret, code,
+                                            last_step=user.get('mfa_last_step'))
+                            if old_secret else None)
+                    if step is not None:
+                        cur.execute(
+                            "UPDATE users SET mfa_last_step=%s WHERE id=%s "
+                            "AND (mfa_last_step IS NULL OR mfa_last_step < %s)",
+                            (step, user['id'], step))
+                        ok = cur.rowcount > 0
+                if ok:
+                    conn.commit()
+                else:
+                    conn.rollback()
+            except Exception as exc:
+                print(f'[mfa] verifikasi kode lama gagal: {exc}')
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            finally:
+                try:
+                    cur.close()
+                except Exception:
+                    pass
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            if not ok:
+                mfa_fail(client_ip(), username)
+                return jsonify({'status': 'error', 'code': 'MFA_INVALID',
+                                'msg': 'Kode authenticator lama salah atau '
+                                       'sudah dipakai.'}), 401
+        else:
+            try:
+                conn.close()
+            except Exception:
+                pass
         secret = core.generate_secret()
         session['mfa_setup_secret'] = core.encrypt_secret(secret)
         uri = core.otpauth_uri(secret, username)
@@ -603,7 +698,16 @@ def register_mfa_routes(app):
                 ok = _consume_recovery_code(cur, user['id'], recovery)
             else:
                 secret = core.decrypt_secret(user.get('mfa_secret'))
-                ok = core.match_step(secret, code) is not None if secret else False
+                step = (core.match_step(secret, code,
+                                        last_step=user.get('mfa_last_step'))
+                        if secret else None)
+                ok = step is not None
+                if ok:
+                    cur.execute(
+                        "UPDATE users SET mfa_last_step=%s WHERE id=%s "
+                        "AND (mfa_last_step IS NULL OR mfa_last_step < %s)",
+                        (step, user['id'], step))
+                    ok = cur.rowcount > 0
             if ok:
                 cur.execute(
                     "UPDATE users SET mfa_enabled=0, mfa_secret=NULL, "
@@ -661,7 +765,9 @@ def register_mfa_routes(app):
 
         code = str(_body().get('code') or '').strip()
         secret = core.decrypt_secret(user.get('mfa_secret'))
-        if not secret or core.match_step(secret, code, last_step=user.get('mfa_last_step')) is None:
+        step = (core.match_step(secret, code, last_step=user.get('mfa_last_step'))
+                if secret else None)
+        if step is None:
             try:
                 conn.close()
             except Exception:
@@ -672,6 +778,15 @@ def register_mfa_routes(app):
 
         cur = conn.cursor(dictionary=True)
         try:
+            cur.execute(
+                "UPDATE users SET mfa_last_step=%s WHERE id=%s "
+                "AND (mfa_last_step IS NULL OR mfa_last_step < %s)",
+                (step, user['id'], step))
+            if cur.rowcount == 0:
+                conn.rollback()
+                mfa_fail(client_ip(), username)
+                return jsonify({'status': 'error', 'code': 'MFA_INVALID',
+                                'msg': 'Kode sudah dipakai. Tunggu kode berikutnya.'}), 401
             codes = _issue_recovery_codes(cur, user['id'])
             conn.commit()
         except Exception as exc:
@@ -696,6 +811,8 @@ def register_mfa_routes(app):
     @app.route('/api/security/mfa/settings', methods=['GET'])
     @role_required(['admin'])
     def api_mfa_settings_get():
+        if not is_ho_admin():
+            return scope_denied_response()
         conn = get_master_connection()
         if not conn:
             return jsonify({'status': 'error', 'msg': 'Database tidak tersedia.'}), 500
@@ -765,6 +882,8 @@ def register_mfa_routes(app):
     @role_required(['admin'])
     @stepup_required
     def api_mfa_settings_put():
+        if not is_ho_admin():
+            return scope_denied_response()
         data = _body()
         policy = str(data.get('policy') or '').strip().lower()
         if policy not in core.POLICIES:
@@ -835,6 +954,8 @@ def register_mfa_routes(app):
     @role_required(['admin'])
     @stepup_required
     def api_mfa_user_reset(username):
+        if not is_ho_admin():
+            return scope_denied_response()
         user, conn = _fetch_user_by_name(username)
         if not user:
             return jsonify({'status': 'error', 'msg': 'User tidak ditemukan.'}), 404

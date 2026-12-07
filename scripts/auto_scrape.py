@@ -160,6 +160,12 @@ def source_backlink(article):
     )
 
 
+def site_summary(site_name, new, upd, err, img_skipped=0):
+    """Ringkasan per-site; kegagalan gambar tidak boleh tampak seperti 0 error."""
+    extra = f', {img_skipped} gambar dilewati' if img_skipped else ''
+    return f'{site_name}: {new} new, {upd} update, {err} errors{extra}'
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--max-age-days', type=float, default=None,
@@ -223,7 +229,7 @@ def main():
     km = bl.get('keyword_mapping', DEFAULT_KEYWORD_MAPPING)
 
     # Upload to each active site
-    total_new = total_upd = total_err = 0
+    total_new = total_upd = total_err = total_img_skipped = 0
 
     for site_name, site_data in sites.items():
         if site_data.get('username') in ('PENDING', '', None):
@@ -275,7 +281,7 @@ def main():
                     f'{len(ready) - len(new_arts)} sudah ada')
             continue
 
-        site_new = site_upd = site_err = 0
+        site_new = site_upd = site_err = site_img_skipped = 0
         for art in new_arts:
             title = art.get('title', '')
             content = rewrite_content(art.get('content', ''), title)
@@ -292,6 +298,8 @@ def main():
             # Gambar hanya dipasang sebagai featured image — tidak ditulis
             # ulang di konten agar tema tidak menampilkannya dua kali.
             featured_media_id = attach_source_image(client, msg, art, title)
+            if (art.get('image_url') or '').strip() and not featured_media_id:
+                site_img_skipped += 1
             backlink_html = source_backlink(art)
             if backlink_html:
                 html = html.rstrip() + '\n\n' + backlink_html
@@ -369,14 +377,18 @@ def main():
         total_new += site_new
         total_upd += site_upd
         total_err += site_err
-        _sl.log('INFO', 'AUTO', f'{site_name}: {site_new} new, {site_upd} update, {site_err} errors')
-        print(f'  {site_name}: {site_new} new, {site_upd} update, {site_err} errors', flush=True)
+        total_img_skipped += site_img_skipped
+        line = site_summary(site_name, site_new, site_upd, site_err, site_img_skipped)
+        _sl.log('INFO', 'AUTO', line)
+        print(f'  {line}', flush=True)
 
     done_msg = f'Auto-scrape done: {total_new} new, {total_upd} update, {total_err} errors'
+    if total_img_skipped:
+        done_msg += f', {total_img_skipped} gambar dilewati'
     if dry_run:
         done_msg += ' (DRY-RUN — tidak ada yang ditulis)'
     _sl.log('INFO', 'AUTO', done_msg)
-    print(f'DONE: {total_new} new, {total_upd} update, {total_err} errors' +
+    print('DONE: ' + done_msg.split(': ', 1)[-1] +
           (' (DRY-RUN)' if dry_run else ''), flush=True)
 
 

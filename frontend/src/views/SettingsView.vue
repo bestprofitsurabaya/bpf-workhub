@@ -668,7 +668,9 @@ function fmtDT(s) {
 }
 
 // ---- Navigasi seksi (v2.37.0) — halaman panjang jadi terstruktur ----
-const SECTIONS = [
+// v2.136.3 — seksi MFA (kebijakan global + reset user) hanya untuk Admin
+// Pusat (HO). Admin cabang mendapat 403 dari backend; UI tidak menampilkan.
+const SECTIONS = computed(() => [
   { id: 'sec-master', label: '🚗 Data Master' },
   { id: 'sec-air', label: '🚰 Air Minum' },
   { id: 'sec-voucher', label: '🎟️ Voucher Rekanan' },
@@ -676,11 +678,11 @@ const SECTIONS = [
   { id: 'sec-receptionist-realtime', label: '⚡ Realtime Sheet' },
   { id: 'sec-cabang', label: '🏢 Cabang & Nomor' },
   { id: 'sec-kepatuhan', label: '🗄️ Kepatuhan (ISO)' },
-  { id: 'sec-mfa', label: '🔐 MFA' },
+  ...(auth.isHoAdmin ? [{ id: 'sec-mfa', label: '🔐 MFA' }] : []),
   { id: 'sec-deploy', label: '🚀 Deploy' },
   { id: 'sec-branding', label: '🎨 Identitas' },
   { id: 'sec-lainnya', label: '🧪 Lainnya' },
-]
+])
 const activeSection = ref('sec-master')
 const secNavEl = ref(null)
 
@@ -694,7 +696,7 @@ function scrollToSection(id) {
 }
 
 let _secObserver = null
-onMounted(() => { load(); loadWaterNames(); loadVoucherCfg(); loadEditEnabled(); loadIdentityForm(); loadDemoStatus(); loadDeployStatus(); loadBranches(); loadDocSequences(); loadRetention(); loadDocs(); loadSheetUrls(); loadInOutMode(); loadWebhook(); loadMfaSettings() })
+onMounted(() => { load(); loadWaterNames(); loadVoucherCfg(); loadEditEnabled(); loadIdentityForm(); loadDemoStatus(); loadDeployStatus(); loadBranches(); loadDocSequences(); loadRetention(); loadDocs(); loadSheetUrls(); loadInOutMode(); loadWebhook(); if (auth.isHoAdmin) loadMfaSettings() })
 onMounted(() => {
   // Highlight seksi aktif saat scroll (IntersectionObserver — ringan).
   _secObserver = new IntersectionObserver((entries) => {
@@ -702,7 +704,7 @@ onMounted(() => {
       if (en.isIntersecting) activeSection.value = en.target.id
     }
   }, { rootMargin: '-70px 0px -60% 0px' })
-  for (const s of SECTIONS) {
+  for (const s of SECTIONS.value) {
     const el = document.getElementById(s.id)
     if (el) _secObserver.observe(el)
   }
@@ -1064,8 +1066,8 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- v2.112.0 — MFA TOTP -->
-      <div id="sec-mfa" class="card card-pad" style="margin-bottom:16px;">
+      <!-- v2.112.0 — MFA TOTP (khusus Admin Pusat/HO) -->
+      <div v-if="auth.isHoAdmin" id="sec-mfa" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🔐 Verifikasi Dua Langkah (MFA)
           <span class="badge badge-blue" style="font-size:10px;vertical-align:middle;">v2.112.0</span>
         </h3>

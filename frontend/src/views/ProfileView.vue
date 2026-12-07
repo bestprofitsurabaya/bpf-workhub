@@ -152,6 +152,37 @@ async function openEnableMfa() {
   }
 }
 
+// v2.136.3 — rotasi authenticator: buktikan TOTP lama dulu. Step-up PIN
+// saja tidak cukup karena PIN adalah faktor yang sama dengan login.
+function openRotateMfa() {
+  mfaErr.value = ''
+  mfaMsg.value = ''
+  mfaModal.value = { type: 'rotate', code: '', codes: [] }
+}
+
+async function startRotateMfa() {
+  const code = mfaModal.value?.code || ''
+  if (code.length !== 6) {
+    mfaErr.value = 'Masukkan 6 digit kode dari authenticator lama.'
+    return
+  }
+  mfaErr.value = ''
+  mfaBusy.value = true
+  try {
+    const d = await stepup.require(
+      () => api('/api/auth/mfa/setup/start', { method: 'POST', body: { code } }),
+      'Ganti perangkat MFA',
+    )
+    if (!d) return
+    mfaModal.value = { type: 'enable', qr: d.qr, secret: d.secret, code: '', codes: [] }
+  } catch (e) {
+    mfaErr.value = e.message || 'Kode authenticator lama salah atau sudah dipakai.'
+    if (mfaModal.value) mfaModal.value.code = ''
+  } finally {
+    mfaBusy.value = false
+  }
+}
+
 async function confirmEnableMfa() {
   const code = mfaModal.value?.code || ''
   if (code.length !== 6) { mfaErr.value = 'Masukkan 6 digit kode dari aplikasi.'; return }
@@ -338,6 +369,9 @@ onMounted(() => {
               🔐 Aktifkan MFA
             </button>
             <template v-else>
+              <button class="btn" type="button" :disabled="mfaBusy" @click="openRotateMfa">
+                🔁 Ganti perangkat authenticator
+              </button>
               <button class="btn" type="button" :disabled="mfaBusy" @click="openMfaAction('regen')">
                 🔄 Kode pemulihan baru
               </button>
@@ -358,6 +392,7 @@ onMounted(() => {
     <!-- Modal MFA -->
     <Modal v-if="mfaModal" :title="mfaModal.type === 'codes' ? 'Kode Pemulihan MFA'
       : mfaModal.type === 'enable' ? 'Aktifkan MFA'
+      : mfaModal.type === 'rotate' ? 'Verifikasi Authenticator Lama'
       : mfaModal.type === 'disable' ? 'Matikan MFA' : 'Kode Pemulihan Baru'"
       @close="mfaModal = null">
       <div v-if="mfaErr" class="alert alert-error">{{ mfaErr }}</div>
@@ -404,6 +439,22 @@ onMounted(() => {
           </button>
           <button class="btn" type="button" @click="downloadRecoveryCodes">⬇️ Unduh .txt</button>
         </div>
+      </div>
+
+      <!-- Rotasi authenticator: verifikasi kode lama dulu -->
+      <div v-else-if="mfaModal.type === 'rotate'">
+        <p class="pf-note">
+          Masukkan kode 6 digit dari authenticator <strong>yang sedang aktif</strong>.
+          Setelah terverifikasi, Anda akan memindai QR baru dan perangkat lama tidak
+          berlaku lagi.
+        </p>
+        <input class="input" inputmode="numeric" maxlength="6" placeholder="000000"
+               :value="mfaModal.code" @input="mfaCodeInput($event, mfaModal)"
+               style="width:100%;text-align:center;font-size:20px;letter-spacing:6px" />
+        <button class="btn btn-primary" type="button" style="width:100%;margin-top:10px"
+                :disabled="mfaBusy || mfaModal.code.length !== 6" @click="startRotateMfa">
+          {{ mfaBusy ? 'Memverifikasi…' : 'Lanjut Ganti Perangkat' }}
+        </button>
       </div>
 
       <!-- Konfirmasi kode (matikan / kode baru) -->

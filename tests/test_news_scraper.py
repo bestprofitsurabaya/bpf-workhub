@@ -394,6 +394,77 @@ class TestImageOptimization:
         assert content_type == "image/jpeg"
         assert len(payload) < len(original)
 
+    def test_upload_image_merename_jfif_ke_jpg(self):
+        """WordPress menolak ekstensi .jfif — unggah sebagai .jpg.
+
+        Insiden produksi: foto sumber ber-ekstensi .jfif gagal diunggah
+        ("not allowed to upload this file type"), sehingga artikel terbit
+        tanpa featured image meski kontennya normal.
+        """
+        client = _make_wp_client()
+        # Payload bukan gambar valid → optimizer melewati (pakai berkas asli),
+        # sehingga nama berkas asli yang menentukan ekstensi unggahan.
+        client.session.get.return_value.__enter__ = MagicMock(return_value=MagicMock(
+            status_code=200,
+            headers={"Content-Type": "image/jpeg", "Content-Length": "30"},
+            raise_for_status=MagicMock(),
+            iter_content=MagicMock(return_value=[b"fake-jpeg-payload"]),
+        ))
+        client.session.get.return_value.__exit__ = MagicMock(return_value=False)
+        client.session.request.return_value = _mock_ok_response({"id": 8}, status=201)
+
+        client.upload_image("https://example.com/foto.jfif", "nonce")
+
+        files = client.session.request.call_args.kwargs["files"]
+        filename, _, content_type = files["file"]
+        assert filename == "foto.jpg"
+        assert content_type == "image/jpeg"
+
+    def test_image_filename_dari_content_type_bukan_url(self):
+        """Nama berisi %20 / ekstensi aneh dinormalisasi; ekstensi ikut MIME."""
+        from modules.news_scraper.wp_client import WpClient
+
+        assert WpClient._image_filename(
+            "https://x.test/Foto%20Emas.jfif", "image/jpeg") == "Foto-Emas.jpg"
+        assert WpClient._image_filename(
+            "https://x.test/foto.jpeg", "image/webp") == "foto.webp"
+        assert WpClient._image_filename(
+            "https://x.test/", "image/png") == "gambar.png"
+
+    def test_upload_image_mencoba_proxy_bila_host_sumber_mati(self):
+        """og:image portalnews NXDOMAIN → coba proxy image optimizer newsmaker."""
+        client = _make_wp_client()
+        # Percobaan pertama mengembalikan HTML (host mati/redirect); proxy berhasil.
+        dead = MagicMock()
+        dead.__enter__ = MagicMock(return_value=MagicMock(
+            status_code=200,
+            headers={"Content-Type": "text/html"},
+            raise_for_status=MagicMock(),
+            iter_content=MagicMock(return_value=[b"<html>"]),
+        ))
+        dead.__exit__ = MagicMock(return_value=False)
+        alive = MagicMock()
+        alive.__enter__ = MagicMock(return_value=MagicMock(
+            status_code=200,
+            headers={"Content-Type": "image/jpeg", "Content-Length": "12"},
+            raise_for_status=MagicMock(),
+            iter_content=MagicMock(return_value=[b"fake-jpeg-1"]),
+        ))
+        alive.__exit__ = MagicMock(return_value=False)
+        client.session.get.side_effect = [dead, alive]
+        client._is_safe_url = lambda url: True
+        client.session.request.return_value = _mock_ok_response({"id": 9}, status=201)
+
+        result = client.upload_image(
+            "https://portalnews.newsmaker.id/foto.jfif", "nonce")
+
+        assert result["id"] == 9
+        assert client.session.get.call_count == 2
+        proxy_url = client.session.get.call_args_list[1].args[0]
+        assert proxy_url.startswith("https://newsmaker.id/_next/image?url=")
+        files = client.session.request.call_args.kwargs["files"]
+        assert files["file"][0] == "foto.jpg"
+
 
 # ---------------------------------------------------------------------------
 # Auto-scrape: gambar & atribusi sumber berita
@@ -471,6 +542,40 @@ class TestAutoScrapeSourceMedia:
         from scripts.auto_scrape import source_backlink
 
         assert source_backlink({}) == ""
+
+
+# ---------------------------------------------------------------------------
+# Featured image: fallback ke gambar konten (routes upload pipeline)
+# ---------------------------------------------------------------------------
+
+class TestUploadFeaturedImageFallback:
+    def test_content_first_image_mengambil_src_pertama(self):
+        from modules.news_scraper.routes import _content_first_image
+
+        html = '<p>awal</p><img alt="x" src="https://cdn.test/a.jpg"><img src="https://cdn.test/b.jpg">'
+        assert _content_first_image({'content': html}) == 'https://cdn.test/a.jpg'
+        assert _content_first_image({'content_html': '<img src="/c.jpg">'}) == '/c.jpg'
+        assert _content_first_image({}) == ''
+
+    def test_fallback_ke_gambar_konten_bila_image_url_gagal(self):
+        from unittest.mock import MagicMock
+        from modules.news_scraper.routes import _upload_featured_image
+
+        client = MagicMock()
+        client.upload_image.side_effect = [
+            None,
+            {'id': 77, 'source_url': 'https://wp.test/uploads/b.jpg'},
+        ]
+        article = {
+            'image_url': 'https://portalnews.newsmaker.id/a.jfif',
+            'content': '<p><img src="https://cdn.test/b.jpg"></p>',
+        }
+        mid, wp_url, note = _upload_featured_image(client, article, 'nonce')
+
+        assert mid == 77
+        assert wp_url == 'https://wp.test/uploads/b.jpg'
+        assert note == 'https://cdn.test/b.jpg'
+        assert client.upload_image.call_count == 2
 
 
 # ---------------------------------------------------------------------------

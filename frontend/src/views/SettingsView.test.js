@@ -2,12 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import SettingsView from './SettingsView.vue'
 
-const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
+const { apiMock, authMock } = vi.hoisted(() => ({
+  apiMock: vi.fn(),
+  authMock: { role: 'admin', isHoAdmin: true },
+}))
 vi.mock('../api', () => ({ api: apiMock }))
 // v2.37.0: SettingsView membaca auth store (Admin Pusat vs admin cabang)
-vi.mock('../stores/auth', () => ({
-  useAuthStore: () => ({ role: 'admin', isHoAdmin: true }),
-}))
+vi.mock('../stores/auth', () => ({ useAuthStore: () => authMock }))
 // v2.112.0 — seksi MFA memakai step-up store (PIN ulang sebelum simpan/reset).
 vi.mock('../stores/stepup', () => ({ useStepupStore: () => ({ require: (fn) => fn() }) }))
 
@@ -50,6 +51,7 @@ async function mountView() {
 describe('SettingsView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    authMock.isHoAdmin = true
     vi.stubGlobal('confirm', vi.fn(() => true))
   })
   afterEach(() => { vi.unstubAllGlobals() })
@@ -101,6 +103,16 @@ describe('SettingsView', () => {
     expect(nav.findAll('.settings-nav-btn').length).toBe(11)
     // Seksi realtime receptionis (v2.42.0) ada di peta & panel
     expect(w.text()).toContain('Realtime Sheet Receptionist')
+  })
+
+  it('v2.136.3: admin cabang tidak melihat seksi MFA & tidak memanggil API global', async () => {
+    authMock.isHoAdmin = false
+    const w = await mountView()
+    const nav = w.find('.settings-nav')
+    expect(nav.findAll('.settings-nav-btn').length).toBe(10)
+    expect(w.findAll('.settings-nav-btn').some((b) => b.text().includes('MFA'))).toBe(false)
+    expect(w.text()).not.toContain('Verifikasi Dua Langkah (MFA)')
+    expect(apiMock).not.toHaveBeenCalledWith('/api/security/mfa/settings')
   })
 
   it('v2.37.0: toggle edit/hapus air minum — status nonaktif lalu PUT saat diaktifkan', async () => {

@@ -105,13 +105,23 @@ _POLICY_DEFAULTS = {
 # ---------------------------------------------------------------------------
 # Enkripsi rahasia (stdlib: HMAC-SHA256 CTR keystream + HMAC tag)
 # ---------------------------------------------------------------------------
-def _enc_key():
+def _key_material():
     raw = (os.environ.get('MFA_ENC_KEY') or '').strip()
     if not raw:
         raw = (os.environ.get('SECRET_KEY') or '').strip()
     if not raw:
         raw = 'bpf-workhub-mfa-fallback'
-    return hashlib.sha256(b'bpf-mfa-v1|' + raw.encode('utf-8')).digest()
+    return raw
+
+
+def _enc_key():
+    """Kunci legacy v1 + kunci HMAC kode pemulihan (kompatibilitas)."""
+    return hashlib.sha256(b'bpf-mfa-v1|' + _key_material().encode('utf-8')).digest()
+
+
+def _enc_key_v2():
+    """Kunci AES-256-GCM untuk rahasia TOTP baru (v2)."""
+    return hashlib.sha256(b'bpf-mfa-v2|' + _key_material().encode('utf-8')).digest()
 
 
 def _keystream(key, nonce, length):
@@ -124,11 +134,7 @@ def _keystream(key, nonce, length):
     return bytes(out[:length])
 
 
-def encrypt_secret(plain):
-    """Enkripsi rahasia TOTP. Mengembalikan '' bila input kosong."""
-    plain = str(plain or '')
-    if not plain:
-        return ''
+def _encrypt_secret_v1(plain):
     key = _enc_key()
     nonce = secrets.token_bytes(16)
     data = plain.encode('utf-8')
@@ -137,11 +143,7 @@ def encrypt_secret(plain):
     return base64.urlsafe_b64encode(nonce + cipher + tag).decode('ascii')
 
 
-def decrypt_secret(blob):
-    """Dekripsi rahasia TOTP. Mengembalikan '' bila blob rusak/tag salah."""
-    blob = str(blob or '').strip()
-    if not blob:
-        return ''
+def _decrypt_secret_v1(blob):
     try:
         raw = base64.urlsafe_b64decode(blob.encode('ascii'))
     except Exception:
@@ -158,6 +160,48 @@ def decrypt_secret(blob):
         return data.decode('utf-8')
     except Exception:
         return ''
+
+
+def encrypt_secret(plain):
+    """Enkripsi rahasia TOTP dengan AES-256-GCM (v2), fallback v1 legacy."""
+    plain = str(plain or '')
+    if not plain:
+        return ''
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError:  # pragma: no cover — image produksi punya cryptography
+        return _encrypt_secret_v1(plain)
+    nonce = secrets.token_bytes(12)
+    ct = AESGCM(_enc_key_v2()).encrypt(nonce, plain.encode('utf-8'), None)
+    return 'v2:' + base64.urlsafe_b64encode(nonce + ct).decode('ascii')
+
+
+def decrypt_secret(blob):
+    """Dekripsi rahasia TOTP (v2 AES-GCM atau v1 legacy).
+
+    Mengembalikan '' bila blob rusak/tag salah. Blob v1 tetap dibaca agar
+    pendaftaran lama tidak perlu di-reset saat upgrade.
+    """
+    blob = str(blob or '').strip()
+    if not blob:
+        return ''
+    if blob.startswith('v2:'):
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except ImportError:  # pragma: no cover
+            return ''
+        try:
+            raw = base64.urlsafe_b64decode(blob[3:].encode('ascii'))
+        except Exception:
+            return ''
+        if len(raw) < 12 + 16:
+            return ''
+        nonce, ct = raw[:12], raw[12:]
+        try:
+            return AESGCM(_enc_key_v2()).decrypt(nonce, ct, None).decode('utf-8')
+        except Exception:
+            return ''
+    return _decrypt_secret_v1(blob)
 
 
 # ---------------------------------------------------------------------------
@@ -247,8 +291,9 @@ def qr_svg_data_uri(uri):
 # Kode pemulihan (recovery codes)
 # ---------------------------------------------------------------------------
 def generate_recovery_code():
-    raw = secrets.token_hex(5).upper()
-    return f'{raw[:5]}-{raw[5:]}'
+    """Kode pemulihan 80-bit (20 hex) dalam 4 grup, mis. A1B2C-3D4E5-..."""
+    raw = secrets.token_hex(10).upper()
+    return '-'.join(raw[i:i + 5] for i in range(0, 20, 5))
 
 
 def normalize_recovery(code):
@@ -256,9 +301,34 @@ def normalize_recovery(code):
 
 
 def hash_recovery(code):
-    return hashlib.sha256(
-        b'bpf-mfa-recovery-v1|' + normalize_recovery(code).encode('utf-8')
+    """Hash v2: HMAC-SHA256 dengan kunci server (bukan SHA-256 polos)."""
+    digest = hmac.new(
+        _enc_key(),
+        b'bpf-mfa-recovery-v2|' + normalize_recovery(code).encode('utf-8'),
+        hashlib.sha256,
     ).hexdigest()
+    return 'v2$' + digest
+
+
+def verify_recovery(code, stored):
+    """Verifikasi kode pemulihan v2 (HMAC) atau v1 legacy (SHA-256)."""
+    stored = str(stored or '').strip()
+    if not stored:
+        return False
+    normalized = normalize_recovery(code)
+    if not normalized:
+        return False
+    if stored.startswith('v2$'):
+        expected = hmac.new(
+            _enc_key(),
+            b'bpf-mfa-recovery-v2|' + normalized.encode('utf-8'),
+            hashlib.sha256,
+        ).hexdigest()
+        return hmac.compare_digest(stored[3:], expected)
+    legacy = hashlib.sha256(
+        b'bpf-mfa-recovery-v1|' + normalized.encode('utf-8')
+    ).hexdigest()
+    return hmac.compare_digest(stored, legacy)
 
 
 def generate_recovery_codes(n=RECOVERY_COUNT):
@@ -336,7 +406,10 @@ def policy_from_db(conn=None):
                     values[key] = row.get('config_value')
             read_ok = True
         except Exception as exc:
-            print(f'[mfa] baca kebijakan gagal: {exc}')
+            # Fail-open disengaja demi ketersediaan login. Tetapi kegagalan
+            # baca harus terlihat di log/alert, bukan diam-diam melemahkan
+            # kebijakan MFA.
+            print(f'[mfa][ALERT] baca kebijakan gagal (fail-open sementara): {exc}')
         finally:
             try:
                 if cur:

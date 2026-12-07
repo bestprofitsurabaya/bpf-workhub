@@ -10,9 +10,10 @@ from __future__ import annotations
 import ipaddress
 import logging
 import os
+import re
 import socket
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -265,16 +266,57 @@ class WpClient:
                 return False
         return True
 
-    def upload_image(self, url: str, nonce: str) -> dict[str, Any] | None:
-        """Download an image from ``url`` and upload it to the WP media library.
+    # ------------------------------------------------------------------ #
+    # Gambar
+    # ------------------------------------------------------------------ #
 
-        Enforces an SSRF check and a 10 MB size limit (both via the
-        ``Content-Length`` header and while streaming the body).
-        The image is recompressed (see :func:`optimize_image_payload`) so that
-        it - and every variant WordPress derives from it - takes less space in
-        the hosting quota.
-        Returns the created attachment dict, or ``None`` on failure.
+    @staticmethod
+    def _image_filename(url: str, content_type: str) -> str:
+        """Nama berkas aman untuk media library WordPress.
+
+        Ekstensi diambil dari Content-Type, bukan dari URL: og:image sumber
+        kerap berakhiran ``.jfif`` atau mengandung ``%20``, dan WordPress
+        menolak ekstensi yang tidak terdaftar pada ``wp_check_filetype``.
         """
+        mapping = {
+            "image/jpeg": ".jpg",
+            "image/jpg": ".jpg",
+            "image/pjpeg": ".jpg",
+            "image/png": ".png",
+            "image/webp": ".webp",
+            "image/gif": ".gif",
+        }
+        mime = (content_type or "").split(";")[0].strip().lower()
+        ext = mapping.get(mime, ".jpg")
+
+        base = unquote(os.path.basename(urlparse(url).path))
+        base = os.path.splitext(base)[0]
+        base = re.sub(r"[^A-Za-z0-9._-]+", "-", base).strip("-_.") or "gambar"
+        return f"{base[:80]}{ext}"
+
+    @staticmethod
+    def _proxy_candidates(url: str):
+        """URL asli, lalu versi proxy bila host sumber sudah mati.
+
+        Sejak Des 2026 ``portalnews.newsmaker.id`` tidak bisa di-resolve,
+        padahal seluruh og:image artikel menunjuk ke sana. Situs
+        ``newsmaker.id`` masih hidup dan image optimizer Next.js-nya mau
+        mengambil gambar absolut dari host tersebut untuk domainnya sendiri.
+        """
+        yield url
+
+        host = (urlparse(url).hostname or "").lower()
+        if host == "newsmaker.id" or host.endswith(".newsmaker.id"):
+            if "/_next/image" in url:
+                return
+            yield (
+                "https://newsmaker.id/_next/image?url="
+                + quote(url, safe="")
+                + "&w=1200&q=75"
+            )
+
+    def _download_image(self, url: str) -> tuple[bytes, str] | None:
+        """Unduh gambar (SSRF + batas 10 MB) -> (payload, content_type)."""
         if not self._is_safe_url(url):
             logger.warning("Refusing unsafe image URL: %s", url)
             return None
@@ -283,6 +325,12 @@ class WpClient:
             with self.session.get(url, stream=True, timeout=DEFAULT_TIMEOUT) as resp:
                 resp.raise_for_status()
                 content_type = resp.headers.get("Content-Type", "image/jpeg")
+
+                if not content_type.lower().startswith("image/"):
+                    logger.warning(
+                        "Not an image (%s): %s", content_type, url
+                    )
+                    return None
 
                 length_header = resp.headers.get("Content-Length")
                 if length_header and int(length_header) > MAX_IMAGE_SIZE:
@@ -304,26 +352,57 @@ class WpClient:
             return None
 
         payload = b"".join(chunks)
-        filename = os.path.basename(urlparse(url).path) or "image.jpg"
+        if not payload:
+            logger.warning("Empty image body: %s", url)
+            return None
+        return payload, content_type
 
-        # Hemat kuota hosting: kompres sebelum diunggah (lihat optimize_image_payload).
-        optimized = optimize_image_payload(payload, content_type)
-        if optimized:
-            payload, content_type, ext = optimized
-            filename = f"{os.path.splitext(filename)[0]}{ext}"
+    def upload_image(self, url: str, nonce: str) -> dict[str, Any] | None:
+        """Unduh gambar lalu unggah ke media library WordPress.
 
-        files = {"file": (filename, payload, content_type)}
+        Mencoba URL asli lebih dulu, lalu proxy newsmaker.id bila hostnya
+        mati. Berkas dikompres (lihat :func:`optimize_image_payload`) supaya
+        semua varian WordPress ikut kecil. Mengembalikan dict attachment WP,
+        atau ``None`` bila semua percobaan gagal.
+        """
+        for candidate in self._proxy_candidates(url):
+            downloaded = self._download_image(candidate)
+            if not downloaded:
+                continue
 
-        resp = self.request(
-            "POST", f"{self.wp_url}/wp-json/wp/v2/media", nonce, files=files, timeout=120
-        )
-        if resp.status_code in (200, 201):
-            data: dict[str, Any] = resp.json()
-            logger.info("Uploaded media id=%s from %s", data.get("id"), url)
-            return data
-        logger.error(
-            "Media upload failed (HTTP %d): %s", resp.status_code, resp.text[:300]
-        )
+            payload, content_type = downloaded
+            filename = self._image_filename(url, content_type)
+
+            optimized = optimize_image_payload(payload, content_type)
+            if optimized:
+                payload, content_type, ext = optimized
+                filename = f"{os.path.splitext(filename)[0]}{ext}"
+
+            files = {"file": (filename, payload, content_type)}
+            resp = self.request(
+                "POST",
+                f"{self.wp_url}/wp-json/wp/v2/media",
+                nonce,
+                files=files,
+                timeout=120,
+            )
+            if resp.status_code in (200, 201):
+                data: dict[str, Any] = resp.json()
+                logger.info(
+                    "Uploaded media id=%s from %s (%s)",
+                    data.get("id"),
+                    url,
+                    "proxy" if candidate != url else "langsung",
+                )
+                return data
+
+            logger.error(
+                "Media upload failed (HTTP %d) for %s: %s",
+                resp.status_code,
+                candidate,
+                resp.text[:300],
+            )
+
         return None
 
     # ------------------------------------------------------------------ #

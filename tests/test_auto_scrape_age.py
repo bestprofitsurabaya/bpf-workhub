@@ -15,6 +15,21 @@ from scripts.auto_scrape import filter_recent
 NOW = datetime.datetime(2026, 9, 28, 13, 30)
 
 
+class TestSummary:
+    def test_image_gagal_tidak_lagi_dilaporkan_0_errors(self):
+        from scripts.auto_scrape import site_summary
+
+        line = site_summary('BPF Surabaya', 2, 0, 0, 1)
+        assert '2 new' in line and '0 errors' in line
+        assert '1 gambar dilewati' in line
+
+    def test_tanpa_gambar_gagal_tetap_ringkas(self):
+        from scripts.auto_scrape import site_summary
+
+        assert site_summary('BPF Surabaya', 2, 0, 0) == \
+            'BPF Surabaya: 2 new, 0 update, 0 errors'
+
+
 def art(date_str):
     return {'title': f'Artikel {date_str or "tanpa-tanggal"}', 'publish_date': date_str}
 

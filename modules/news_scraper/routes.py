@@ -539,6 +539,46 @@ def _make_wp_client(site):
                     fallback_auth=fallback)
 
 
+def _content_first_image(article: dict) -> str:
+    """URL gambar pertama di konten artikel (kalau ada)."""
+    html = article.get("content_html") or article.get("content") or ""
+    match = re.search(r'<img\b[^>]*\bsrc=["\']([^"\']+)["\']', str(html), re.I)
+    return match.group(1).strip() if match else ""
+
+
+def _upload_featured_image(client, article: dict, nonce: str):
+    """Pasang featured image artikel.
+
+    Kandidat dicoba berurutan: ``image_url`` hasil scraper, lalu gambar
+    pertama di konten. ``WpClient.upload_image`` sendiri sudah mencoba proxy
+    newsmaker.id ketika host gambar sumber mati (portalnews NXDOMAIN sejak
+    Des 2026).
+
+    Returns:
+        tuple[int, str, str]: ``(media_id, source_url_wp, catatan)``.
+        ``media_id`` 0 berarti semua kandidat gagal — alasan ada di catatan.
+    """
+    candidates: list[str] = []
+    for candidate in (
+        (article.get("image_url") or "").strip(),
+        _content_first_image(article),
+    ):
+        if candidate and candidate not in candidates:
+            candidates.append(candidate)
+
+    if not candidates:
+        return 0, "", "sumber tidak menyediakan URL gambar"
+
+    errors: list[str] = []
+    for candidate in candidates:
+        media = client.upload_image(candidate, nonce)
+        if media and media.get("id"):
+            return media.get("id", 0), media.get("source_url", ""), candidate
+        errors.append(candidate[:70])
+
+    return 0, "", "gagal: " + "; ".join(errors)
+
+
 def _upload_articles_to_site(site_name, articles, settings, task_prefix='upload', task_id=None):
     """Core upload logic shared by single-site and multi-site upload."""
     sites = _load_json(WP_SITES_FILE, {})
@@ -742,22 +782,25 @@ def _upload_articles_to_site(site_name, articles, settings, task_prefix='upload'
         # build_advanced_schema() tetap tersedia bila nanti schema ingin di-inject
         # lewat <head> (mis. via plugin/filter), bukan ke dalam konten.
 
-        featured_media_id = 0
-        image_url = article.get('image_url', '')
-        if image_url:
-            wp_media = client.upload_image(image_url, nonce_or_err)
-            if wp_media:
-                featured_media_id = wp_media.get('id', 0)
-                # Hanya featured image. Jangan menulis blok gambar yang sama
-                # ke konten: tema yang menampilkan featured image (Newsup dan
-                # turunannya) akan menampilkan gambar itu dua kali — sekali
-                # sebagai hero, sekali lagi di badan artikel.
-                wp_img_url = wp_media.get('source_url', '')
-                _sl.image_upload(image_url[:80], media_id=featured_media_id, success=True)
-                print(f'[scraper-img] Upload OK: media_id={featured_media_id}, wp_url={wp_img_url[:80] if wp_img_url else "(none)"}, title={title[:50]}')
-            else:
-                _sl.image_upload(image_url[:80], success=False, error='Upload failed')
-                print(f'[scraper-img] Upload FAILED for "{title[:50]}" — image_url={image_url[:80]}')
+        featured_media_id, wp_img_url, image_note = _upload_featured_image(
+            client, article, nonce_or_err
+        )
+        if featured_media_id:
+            _sl.image_upload(image_note[:80], media_id=featured_media_id, success=True)
+            print(
+                f'[scraper-img] Upload OK: media_id={featured_media_id}, '
+                f'wp_url={wp_img_url[:80] if wp_img_url else "(none)"}, '
+                f'title={title[:50]}'
+            )
+        else:
+            _sl.image_upload(
+                (article.get("image_url") or "")[:80],
+                success=False,
+                error=image_note[:200],
+            )
+            print(
+                f'[scraper-img] Upload FAILED for "{title[:50]}" — {image_note[:160]}'
+            )
 
         # Safety: WordPress may reject posts with extremely large content.
         # Truncate if over ~120KB — v2.46.4: potong pada BATAS BLOK (pemisah
