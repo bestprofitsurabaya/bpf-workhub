@@ -7,6 +7,27 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.140.0 — 7 Desember 2026 (Fase 3B: Audit Log, Dashboard, Pengaturan & Sistem)
+
+- **Audit Log** memakai `FilterBar`, `DataTable`, `StatusBadge`, dan
+  `SectionCard`; filter cabang/aksi/peran, reset filter, detail snapshot, dan
+  laporan PDF Kit tetap sama. Tabel audit tetap memakai kelas `.tbl-logs`
+  sehingga selector lama dan bookmark tidak berubah.
+- **Dashboard admin** memakai `SectionCard` untuk panel Pusat, Ringkasan
+  Cabang, dan Antrean Kerja; `DataTable` untuk ringkasan cabang & antrean;
+  `StatusBadge` untuk status database, status transaksi, dan anomali. Aksi
+  (verifikasi, tolak, cairkan, arsip, ekspor) tidak berubah.
+- **Pengaturan & Sistem** memakai `SectionCard`, `DataTable`, `StatusBadge`,
+  dan `FormField` pada panel cabang, nomor dokumen, retensi, registri
+  dokumen, MFA, deploy, versi, identitas, air minum, voucher, dan sheet.
+  Navigasi tab mendapat `aria-current`, pesan sukses/gagal mendapat
+  `role="status"`/`aria-live`.
+- **DataTable** menerima prop `tableClass` dan slot `table-footer` agar
+  migrasi bertahap tetap menjaga kelas tabel lama.
+- **Tes**: suite Audit Log, Dashboard admin, dan Pengaturan diperluas untuk
+  komponen standar, label form terprogram, dan `aria-current`. Seluruh suite
+  frontend hijau.
+
 ## v2.139.0 — 7 Desember 2026 (Fase 3A: design system & migrasi awal)
 
 - **Token semantik** di `styles/main.css`: warna status (soft), spasi, radius,
