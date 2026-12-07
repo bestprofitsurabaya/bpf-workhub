@@ -203,7 +203,7 @@ const PAGE_HELP = [
     summary: 'Kelola akun, peran, dan status aktif pengguna.',
     steps: [
       'Periksa peran sebelum mengaktifkan akun — gunakan hak akses minimal.',
-      'Akun tanpa login lama bisa ditinjau lewat Access Review.',
+      'Akun tanpa login lama bisa ditinjau lewat Review Akses.',
       'Reset PIN pengguna hanya bila diminta pemilik akun.',
     ],
     terms: ['HO', 'Audit Log'],

@@ -44,7 +44,7 @@ describe('AccessReviewView', () => {
 
   it('menampilkan ringkasan, klasifikasi akun, dan info review terakhir', async () => {
     const w = await mountView()
-    expect(w.text()).toContain('Access Review')
+    expect(w.text()).toContain('Review Akses')
     expect(w.text()).toContain('Total User')
     expect(w.text()).toContain('Basi')
     expect(w.text()).toContain('Belum Login')

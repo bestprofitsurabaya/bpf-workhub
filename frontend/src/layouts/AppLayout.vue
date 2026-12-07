@@ -120,7 +120,7 @@ const MENU_GROUPS = [
       // dikelompokkan dalam satu tempat agar tidak tersebar di 3 menu.
       { label: 'User & Driver', path: '/users', icon: '👥', roles: ['admin'] },
       { label: 'Penugasan Driver', path: '/assignments', icon: '🚗', roles: ['ga', 'admin'], badge: 'assignments_pending' },
-      { label: 'Kendaraan & Pengaturan', path: '/settings', icon: '🚙', roles: ['admin'] },
+      { label: 'Data Master & Kendaraan', path: '/settings', icon: '🚙', roles: ['admin'] },
       { label: 'In-Out Karyawan', path: '/inout', icon: '🚪', roles: ['receptionist', 'admin'] },
     ],
   },
@@ -160,7 +160,7 @@ const MENU_GROUPS = [
   {
     label: 'Administrasi',
     items: [
-      { label: 'Access Review', path: '/access-review', icon: '🛂', roles: ['admin'] },
+      { label: 'Review Akses', path: '/access-review', icon: '🛂', roles: ['admin'] },
       { label: 'Audit Log', path: '/logs', icon: '📝', roles: ['admin'] },
     ],
   },

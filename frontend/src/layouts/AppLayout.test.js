@@ -132,7 +132,7 @@ describe('AppLayout — P1 navigasi', () => {
     const { w } = await mountLayout({ path: '/settings' })
     expect(w.find('.crumb').text()).toContain('Beranda')
     expect(w.find('.crumb').text()).toContain('SDM & Armada')
-    expect(w.find('.crumb').text()).toContain('Pengaturan')
+    expect(w.find('.crumb').text()).toContain('Data Master & Kendaraan')
     w.unmount()
   })
 
@@ -217,6 +217,16 @@ describe('AppLayout — P1 navigasi', () => {
     const { w } = await mountLayout({ role: 'ga', userName: 'ga_sby', isHo: false, path: '/cash' })
     expect(w.find('.scope-banner').exists()).toBe(false)
     expect(w.find('.ho-ctx').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('label menu memakai istilah tugas, bukan istilah internal', async () => {
+    const { w } = await mountLayout({ userName: 'admin_master', isHo: true })
+    const nav = w.find('.side-nav').text()
+    expect(nav).toContain('Data Master & Kendaraan')
+    expect(nav).toContain('Review Akses')
+    expect(nav).not.toContain('Kendaraan & Pengaturan')
+    expect(nav).not.toContain('Access Review')
     w.unmount()
   })
 })

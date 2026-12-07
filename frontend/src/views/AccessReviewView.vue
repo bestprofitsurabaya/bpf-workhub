@@ -132,7 +132,7 @@ onMounted(load)
 
 <template>
   <div>
-    <PageHeader icon="🛂" title="Access Review">
+    <PageHeader icon="🛂" title="Review Akses" subtitle="Tinjau akun, status login, dan hak akses.">
       <span v-if="reviewDue" class="badge badge-red">REVIEW TERLAMBAT</span>
       <button class="btn" :disabled="busy" @click="exportCsv" title="Unduh CSV untuk arsip triwulanan">📥 Export CSV</button>
       <button class="btn btn-primary" :disabled="busy" @click="completeReview">✔️ Tandai Review Selesai</button>
