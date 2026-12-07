@@ -46,6 +46,7 @@ async function mountView({ tab = '', scope = 'operational' } = {}) {
         roles: [{ role: 'admin', total: 2, enrolled: 1, required: true }],
         users: [{ username: 'admin', full_name: 'Admin Pusat', role: 'admin', mfa_enabled: true, mfa_enrolled_at: '2026-11-17 09:00:00' }],
         stats: { total: 2, enrolled: 1 },
+        last_change: { at: '2026-12-01 10:00:00', by: 'admin' },
       })
     }
     return Promise.resolve({ status: 'success' })
@@ -137,6 +138,17 @@ describe('SettingsView', () => {
     }
     expect(w.text()).toContain('Verifikasi Dua Langkah (MFA)')
     expect(w.text()).not.toContain('Buat Akun Sekaligus')
+    w.unmount()
+  })
+
+  it('Fase 4: panel MFA menampilkan perubahan kebijakan terakhir dan HO-only', async () => {
+    const w = await mountView({ scope: 'system', tab: 'mfa' })
+    const meta = w.find('.mfa-last-change')
+    expect(meta.exists()).toBe(true)
+    expect(meta.text()).toContain('Perubahan terakhir')
+    expect(meta.text()).toContain('admin')
+    expect(meta.text()).toContain('2026-12-01 10:00:00')
+    expect(w.text()).toContain('HO-only')
     w.unmount()
   })
 

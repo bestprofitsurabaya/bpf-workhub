@@ -231,6 +231,32 @@ def _audit(action, user_name, new_data=None, ip=None):
         pass
 
 
+def _last_policy_change(conn):
+    """Perubahan kebijakan MFA terakhir dari activity_logs (read-only).
+
+    Mengembalikan {'at': ..., 'by': ...} atau None. Kegagalan pembacaan tidak
+    boleh menggagalkan panel pengaturan.
+    """
+    try:
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                "SELECT created_at, user_name FROM activity_logs "
+                "WHERE action='mfa_policy_change' "
+                "ORDER BY created_at DESC, id DESC LIMIT 1")
+            row = cur.fetchone()
+        finally:
+            cur.close()
+    except Exception:
+        return None
+    if not row:
+        return None
+    at = row.get('created_at')
+    if hasattr(at, 'strftime'):
+        at = at.strftime('%Y-%m-%d %H:%M:%S')
+    return {'at': str(at) if at else None, 'by': row.get('user_name') or '—'}
+
+
 def _rate_username():
     pend = _pending()
     return pend['username'] if pend else (session.get('user_name') or '')
@@ -836,6 +862,7 @@ def register_mfa_routes(app):
                 "SUM(CASE WHEN mfa_enabled=1 THEN 1 ELSE 0 END) AS enrolled "
                 "FROM users WHERE is_active=TRUE")
             totals = cur.fetchone() or {}
+            last_change = _last_policy_change(conn)
         finally:
             try:
                 cur.close()
@@ -862,6 +889,7 @@ def register_mfa_routes(app):
             'enforced_at': pol['enforced_at'].strftime('%Y-%m-%d %H:%M:%S')
                            if pol.get('enforced_at') else None,
             'excluded_roles': list(core.EXCLUDED_ROLES),
+            'last_change': last_change,
             'roles': [{'role': r.get('role'),
                        'total': int(r.get('total') or 0),
                        'enrolled': int(r.get('enrolled') or 0),

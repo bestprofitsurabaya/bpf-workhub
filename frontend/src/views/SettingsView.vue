@@ -1152,11 +1152,20 @@ watch(() => props.scope, () => loadScopeData())
                    title="Verifikasi Dua Langkah (MFA)"
                    description="Selain PIN, user memasukkan kode 6 digit dari aplikasi authenticator (Microsoft Authenticator, Google Authenticator, Authy, dsb.). Default: wajib untuk semua role kecuali marketing, ob, driver. Masa tenggang mencegah lockout massal saat kebijakan baru diaktifkan.">
         <template #actions>
+          <StatusBadge tone="warning" label="HO-only" />
           <StatusBadge tone="info"
                        :label="`Terdaftar ${mfaData?.stats?.enrolled || 0} / ${mfaData?.stats?.total || 0} user aktif`" />
           <button class="btn btn-primary btn-sm" :disabled="mfaBusy"
                   @click="saveMfaSettings">💾 Simpan Kebijakan MFA</button>
         </template>
+
+        <p class="muted mfa-last-change" style="font-size:11px;margin:0 0 10px;">
+          🕐 Perubahan terakhir:
+          <template v-if="mfaData?.last_change">
+            <b>{{ mfaData.last_change.by }}</b> · {{ mfaData.last_change.at }}
+          </template>
+          <template v-else>Belum ada perubahan tercatat.</template>
+        </p>
 
         <div v-if="mfaMsg" class="alert" role="status" aria-live="polite"
              :class="mfaMsg.startsWith('✅') ? 'alert-success' : 'alert-error'"

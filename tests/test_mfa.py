@@ -290,6 +290,8 @@ class FakeCursor:
             self.rows = [dict(r) for r in self.conn.recovery if not r.get('used_at')]
         elif 'FROM system_config' in s:
             self.rows = []
+        elif 'FROM activity_logs' in s:
+            self.rows = [dict(self.conn.last_change)] if self.conn.last_change else []
         else:
             self.rows = []
         if s.startswith('UPDATE users SET mfa_last_step') and self.conn.update_rowcount is not None:
@@ -307,7 +309,7 @@ class FakeCursor:
 
 class FakeConn:
     def __init__(self, user=None, recovery=None, update_rowcount=None,
-                 fail_recovery_insert=False):
+                 fail_recovery_insert=False, last_change=None):
         self.user = user
         self.recovery = recovery or []
         self.executed = []
@@ -315,6 +317,7 @@ class FakeConn:
         self.rolled = False
         self.update_rowcount = update_rowcount
         self.fail_recovery_insert = fail_recovery_insert
+        self.last_change = last_change
 
     def cursor(self, dictionary=False):
         return FakeCursor(self)
@@ -506,6 +509,32 @@ def test_login_mfa_pending_tidak_permanen(monkeypatch):
     assert r_me.status_code == 200
     assert not r_me.headers.getlist('Set-Cookie'), (
         'GET biasa tidak boleh mengirim ulang cookie sesi pending MFA')
+
+
+def _admin_session(client):
+    with client.session_transaction() as s:
+        s['user_role'] = 'admin'
+        s['user_name'] = 'admin'
+
+
+def test_admin_settings_menampilkan_perubahan_terakhir(client, monkeypatch):
+    _admin_session(client)
+    conn = FakeConn(last_change={'created_at': '2026-12-01 10:00:00',
+                                 'user_name': 'admin'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    r = client.get('/api/security/mfa/settings')
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d['last_change'] == {'at': '2026-12-01 10:00:00', 'by': 'admin'}
+
+
+def test_admin_settings_tanpa_perubahan_terakhir(client, monkeypatch):
+    _admin_session(client)
+    conn = FakeConn()
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    r = client.get('/api/security/mfa/settings')
+    assert r.status_code == 200
+    assert r.get_json()['last_change'] is None
 
 
 def test_admin_settings_menolak_kebijakan_tidak_dikenal(client):
