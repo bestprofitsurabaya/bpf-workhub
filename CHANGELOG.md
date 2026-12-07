@@ -7,6 +7,23 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.139.0 — 7 Desember 2026 (Fase 3A: design system & migrasi awal)
+
+- **Token semantik** di `styles/main.css`: warna status (soft), spasi, radius,
+  tipografi kecil, dan focus ring; utilitas `.sr-only` untuk pembaca layar.
+- **Komponen standar baru**: `StatusBadge` (tone dengan fallback netral),
+  `SectionCard` (judul/deskripsi/aksi/footer), `FormField` (label–input
+  terhubung, hint, required, error `role="alert"`), `FilterBar` (jumlah hasil
+  `aria-live` + reset), dan `DataTable` (loading, error+retry, empty, slot sel,
+  paginasi).
+- **Review Akses** memakai `FilterBar`, `DataTable`, `StatusBadge`, dan
+  `SectionCard`; filter/paginasi/aksi tidak berubah.
+- **Manajemen User** memakai komponen yang sama; checkbox bulk, aksi baris,
+  dan filter tetap identik. Form user memakai `FormField` sehingga label
+  terhubung ke input dan error PIN terbaca pembaca layar.
+- **Tes**: 5 suite komponen baru + tes integrasi kedua layar (75 file,
+  614+ tes frontend hijau).
+
 ## v2.138.0 — 7 Desember 2026 (Fase 2 UX: Pengaturan vs Sistem)
 
 - **Rute baru `/system`.** Kebijakan dan teknis dipisah dari operasional:
