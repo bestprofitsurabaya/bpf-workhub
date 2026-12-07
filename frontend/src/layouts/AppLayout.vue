@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
 import { canAccessMeta } from '../router/access'
+import { AGENDA_ROLES, IT_ROLES_WITH_ADMIN } from '../config/roles'
 import { useRealtimeStore } from '../stores/realtime'
 import { identity } from '../stores/identity'
 import NotificationBell from '../components/NotificationBell.vue'
@@ -92,13 +93,7 @@ const dark = ref(localStorage.getItem('bpf_dark') === '1')
 const hc = ref(localStorage.getItem('bpf_hc') === '1')
 const brandIcon = '/static/icon-192.png'
 
-const IT_ROLES = ['it_sby', 'it_hu', 'it_jkt2', 'it_bdg', 'it_smg', 'it_mlg',
-  'it_mdn', 'it_bjm', 'it_plm', 'it_lpg', 'admin']
-
-// v2.123.0 — Agenda dibaca semua role; tulis dibatasi admin/content_creator.
-const AGENDA_ROLES = ['admin', 'ga', 'finance', 'marketing', 'chief_driver',
-  'driver', 'ob', 'receptionist', 'traineer', 'ga_hr', 'security',
-  'content_creator', ...IT_ROLES.filter((r) => r !== 'admin')]
+const IT_ROLES = IT_ROLES_WITH_ADMIN
 
 // P1 UI/UX: menu dikelompokkan agar admin cabang (21 menu) tidak melihat
 // satu daftar panjang tanpa konteks.
@@ -160,8 +155,9 @@ const MENU_GROUPS = [
   {
     label: 'Administrasi',
     items: [
-      { label: 'Review Akses', path: '/access-review', icon: '🛂', roles: ['admin'] },
-      { label: 'Audit Log', path: '/logs', icon: '📝', roles: ['admin'] },
+      { label: 'Review Akses', path: '/access-review', icon: '🛂', roles: ['admin'], hoAdminOnly: true },
+      { label: 'Audit Log', path: '/logs', icon: '📝', roles: ['admin'], hoAdminOnly: true },
+      { label: 'Matriks Akses', path: '/access-matrix', icon: '🔐', roles: ['admin'], hoAdminOnly: true },
       { label: 'Sistem & Tata Kelola', path: '/system', icon: '🛡️',
         roles: [...IT_ROLES, 'admin'], hoAdminOnly: true },
     ],

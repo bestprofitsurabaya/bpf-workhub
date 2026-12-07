@@ -134,4 +134,11 @@ describe('pemisahan Pengaturan dan Sistem', () => {
     expect(route.meta.roles).toEqual(expect.arrayContaining(
       ['admin', 'it_sby', 'it_hu', 'it_lpg']))
   })
+
+  it('/access-matrix hanya untuk Admin Pusat', () => {
+    const route = router.resolve('/access-matrix')
+    expect(route.name).toBe('access-matrix')
+    expect(route.meta.roles).toEqual(['admin'])
+    expect(route.meta.hoAdminOnly).toBe(true)
+  })
 })

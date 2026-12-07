@@ -226,6 +226,7 @@ describe('AppLayout — P1 navigasi', () => {
     expect(nav).toContain('Pengaturan')
     expect(nav).toContain('Sistem & Tata Kelola')
     expect(nav).toContain('Review Akses')
+    expect(nav).toContain('Matriks Akses')
     expect(nav).not.toContain('Kendaraan & Pengaturan')
     expect(nav).not.toContain('Access Review')
     w.unmount()
@@ -236,7 +237,7 @@ describe('AppLayout — P1 navigasi', () => {
     const ho = await mountLayout({ userName: 'admin', isHo: true })
     const hoNav = ho.w.find('.side-nav').text()
     for (const label of ['Dashboard', 'User & Driver', 'Pengaturan',
-                         'Sistem & Tata Kelola', 'Review Akses', 'Audit Log']) {
+                         'Sistem & Tata Kelola', 'Review Akses', 'Audit Log', 'Matriks Akses']) {
       expect(hoNav).toContain(label)
     }
     ho.w.unmount()
@@ -246,7 +247,7 @@ describe('AppLayout — P1 navigasi', () => {
     for (const label of ['Dashboard', 'User & Driver', 'Pengaturan']) {
       expect(cabangNav).toContain(label)
     }
-    for (const hidden of ['Review Akses', 'Audit Log', 'Sistem & Tata Kelola']) {
+    for (const hidden of ['Review Akses', 'Audit Log', 'Sistem & Tata Kelola', 'Matriks Akses']) {
       expect(cabangNav).not.toContain(hidden)
     }
     cabang.w.unmount()
@@ -257,6 +258,7 @@ describe('AppLayout — P1 navigasi', () => {
     expect(itNav).toContain('Sistem & Tata Kelola')
     expect(itNav).not.toContain('User & Driver')
     expect(itNav).not.toContain('Review Akses')
+    expect(itNav).not.toContain('Matriks Akses')
     itUser.w.unmount()
   })
 })

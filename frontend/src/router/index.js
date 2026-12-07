@@ -1,10 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore, ROLE_META } from '../stores/auth'
 import { canAccessMeta } from './access'
-
-// Fase 2 UX — role IT boleh membuka /system secara read-only (Deploy/Versi).
-const IT_ROLES = ['it_sby', 'it_hu', 'it_jkt2', 'it_bdg', 'it_smg', 'it_mlg',
-  'it_mdn', 'it_bjm', 'it_plm', 'it_lpg']
+import { IT_ROLES } from '../config/roles'
 
 // v2.113.2 — tautan laporan lama (bookmark/WA/email) membawa periode dengan
 // nama lama: `start_date`/`end_date` (Rekap & Analisis) atau `from`/`to`.
@@ -65,12 +62,13 @@ const routes = [
       { path: 'analytics', name: 'analytics', redirect: (to) => ({ path: '/cash', query: legacyReportQuery(to.query, 'analisis') }), meta: { roles: ['ga', 'finance', 'admin'] } },
       { path: 'users', name: 'users', component: () => import('../views/UsersView.vue'), meta: { roles: ['admin'] } },
       { path: 'approvals', name: 'approvals', component: () => import('../views/ApprovalsView.vue'), meta: { roles: ['chief_driver', 'ga', 'ga_hr'] } },
-      { path: 'access-review', name: 'access-review', component: () => import('../views/AccessReviewView.vue'), meta: { roles: ['admin'] } },
+      { path: 'access-review', name: 'access-review', component: () => import('../views/AccessReviewView.vue'), meta: { roles: ['admin'], hoAdminOnly: true } },
       // Profil Saya (v2.81.0) — semua role boleh ganti nama & PIN sendiri.
       { path: 'profile', name: 'profile', component: () => import('../views/ProfileView.vue'), meta: { title: 'Profil Saya' } },
       { path: 'settings', name: 'settings', component: () => import('../views/SettingsView.vue'), props: { scope: 'operational' }, meta: { roles: ['admin'], title: 'Pengaturan' } },
       { path: 'system', name: 'system', component: () => import('../views/SettingsView.vue'), props: { scope: 'system' }, meta: { roles: [...IT_ROLES, 'admin'], hoAdminOnly: true, title: 'Sistem & Tata Kelola' } },
-      { path: 'logs', name: 'logs', component: () => import('../views/LogsView.vue'), meta: { roles: ['admin'] } },
+      { path: 'logs', name: 'logs', component: () => import('../views/LogsView.vue'), meta: { roles: ['admin'], hoAdminOnly: true } },
+      { path: 'access-matrix', name: 'access-matrix', component: () => import('../views/AccessMatrixView.vue'), meta: { roles: ['admin'], hoAdminOnly: true, title: 'Matriks Akses' } },
       { path: 'water', name: 'water', component: () => import('../views/WaterView.vue'), meta: { roles: ['ob', 'finance', 'admin'] } },
       // Rekap Pengeluaran (v2.71.0) — lintas modul, angka terukur saja
       { path: 'expenses', name: 'expenses', redirect: (to) => ({ path: '/cash', query: legacyReportQuery(to.query, 'realisasi') }), meta: { roles: ['finance', 'admin'] } },
