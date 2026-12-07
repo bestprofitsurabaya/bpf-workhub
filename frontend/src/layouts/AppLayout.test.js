@@ -229,4 +229,32 @@ describe('AppLayout — P1 navigasi', () => {
     expect(nav).not.toContain('Access Review')
     w.unmount()
   })
+
+  // Fase 0 — matriks visibilitas menu sebagai jaring pengaman regresi.
+  it('matriks visibilitas: Admin Pusat, admin cabang, dan IT', async () => {
+    const ho = await mountLayout({ userName: 'admin', isHo: true })
+    const hoNav = ho.w.find('.side-nav').text()
+    for (const label of ['Dashboard', 'User & Driver', 'Data Master & Kendaraan',
+                         'Review Akses', 'Audit Log']) {
+      expect(hoNav).toContain(label)
+    }
+    ho.w.unmount()
+
+    const cabang = await mountLayout({ userName: 'admin_sby', isHo: false, branchName: 'Surabaya' })
+    const cabangNav = cabang.w.find('.side-nav').text()
+    for (const label of ['Dashboard', 'User & Driver', 'Data Master & Kendaraan']) {
+      expect(cabangNav).toContain(label)
+    }
+    for (const hidden of ['Review Akses', 'Audit Log']) {
+      expect(cabangNav).not.toContain(hidden)
+    }
+    cabang.w.unmount()
+
+    const itUser = await mountLayout({ role: 'it_sby', userName: 'it_sby', isHo: false, path: '/it/inventory' })
+    const itNav = itUser.w.find('.side-nav').text()
+    expect(itNav).toContain('CCTV Surabaya')
+    expect(itNav).not.toContain('User & Driver')
+    expect(itNav).not.toContain('Review Akses')
+    itUser.w.unmount()
+  })
 })
