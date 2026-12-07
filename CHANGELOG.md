@@ -7,6 +7,25 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.137.0 — 7 Desember 2026 (Fase 1 UX administrasi)
+
+- **Banner lingkup peran.** Satu banner tiga keadaan: Admin Pusat tanpa konteks
+  cabang ("akses semua cabang"), Admin Pusat yang sedang membuka cabang
+  (peringatan lama, aksi tercatat atas nama cabang), dan Admin Cabang ("hanya
+  data cabang ini"). Tidak ada lagi dua banner yang saling bertentangan.
+- **Beranda tugas administrasi.** Dashboard admin menampilkan kartu Kelola User,
+  Pengaturan, Review Akses, dan Audit Log. Menu lintas cabang hanya muncul untuk
+  Admin Pusat; chip lingkup "Admin Pusat"/"Admin Cabang" tampil di header.
+- **Nama menu berbasis tugas.** "Kendaraan & Pengaturan" menjadi "Data Master &
+  Kendaraan"; "Access Review" menjadi "Review Akses" (judul halaman ikut
+  diselaraskan). Path rute tidak berubah sehingga bookmark lama tetap aman.
+- **Label versi internal dihapus** dari panel operasional Pengaturan (v2.41,
+  v2.42, v2.112.0). Versi sistem tetap tersedia di Identitas sampai pemisahan
+  `/settings` vs `/system` pada Fase 2.
+- **Baseline Fase 0**: tes matriks visibilitas menu untuk Admin Pusat, admin
+  cabang, dan IT; skrip uji kegunaan 5 tugas di
+  `docs/internal/admin-usability-baseline.md`.
+
 ## v2.136.4 — 7 Desember 2026 (perbaikan regresi pendaftaran MFA)
 
 - **Kritis — pendaftaran MFA 500 karena lebar kolom.** Hash kode pemulihan v2
