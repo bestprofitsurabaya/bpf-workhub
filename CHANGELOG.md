@@ -7,6 +7,27 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.141.0 — 7 Desember 2026 (Fase 4: Bukti Enterprise)
+
+- **Matriks Akses** (`/access-matrix`, HO) — halaman bukti dokumentasi
+  peran × menu × lingkup. Sumbernya konfigurasi eksplisit yang diuji
+  terhadap meta rute frontend; backend tetap penentu izin. Filter peran,
+  lingkup, pencarian, dan ekspor CSV.
+- **Pusat Audit** — Audit Log mendapat filter aktor dan rentang tanggal di
+  sisi tampilan, ekspor CSV hanya untuk baris terfilter, serta catatan
+  cakupan (7 hari terakhir, maks. 50/cabang) dan retensi 5 tahun.
+- **Review Akses** — CSV paket bukti kini memuat tanggal dibuat, review
+  terakhir + reviewer, dan ringkasan status sebelum tabel user, sehingga
+  file dapat berdiri sendiri sebagai bukti audit.
+- **MFA & Keamanan** — panel `/system` menampilkan perubahan kebijakan MFA
+  terakhir (dari `activity_logs`) dan badge HO-only. Tidak ada perubahan
+  kebijakan/form.
+- **Akses HO** — `/access-review`, `/logs`, dan `/access-matrix` ditandai
+  `hoAdminOnly`; admin cabang ditolak dan tidak melihat menunya.
+- **Tes**: matriks akses vs meta rute, filter/ekspor audit, paket bukti
+  review, dan `last_change` MFA. Seluruh suite frontend + tes backend
+  terkait hijau.
+
 ## v2.140.0 — 7 Desember 2026 (Fase 3B: Audit Log, Dashboard, Pengaturan & Sistem)
 
 - **Audit Log** memakai `FilterBar`, `DataTable`, `StatusBadge`, dan
