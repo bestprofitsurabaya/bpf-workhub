@@ -2,12 +2,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import LogsView from './LogsView.vue'
 
-const { apiMock, authMock } = vi.hoisted(() => ({
+const { apiMock, authMock, downloadCsvMock } = vi.hoisted(() => ({
   apiMock: vi.fn(),
   authMock: { isHoAdmin: false },
+  downloadCsvMock: vi.fn(),
 }))
 vi.mock('../api', () => ({ api: apiMock }))
 vi.mock('../stores/auth', () => ({ useAuthStore: () => authMock }))
+vi.mock('../utils/csv.js', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, downloadCsv: downloadCsvMock }
+})
 
 const now = new Date()
 const LOGS = [
@@ -285,5 +290,68 @@ describe('LogsView — audit lintas cabang (Pusat)', () => {
     await w.find('.tbl-logs tbody tr button').trigger('click')
     await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('/api/admin/audit-logs/all/MLG/9')
+  })
+})
+
+// Fase 4 — Pusat Audit: filter aktor/tanggal, ekspor CSV, catatan cakupan.
+describe('LogsView — pusat audit (Fase 4)', () => {
+  const FIXED = [
+    { id: 11, action: 'approve_ga', user_type: 'ga', user_name: 'Budi, S.Kom', created_at: '2026-08-11T09:00:00', transaction_id: 11, ip_address: '10.0.0.1', branch_code: 'SBY' },
+    { id: 12, action: 'payout', user_type: 'finance', user_name: 'Sari "Fin"', created_at: '2026-08-12T10:00:00', transaction_id: 12, ip_address: '10.0.0.2', branch_code: 'SBY' },
+    { id: 13, action: 'login', user_type: 'admin', user_name: 'admin', created_at: '2026-08-10T08:00:00', transaction_id: null, ip_address: '10.0.0.3', branch_code: 'SBY' },
+  ]
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    authMock.isHoAdmin = false
+    apiMock.mockImplementation((path) =>
+      Promise.resolve(path === '/api/pdfkit/report' ? PK_REPORT : FIXED))
+  })
+
+  it('filter aktor dan tanggal mempersempit log, reset mengembalikan semua', async () => {
+    const w = mount(LogsView)
+    await flushPromises()
+    expect(w.findAll('.tbl-logs tbody tr').length).toBe(3)
+
+    await w.find('input[aria-label="Cari aktor"]').setValue('budi')
+    expect(w.findAll('.tbl-logs tbody tr').length).toBe(1)
+    expect(w.text()).toContain('Budi, S.Kom')
+
+    await w.find('input[aria-label="Cari aktor"]').setValue('')
+    await w.find('input[aria-label="Audit dari tanggal"]').setValue('2026-08-12')
+    await w.find('input[aria-label="Audit sampai tanggal"]').setValue('2026-08-12')
+    expect(w.findAll('.tbl-logs tbody tr').length).toBe(1)
+    expect(w.text()).toContain('Sari')
+    expect(w.text()).not.toContain('admin')
+
+    const reset = w.findAll('button').find((b) => b.text() === 'Reset')
+    await reset.trigger('click')
+    expect(w.findAll('.tbl-logs tbody tr').length).toBe(3)
+  })
+
+  it('export CSV mengunduh hanya baris terfilter (aman untuk koma/kutip)', async () => {
+    const w = mount(LogsView)
+    await flushPromises()
+    await w.find('input[aria-label="Cari aktor"]').setValue('budi')
+    const btn = w.findAll('button').find((b) => b.text().includes('Export CSV'))
+    expect(btn).toBeTruthy()
+    await btn.trigger('click')
+
+    expect(downloadCsvMock).toHaveBeenCalledTimes(1)
+    const [filename, lines] = downloadCsvMock.mock.calls[0]
+    expect(filename).toMatch(/^audit_log_\d{8}_\d{4}\.csv$/)
+    const text = lines.join('\n')
+    expect(text).toContain('Audit Log')
+    expect(text).toContain('Budi, S.Kom')
+    expect(text).not.toContain('Sari')
+    expect(text).toContain('"Budi, S.Kom"') // koma dibungkus kutip
+  })
+
+  it('menampilkan catatan cakupan fan-out dan retensi audit', async () => {
+    const w = mount(LogsView)
+    await flushPromises()
+    expect(w.text()).toContain('7 hari terakhir')
+    expect(w.text()).toContain('maks.')
+    expect(w.text().toLowerCase()).toContain('retensi')
   })
 })

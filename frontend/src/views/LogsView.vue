@@ -10,6 +10,7 @@ import DataTable from '../components/DataTable.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import FormField from '../components/FormField.vue'
 import { formatDateTime } from '../utils/format.js'
+import { csvLine, csvMeta, downloadCsv } from '../utils/csv.js'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -21,6 +22,9 @@ const loading = ref(true)
 const err = ref('')
 const fAction = ref('all')
 const fRole = ref('all')
+const fActor = ref('')
+const fFrom = ref('')
+const fTo = ref('')
 const branches = ref([])
 const fBranch = ref('current')
 const page = ref(1)
@@ -57,10 +61,26 @@ async function loadLogs() {
 
 const actions = computed(() => ['all', ...[...new Set(logs.value.map((l) => l.action).filter(Boolean))].sort()])
 const roles = computed(() => ['all', ...[...new Set(logs.value.map((l) => l.user_type).filter(Boolean))].sort()])
-const filtered = computed(() =>
-  logs.value.filter((l) =>
-    (fAction.value === 'all' || l.action === fAction.value) &&
-    (fRole.value === 'all' || l.user_type === fRole.value)))
+/** Tanggal lokal YYYY-MM-DD; '' bila tidak valid. */
+function dayOf(value) {
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+const filtered = computed(() => {
+  const actor = fActor.value.trim().toLowerCase()
+  return logs.value.filter((l) => {
+    if (fAction.value !== 'all' && l.action !== fAction.value) return false
+    if (fRole.value !== 'all' && l.user_type !== fRole.value) return false
+    if (actor && !String(l.user_name || '').toLowerCase().includes(actor)) return false
+    const day = dayOf(l.created_at)
+    if (fFrom.value && (!day || day < fFrom.value)) return false
+    if (fTo.value && (!day || day > fTo.value)) return false
+    return true
+  })
+})
 const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / PER_PAGE)))
 const paged = computed(() => filtered.value.slice((page.value - 1) * PER_PAGE, page.value * PER_PAGE))
 watch(pageCount, (n) => { if (page.value > n) page.value = n })
@@ -79,17 +99,50 @@ const LOG_COLUMNS = [
 ]
 
 const hasActiveFilter = computed(() =>
-  fBranch.value !== 'current' || fAction.value !== 'all' || fRole.value !== 'all')
+  fBranch.value !== 'current' || fAction.value !== 'all' || fRole.value !== 'all' ||
+  !!fActor.value.trim() || !!fFrom.value || !!fTo.value)
 function resetFilters() {
   fBranch.value = 'current'
   fAction.value = 'all'
   fRole.value = 'all'
+  fActor.value = ''
+  fFrom.value = ''
+  fTo.value = ''
   page.value = 1
   loadLogs()
   loadPkReport()
 }
 
 const actionLabel = (a) => (a || '—').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+
+// ---- Ekspor CSV (Fase 4) — hanya baris yang sedang tampil ----
+function exportCsv() {
+  const d = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const file = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`
+  const label = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const scope = fBranch.value === 'all' ? 'Semua cabang (Pusat)'
+    : (fBranch.value === 'current' ? 'Cabang aktif' : fBranch.value)
+  const active = [
+    fActor.value.trim() ? `aktor=${fActor.value.trim()}` : '',
+    fAction.value !== 'all' ? `aksi=${fAction.value}` : '',
+    fRole.value !== 'all' ? `peran=${fRole.value}` : '',
+    fFrom.value ? `dari=${fFrom.value}` : '',
+    fTo.value ? `sampai=${fTo.value}` : '',
+  ].filter(Boolean).join('; ') || 'tanpa filter'
+  const lines = [
+    csvMeta('Audit Log — bukti aktivitas (ISO/IEC 27001 A.8.15)', 7),
+    csvMeta(`Dibuat: ${label} · Cakupan: ${scope} · Filter: ${active} · ${filtered.value.length} entri`, 7),
+    csvMeta('Snapshot data (old/new) tidak disertakan; buka detail di aplikasi bila perlu.', 7),
+    csvLine(['Waktu', 'User', 'Tipe', 'Aksi', 'Ref', 'Cabang', 'IP']),
+    ...filtered.value.map((l) => csvLine([
+      formatDateTime(l.created_at), l.user_name || '—', l.user_type || '—',
+      actionLabel(l.action), l.transaction_id || '—',
+      l.branch_code || l.branch || '—', l.ip_address || '—',
+    ])),
+  ]
+  downloadCsv(`audit_log_${file}.csv`, lines)
+}
 
 // ---- Detail snapshot (v2.37.3): klik baris → old_data/new_data ----
 const detail = ref(null)
@@ -180,6 +233,7 @@ onMounted(async () => {
 <template>
   <div>
     <PageHeader icon="📝" title="Audit Log" subtitle="Jejak digital seluruh aktivitas (ISO/IEC 27001 · A.8.15 logging & monitoring) · Khusus Admin">
+      <button class="btn" @click="exportCsv" title="Unduh audit log yang sedang tampil (CSV)">📥 Export CSV</button>
       <span class="badge badge-blue">📅 Hari ini: {{ todayCount }}</span>
       <span class="badge badge-gray">Total: {{ filtered.length }} / {{ logs.length }}</span>
     </PageHeader>
@@ -250,6 +304,14 @@ onMounted(async () => {
       <select id="log-role" class="select" v-model="fRole" @change="applyFilters">
         <option v-for="r in roles" :key="r" :value="r">{{ r === 'all' ? 'Semua Peran' : r.toUpperCase() }}</option>
       </select>
+      <input class="input" v-model="fActor" aria-label="Cari aktor"
+             placeholder="🔍 Cari aktor…" style="min-width:160px;" @input="applyFilters" />
+      <label class="sr-only" for="log-from">Dari tanggal</label>
+      <input id="log-from" class="input" type="date" v-model="fFrom"
+             aria-label="Audit dari tanggal" @change="applyFilters" />
+      <label class="sr-only" for="log-to">Sampai tanggal</label>
+      <input id="log-to" class="input" type="date" v-model="fTo"
+             aria-label="Audit sampai tanggal" @change="applyFilters" />
     </FilterBar>
 
     <div v-if="crossInfo" class="alert" role="status"
@@ -294,6 +356,12 @@ onMounted(async () => {
         </template>
       </DataTable>
     </div>
+
+    <p class="muted" style="font-size:12px;margin:8px 2px;">
+      ℹ️ Mode <b>Semua cabang</b> memuat <b>7 hari terakhir</b> dengan <b>maks.</b> 50 entri
+      per cabang. Audit disimpan sesuai <b>retensi</b> 5 tahun, lalu dipindahkan ke arsip
+      (bukan dihapus). Ekspor CSV hanya memuat baris yang sedang tampil.
+    </p>
 
     <!-- Modal detail snapshot (v2.37.3) -->
     <Modal v-if="detail || detailLoading || detailErr" :title="'🔍 Detail Log #' + (detail ? detail.id : '…')" @close="detail = null; detailErr = ''">
