@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -10,6 +11,14 @@ import { identity } from '../stores/identity'
 import { useAuthStore } from '../stores/auth'
 import { useStepupStore } from '../stores/stepup'
 
+// Fase 2 UX — satu komponen, dua rute: /settings (operasional) dan /system
+// (kebijakan/teknis). Tab aktif dibawa di query `?tab=` agar bisa di-bookmark.
+const props = defineProps({
+  scope: { type: String, default: 'operational' },
+})
+const isSystemScope = computed(() => props.scope === 'system')
+const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
 const confirmRef = ref(null)
 const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
@@ -17,7 +26,7 @@ const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.
 const drivers = ref([])
 const vehicles = ref([])
 const bbms = ref([])
-const loading = ref(true)
+const loading = ref(!isSystemScope.value)
 const err = ref('')
 const msg = ref('')
 const busy = ref(false)
@@ -668,62 +677,75 @@ function fmtDT(s) {
 }
 
 // ---- Navigasi seksi (v2.37.0) — halaman panjang jadi terstruktur ----
-// v2.136.3 — seksi MFA (kebijakan global + reset user) hanya untuk Admin
-// Pusat (HO). Admin cabang mendapat 403 dari backend; UI tidak menampilkan.
-const SECTIONS = computed(() => [
-  { id: 'sec-master', label: '🚗 Data Master' },
-  { id: 'sec-air', label: '🚰 Air Minum' },
-  { id: 'sec-voucher', label: '🎟️ Voucher Rekanan' },
-  { id: 'sec-sheetsync', label: '🔗 Sumber Sheet' },
-  { id: 'sec-receptionist-realtime', label: '⚡ Realtime Sheet' },
-  { id: 'sec-cabang', label: '🏢 Cabang & Nomor' },
-  { id: 'sec-kepatuhan', label: '🗄️ Kepatuhan (ISO)' },
-  ...(auth.isHoAdmin ? [{ id: 'sec-mfa', label: '🔐 MFA' }] : []),
-  { id: 'sec-deploy', label: '🚀 Deploy' },
-  { id: 'sec-branding', label: '🎨 Identitas' },
-  { id: 'sec-lainnya', label: '🧪 Lainnya' },
-])
-const activeSection = ref('sec-master')
-const secNavEl = ref(null)
-
-function scrollToSection(id) {
-  activeSection.value = id
-  const el = document.getElementById(id)
-  if (el) {
-    const y = el.getBoundingClientRect().top + window.scrollY - 70
-    window.scrollTo({ top: y, behavior: 'smooth' })
-  }
+// Fase 2 UX — seksi punya scope. Panel operasional tidak lagi memuat
+// kebijakan/teknis; /system hanya memuat MFA/Deploy/Versi/Retensi/Demo.
+// Retensi dan Demo menyentuh data global, jadi HO-only; IT hanya read-only
+// pada Deploy & Versi.
+const isIT = computed(() => String(auth.role || '').startsWith('it_'))
+const ALL_SECTIONS = [
+  { key: 'master', id: 'sec-master', label: '🚗 Data Master', scope: 'operational' },
+  { key: 'air', id: 'sec-air', label: '🚰 Air Minum', scope: 'operational' },
+  { key: 'voucher', id: 'sec-voucher', label: '🎟️ Voucher Rekanan', scope: 'operational' },
+  { key: 'sheetsync', id: 'sec-sheetsync', label: '🔗 Sumber Sheet', scope: 'operational' },
+  { key: 'receptionist-realtime', id: 'sec-receptionist-realtime', label: '⚡ Realtime Sheet', scope: 'operational' },
+  { key: 'cabang', id: 'sec-cabang', label: '🏢 Cabang & Nomor', scope: 'operational' },
+  { key: 'branding', id: 'sec-branding', label: '🎨 Identitas', scope: 'operational' },
+  { key: 'lainnya', id: 'sec-lainnya', label: '🚗 Driver & Kendaraan', scope: 'operational' },
+  { key: 'deploy', id: 'sec-deploy', label: '🚀 Deploy', scope: 'system', itVisible: true },
+  { key: 'versi', id: 'sec-versi', label: '🏷️ Versi', scope: 'system', itVisible: true },
+  { key: 'mfa', id: 'sec-mfa', label: '🔐 MFA', scope: 'system', hoOnly: true },
+  { key: 'kepatuhan', id: 'sec-kepatuhan', label: '🗄️ Retensi (ISO)', scope: 'system', hoOnly: true },
+  { key: 'demo', id: 'sec-demo', label: '🧪 Data Demo', scope: 'system', hoOnly: true },
+]
+const SYSTEM_KEYS = ALL_SECTIONS.filter((s) => s.scope === 'system').map((s) => s.key)
+const SECTIONS = computed(() => ALL_SECTIONS.filter((s) => {
+  if (s.scope !== props.scope) return false
+  if (s.hoOnly && !auth.isHoAdmin) return false
+  if (isIT.value && !s.itVisible) return false
+  return true
+}))
+const activeTab = ref('')
+function tabFromQuery() {
+  const q = String(route.query.tab || '')
+  return SECTIONS.value.some((s) => s.key === q) ? q : (SECTIONS.value[0]?.key || '')
+}
+watch([() => route.query.tab, SECTIONS], () => { activeTab.value = tabFromQuery() }, { immediate: true })
+function selectTab(key) {
+  activeTab.value = key
+  if (route.query.tab !== key) router.replace({ query: { ...route.query, tab: key } })
 }
 
-let _secObserver = null
-onMounted(() => { load(); loadWaterNames(); loadVoucherCfg(); loadEditEnabled(); loadIdentityForm(); loadDemoStatus(); loadDeployStatus(); loadBranches(); loadDocSequences(); loadRetention(); loadDocs(); loadSheetUrls(); loadInOutMode(); loadWebhook(); if (auth.isHoAdmin) loadMfaSettings() })
 onMounted(() => {
-  // Highlight seksi aktif saat scroll (IntersectionObserver — ringan).
-  _secObserver = new IntersectionObserver((entries) => {
-    for (const en of entries) {
-      if (en.isIntersecting) activeSection.value = en.target.id
-    }
-  }, { rootMargin: '-70px 0px -60% 0px' })
-  for (const s of SECTIONS.value) {
-    const el = document.getElementById(s.id)
-    if (el) _secObserver.observe(el)
+  // Bookmark lama /settings?tab=mfa (dan tab sistem lain) diarahkan ke /system.
+  if (!isSystemScope.value && SYSTEM_KEYS.includes(String(route.query.tab || '')) && auth.isHoAdmin) {
+    router.replace({ path: '/system', query: route.query })
+    return
   }
+  if (isSystemScope.value) {
+    loadIdentityForm()
+    loadDeployStatus()
+    if (auth.isHoAdmin) { loadMfaSettings(); loadRetention(); loadDocs(); loadDemoStatus() }
+    return
+  }
+  load(); loadWaterNames(); loadVoucherCfg(); loadEditEnabled(); loadIdentityForm(); loadBranches(); loadDocSequences(); loadSheetUrls(); loadInOutMode(); loadWebhook()
 })
 </script>
 
 <template>
   <div>
-    <PageHeader icon="⚙️" title="Pengaturan" subtitle="Konfigurasi aplikasi — data master, integrasi & keamanan" />
+    <PageHeader icon="⚙️" :title="isSystemScope ? 'Sistem & Tata Kelola' : 'Pengaturan'"
+                :subtitle="isSystemScope ? 'Kebijakan, versi, dan teknis — Admin Pusat; IT read-only' : 'Konfigurasi operasional — data master, tarif & integrasi'" />
     <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : 'alert-error'">{{ msg }}</div>
     <div v-if="loading"><LoadingState :rows="4" label="Memuat pengaturan…" /></div>
     <div v-else-if="err"><ErrorState :message="err" @retry="load" /></div>
     <template v-else>
-      <!-- Peta seksi: lompat cepat tanpa scroll panjang -->
-      <nav ref="secNavEl" class="settings-nav card" aria-label="Peta pengaturan">
-        <button v-for="s in SECTIONS" :key="s.id" class="settings-nav-btn"
-                :class="{ active: activeSection === s.id }" @click="scrollToSection(s.id)">{{ s.label }}</button>
+      <!-- Peta seksi: tab, URL `?tab=` bisa di-bookmark -->
+      <nav class="settings-nav card" aria-label="Peta pengaturan">
+        <button v-for="s in SECTIONS" :key="s.key" class="settings-nav-btn"
+                :class="{ active: activeTab === s.key }" @click="selectTab(s.key)">{{ s.label }}</button>
       </nav>
 
+      <template v-if="activeTab === 'master'">
       <div id="sec-master" class="card card-pad" style="margin-bottom:16px;display:flex;align-items:center;">
         <div class="grow">
           <h3 style="margin:0;">🚗 Data Master</h3>
@@ -746,8 +768,9 @@ onMounted(() => {
           <span v-if="bulkMsg" class="alert" :class="bulkMsg.startsWith('✅') ? 'alert-success' : 'alert-error'" style="margin:0;padding:6px 10px;">{{ bulkMsg }}</span>
         </div>
       </div>
+      </template>
 
-      <div id="sec-air" class="card card-pad" style="margin-bottom:16px;">
+      <div v-if="activeTab === 'air'" id="sec-air" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🚰 Tanda Terima Air Minum</h3>
         <p class="muted" style="font-size:11px;">Nama penandatangan dokumen PDF pembelian air minum — Finance selaku <b>Menyerahkan</b> &amp; GA selaku <b>Menerima</b></p>
         <div class="form-grid" style="margin-top:12px;">
@@ -778,7 +801,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div id="sec-voucher" class="card card-pad" style="margin-bottom:16px;">
+      <div v-if="activeTab === 'voucher'" id="sec-voucher" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🎟️ Voucher BBM Rekanan</h3>
         <p class="muted" style="font-size:11px;">
           SPBU mitra memberi voucher + blanko ke driver; kantor membayar mitra per periode.
@@ -804,7 +827,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div id="sec-sheetsync" class="card card-pad" style="margin-bottom:16px;">
+      <div v-if="activeTab === 'sheetsync'" id="sec-sheetsync" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🔗 Sumber Sheet Receptionist</h3>
         <p class="muted" style="font-size:11px;">
           URL Google Sheet sumber data <b>Pelamar</b> &amp; <b>In-Out Karyawan</b> (auto-sync tiap 30 menit).
@@ -845,7 +868,7 @@ onMounted(() => {
       </div>
 
       <!-- Webhook realtime + mode in-out (v2.42) -->
-      <div id="sec-receptionist-realtime" class="card card-pad" style="margin-bottom:16px;">
+      <div v-if="activeTab === 'receptionist-realtime'" id="sec-receptionist-realtime" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">⚡ Realtime Sheet Receptionist</h3>
         <p class="muted" style="font-size:11px;">
           Data <b>Pelamar</b> &amp; <b>In-Out Karyawan</b> bisa ter-update <b>realtime</b>: Google Apps Script
@@ -883,7 +906,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div id="sec-cabang" class="card card-pad" style="margin-bottom:16px;">
+      <div v-if="activeTab === 'cabang'" id="sec-cabang" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">{{ auth.isHoAdmin ? '🏢 Cabang (Multi-Cabang)' : '🏢 Cabang Anda' }}</h3>
         <p class="muted" style="font-size:11px;">
           <template v-if="auth.isHoAdmin">
@@ -971,7 +994,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div id="sec-kepatuhan" class="card card-pad" style="margin-bottom:16px;">
+      <div v-if="activeTab === 'kepatuhan'" id="sec-kepatuhan" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🗄️ Retensi &amp; Arsip Dokumen <span class="badge" style="font-size:10px;vertical-align:middle;">Tahap 5/6 ISO · A.8.2 · ISO 15489</span></h3>
         <p class="muted" style="font-size:11px;">
           Kebijakan retensi per kelas dokumen (detail: <code>RETENTION_POLICY.md</code>).
@@ -1067,7 +1090,7 @@ onMounted(() => {
       </div>
 
       <!-- v2.112.0 — MFA TOTP (khusus Admin Pusat/HO) -->
-      <div v-if="auth.isHoAdmin" id="sec-mfa" class="card card-pad" style="margin-bottom:16px;">
+      <div v-if="activeTab === 'mfa' && auth.isHoAdmin" id="sec-mfa" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🔐 Verifikasi Dua Langkah (MFA)</h3>
         <p class="muted" style="font-size:11px;">
           Selain PIN, user memasukkan <b>kode 6 digit</b> dari aplikasi authenticator
@@ -1174,7 +1197,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div id="sec-deploy" class="card card-pad" style="margin-bottom:16px;">
+      <div v-if="activeTab === 'deploy'" id="sec-deploy" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🚀 Status Deploy <span class="badge" :class="deployBadge.cls" style="font-size:10px;vertical-align:middle;">{{ deployBadge.label }}</span></h3>
         <p class="muted" style="font-size:11px;">
           Guard deploy membandingkan versi image yang berjalan dengan versi repo
@@ -1199,7 +1222,22 @@ onMounted(() => {
         </div>
       </div>
 
-      <div id="sec-branding" class="card card-pad" style="margin-bottom:16px;">
+      <!-- Fase 2 UX — versi hanya bisa dibaca; berubah lewat rilis, bukan form. -->
+      <div v-if="activeTab === 'versi'" id="sec-versi" class="card card-pad" style="margin-bottom:16px;">
+        <h3 style="margin:0;">🏷️ Versi Sistem</h3>
+        <p class="muted" style="font-size:11px;">
+          Versi dipakai untuk stamp rilis dan guard deploy. Nilainya mengikuti
+          rilis yang berjalan dan tidak dapat diubah dari halaman ini.
+        </p>
+        <div class="form-grid" style="margin-top:12px;">
+          <div class="field">
+            <label>Versi aplikasi</label>
+            <input class="input" :value="identity.system_version || identityForm.system_version || '—'" readonly />
+          </div>
+        </div>
+      </div>
+
+      <div v-if="activeTab === 'branding'" id="sec-branding" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🏢 Identitas Perusahaan / Cabang</h3>
         <p class="muted" style="font-size:11px;">
           Variabel branding dipakai di PDF (kop surat &amp; footer), halaman login, sidebar &amp; watermark foto —
@@ -1214,7 +1252,6 @@ onMounted(() => {
             <input class="input" v-model="identityForm.company_motto" placeholder="Satu Platform, Semua Operasional" maxlength="80" />
             <span class="muted" style="font-size:10px;">Tampil di bawah nama perusahaan pada halaman login (maks. 80 karakter).</span>
           </div>
-          <div class="field"><label>Versi</label><input class="input" v-model="identityForm.system_version" placeholder="v2.20.1" /></div>
           <div class="field"><label>Alamat Kantor</label><input class="input" v-model="identityForm.company_address" placeholder="Jl. Darmo 45, Surabaya" /></div>
           <div class="field"><label>Telepon</label><input class="input" v-model="identityForm.company_phone" placeholder="031-1234567" /></div>
         </div>
@@ -1224,7 +1261,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div id="sec-lainnya" class="card card-pad" style="margin-bottom:16px;">
+      <div v-if="activeTab === 'demo' && auth.isHoAdmin" id="sec-demo" class="card card-pad" style="margin-bottom:16px;">
         <h3 style="margin:0;">🧪 Data Demo</h3>
         <p class="muted" style="font-size:11px;">
           Buat atau bersihkan data demo (rute appointment <code>DEMO-*</code> &amp; transaksi dummy) — data asli tidak terpengaruh.
@@ -1238,7 +1275,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:16px;">
+      <div v-if="activeTab === 'lainnya'" class="card" style="margin-bottom:16px;">
         <div class="row" style="padding:14px 18px 0;align-items:baseline;gap:8px;">
           <h3 style="margin:0;">👤 Driver</h3>
           <span class="muted" style="font-size:11px;">Sumber data: akun user ber-role driver</span>
@@ -1262,7 +1299,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="stat-grid">
+      <div v-if="activeTab === 'lainnya'" class="stat-grid">
         <div class="card card-pad">
           <h3>🚙 Kendaraan</h3>
           <div class="table-wrap">

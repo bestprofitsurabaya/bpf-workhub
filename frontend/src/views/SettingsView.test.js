@@ -2,13 +2,19 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import SettingsView from './SettingsView.vue'
 
-const { apiMock, authMock } = vi.hoisted(() => ({
+const { apiMock, authMock, routerMock } = vi.hoisted(() => ({
   apiMock: vi.fn(),
   authMock: { role: 'admin', isHoAdmin: true },
+  routerMock: { query: {}, replace: vi.fn() },
 }))
 vi.mock('../api', () => ({ api: apiMock }))
 // v2.37.0: SettingsView membaca auth store (Admin Pusat vs admin cabang)
 vi.mock('../stores/auth', () => ({ useAuthStore: () => authMock }))
+// Fase 2 UX — tab aktif dari query dan pindah tab memakai router.replace.
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: routerMock.query }),
+  useRouter: () => routerMock,
+}))
 // v2.112.0 — seksi MFA memakai step-up store (PIN ulang sebelum simpan/reset).
 vi.mock('../stores/stepup', () => ({ useStepupStore: () => ({ require: (fn) => fn() }) }))
 
@@ -26,7 +32,8 @@ const confirmYes = async (w) => {
   await flushPromises()
 }
 
-async function mountView() {
+async function mountView({ tab = '', scope = 'operational' } = {}) {
+  routerMock.query = tab ? { tab } : {}
   apiMock.mockImplementation((path) => {
     if (path === '/api/drivers') return Promise.resolve(DRIVERS)
     if (path === '/api/vehicles') return Promise.resolve(VEHICLES)
@@ -43,7 +50,7 @@ async function mountView() {
     }
     return Promise.resolve({ status: 'success' })
   })
-  const w = mount(SettingsView)
+  const w = mount(SettingsView, { props: { scope } })
   await flushPromises()
   return w
 }
@@ -51,13 +58,14 @@ async function mountView() {
 describe('SettingsView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    authMock.role = 'admin'
     authMock.isHoAdmin = true
     vi.stubGlobal('confirm', vi.fn(() => true))
   })
   afterEach(() => { vi.unstubAllGlobals() })
 
   it('menampilkan tabel driver, kendaraan, dan tipe BBM', async () => {
-    const w = await mountView()
+    const w = await mountView({ tab: 'lainnya' })
     expect(w.text()).toContain('RIVAN')
     expect(w.text()).toContain('Toyota')
     expect(w.text()).toContain('PERTALITE')
@@ -65,14 +73,18 @@ describe('SettingsView', () => {
   })
 
   it('tidak menampilkan label versi internal di panel operasional', async () => {
-    const w = await mountView()
-    for (const versi of ['v2.41', 'v2.42', 'v2.112.0']) {
-      expect(w.text()).not.toContain(versi)
+    for (const tab of ['master', 'air', 'voucher', 'sheetsync', 'receptionist-realtime',
+                       'cabang', 'branding', 'lainnya']) {
+      const w = await mountView({ tab })
+      for (const versi of ['v2.41', 'v2.42', 'v2.112.0']) {
+        expect(w.text()).not.toContain(versi)
+      }
+      w.unmount()
     }
   })
 
   it('v2.78.0: tabel driver read-only — tidak ada tombol tambah/nonaktifkan/hapus', async () => {
-    const w = await mountView()
+    const w = await mountView({ tab: 'lainnya' })
     // Satu sumber pengelolaan driver = Manajemen User
     expect(w.text()).toContain('Kelola di Manajemen User')
     expect(w.findAll('button').some((b) => b.text().includes('Tambah Driver'))).toBe(false)
@@ -102,29 +114,75 @@ describe('SettingsView', () => {
     expect(opts.filter((t) => t === 'AVANZA').length).toBe(1)
   })
 
-  it('peta seksi tampil & berisi 11 seksi (9 + Voucher v2.107.0 + MFA v2.112.0)', async () => {
+  it('Fase 2: /settings hanya memuat seksi operasional', async () => {
     const w = await mountView()
     const nav = w.find('.settings-nav')
     expect(nav.exists()).toBe(true)
-    // 11 = 7 lama + Realtime Sheet (v2.42.0) + Deploy (v2.98.1) + Voucher + MFA (v2.107.0).
-    expect(nav.findAll('.settings-nav-btn').length).toBe(11)
-    // Seksi realtime receptionis (v2.42.0) ada di peta & panel
-    expect(w.text()).toContain('Realtime Sheet Receptionist')
+    const labels = nav.findAll('.settings-nav-btn').map((b) => b.text())
+    expect(labels.length).toBe(8)
+    expect(labels.join(' ')).toContain('Data Master')
+    expect(labels.join(' ')).not.toContain('MFA')
+    expect(labels.join(' ')).not.toContain('Deploy')
+    expect(labels.join(' ')).not.toContain('Data Demo')
+    expect(w.text()).not.toContain('Verifikasi Dua Langkah (MFA)')
+    expect(w.text()).not.toContain('Status Deploy')
+    w.unmount()
   })
 
-  it('v2.136.3: admin cabang tidak melihat seksi MFA & tidak memanggil API global', async () => {
+  it('Fase 2: /system HO memuat kebijakan, teknis, retensi, dan demo', async () => {
+    const w = await mountView({ scope: 'system', tab: 'mfa' })
+    const labels = w.findAll('.settings-nav-btn').map((b) => b.text()).join(' ')
+    for (const label of ['MFA', 'Deploy', 'Versi', 'Retensi', 'Data Demo']) {
+      expect(labels).toContain(label)
+    }
+    expect(w.text()).toContain('Verifikasi Dua Langkah (MFA)')
+    expect(w.text()).not.toContain('Buat Akun Sekaligus')
+    w.unmount()
+  })
+
+  it('Fase 2: tab ?tab= memilih panel, tab tidak valid kembali ke panel pertama', async () => {
+    const w = await mountView({ tab: 'voucher' })
+    expect(w.text()).toContain('Voucher Rekanan')
+    expect(w.text()).not.toContain('Buat Akun Sekaligus')
+    w.unmount()
+
+    const fallback = await mountView({ tab: 'tidak-ada' })
+    expect(fallback.text()).toContain('Data Master')
+    fallback.unmount()
+  })
+
+  it('Fase 2: IT di /system hanya melihat Deploy & Versi (read-only)', async () => {
+    authMock.role = 'it_sby'
     authMock.isHoAdmin = false
-    const w = await mountView()
-    const nav = w.find('.settings-nav')
-    expect(nav.findAll('.settings-nav-btn').length).toBe(10)
-    expect(w.findAll('.settings-nav-btn').some((b) => b.text().includes('MFA'))).toBe(false)
-    expect(w.text()).not.toContain('Verifikasi Dua Langkah (MFA)')
+    const w = await mountView({ scope: 'system' })
+    const labels = w.findAll('.settings-nav-btn').map((b) => b.text()).join(' ')
+    expect(labels).toContain('Deploy')
+    expect(labels).toContain('Versi')
+    expect(labels).not.toContain('MFA')
+    expect(labels).not.toContain('Data Demo')
+    expect(labels).not.toContain('Retensi')
     expect(apiMock).not.toHaveBeenCalledWith('/api/security/mfa/settings')
+    w.unmount()
+    authMock.role = 'admin'
+  })
+
+  it('Fase 2: bookmark /settings?tab=mfa dialihkan ke /system', async () => {
+    const w = await mountView({ tab: 'mfa' })
+    expect(routerMock.replace).toHaveBeenCalledWith({ path: '/system', query: { tab: 'mfa' } })
+    w.unmount()
+  })
+
+  it('Fase 2: admin cabang tidak memanggil API global MFA/demo', async () => {
+    authMock.isHoAdmin = false
+    const w = await mountView({ scope: 'operational' })
+    expect(apiMock).not.toHaveBeenCalledWith('/api/security/mfa/settings')
+    expect(apiMock).not.toHaveBeenCalledWith('/api/demo/status')
+    w.unmount()
   })
 
   it('v2.37.0: toggle edit/hapus air minum — status nonaktif lalu PUT saat diaktifkan', async () => {
     waterEditEnabled = false
-    const w = await mountView()
+    const w = await mountView({ tab: 'air' })
     const toggle = w.find('input[type=checkbox].slider-input, .water-toggle input[type=checkbox]')
       || w.findAll('input[type=checkbox]')[0]
     expect(toggle.exists()).toBe(true)
