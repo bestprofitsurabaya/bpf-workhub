@@ -7,6 +7,26 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.138.0 — 7 Desember 2026 (Fase 2 UX: Pengaturan vs Sistem)
+
+- **Rute baru `/system`.** Kebijakan dan teknis dipisah dari operasional:
+  `/settings` kini hanya data master, tarif, integrasi, cabang, identitas, dan
+  armada. `/system` memuat MFA, Deploy, Versi, Retensi (ISO), dan Data Demo.
+- **Akses `/system`** = Admin Pusat + role IT (read-only pada Deploy/Versi).
+  Admin cabang mendapat 403 ramah; menu `Sistem & Tata Kelola` tidak tampil.
+- **Tab berbasis URL** `?tab=`. Tab aktif bisa di-bookmark; bookmark lama
+  `/settings?tab=mfa` otomatis diarahkan ke `/system?tab=mfa` untuk Admin Pusat.
+  Tab tidak dikenal kembali ke tab pertama tanpa error.
+- **Identitas vs Versi.** Input Versi dihapus dari panel Identitas operasional;
+  versi sistem kini tampil read-only di `/system?tab=versi` (berubah lewat
+  rilis, bukan form).
+- **Guard backend** untuk panel sistem: `/api/demo/*` dan
+  `/api/admin/documents` kini HO-only; `/api/admin/deploy-status` menerima
+  Admin Pusat dan IT, menolak admin cabang. Tes guard baru:
+  `tests/test_admin_system_guards.py`.
+- **Tes**: matriks tab/scope frontend (operasional, sistem HO, IT read-only,
+  redirect bookmark, fallback tab) dan guard backend 9 tes.
+
 ## v2.137.0 — 7 Desember 2026 (Fase 1 UX administrasi)
 
 - **Banner lingkup peran.** Satu banner tiga keadaan: Admin Pusat tanpa konteks
