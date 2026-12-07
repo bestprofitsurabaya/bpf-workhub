@@ -201,7 +201,7 @@ describe('SettingsView', () => {
 
   it('Fase 3B: form identitas seluruhnya punya label terprogram', async () => {
     const w = await mountView({ tab: 'branding' })
-    const controls = w.findAll('.section-card input')
+    const controls = w.findAll('.form-field input')
     expect(controls.length).toBeGreaterThanOrEqual(6)
     for (const c of controls) {
       const id = c.attributes('id')
@@ -224,6 +224,20 @@ describe('SettingsView', () => {
       const controls = w.findAll('.form-field input')
       expect(controls.length, tab).toBeGreaterThan(0)
       for (const c of controls) {
+        const id = c.attributes('id')
+        expect(id, `${tab}: ${c.html()}`).toBeTruthy()
+        expect(w.find(`label[for="${id}"]`).exists(), `${tab}: label untuk ${id}`).toBe(true)
+      }
+      w.unmount()
+    }
+  })
+
+  it('Fase 3B: panel MFA & retensi memakai DataTable dan label terprogram', async () => {
+    for (const tab of ['mfa', 'kepatuhan']) {
+      const w = await mountView({ scope: 'system', tab })
+      expect(w.findAll('.data-table').length, tab).toBeGreaterThanOrEqual(1)
+      expect(w.findAll('.section-card').length, tab).toBeGreaterThanOrEqual(1)
+      for (const c of w.findAll('.form-field input')) {
         const id = c.attributes('id')
         expect(id, `${tab}: ${c.html()}`).toBeTruthy()
         expect(w.find(`label[for="${id}"]`).exists(), `${tab}: label untuk ${id}`).toBe(true)

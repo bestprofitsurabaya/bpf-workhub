@@ -130,6 +130,29 @@ const DOCSEQ_COLUMNS = [
   { key: 'seq', label: 'Nomor Terakhir' },
   { key: 'actions', label: '' },
 ]
+const RETENTION_COLUMNS = [
+  { key: 'label', label: 'Kelas Dokumen' },
+  { key: 'retention_days', label: 'Masa Retensi' },
+  { key: 'total', label: 'Total Baris' },
+  { key: 'expired', label: 'Estimasi > Retensi' },
+  { key: 'range', label: 'Rentang Data' },
+]
+const DOC_COLUMNS = [
+  { key: 'created_at', label: 'Waktu Terbit' },
+  { key: 'doc_type', label: 'Jenis' },
+  { key: 'doc_no', label: 'No. Dokumen' },
+  { key: 'branch_code', label: 'Cabang' },
+  { key: 'signer', label: 'Penandatangan' },
+  { key: 'sha256', label: 'Hash (SHA-256)' },
+]
+const MFA_COLUMNS = [
+  { key: 'username', label: 'Username' },
+  { key: 'full_name', label: 'Nama' },
+  { key: 'role', label: 'Role' },
+  { key: 'mfa', label: 'MFA' },
+  { key: 'enrolled_at', label: 'Terdaftar' },
+  { key: 'actions', label: '' },
+]
 
 // Cabang (v2.19.2) — multi-cabang: satu instalasi, banyak cabang (DB terpisah)
 const branches = ref([])
@@ -1030,39 +1053,41 @@ watch(() => props.scope, () => loadScopeData())
         </DataTable>
       </SectionCard>
 
-      <div v-if="activeTab === 'kepatuhan'" id="sec-kepatuhan" class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">🗄️ Retensi &amp; Arsip Dokumen <span class="badge" style="font-size:10px;vertical-align:middle;">Tahap 5/6 ISO · A.8.2 · ISO 15489</span></h3>
-        <p class="muted" style="font-size:11px;">
-          Kebijakan retensi per kelas dokumen (detail: <code>RETENTION_POLICY.md</code>).
-          Baris yang lewat masa retensi dihitung dari tanggal kolom masing-masing (tanggal transaksi / dibuat).
-          <b>TIDAK ada penghapusan otomatis</b> — penghancuran data bisnis butuh persetujuan manajemen &amp; dieksekusi manual.
-          Satu-satunya tindakan di sini: <b>arsipkan audit trail</b> yang sudah lewat masa aktif (dipindah ke tabel arsip, bukan dihapus).
-        </p>
-        <div class="row" style="margin-top:10px;gap:8px;align-items:center;flex-wrap:wrap;">
+      <SectionCard v-if="activeTab === 'kepatuhan'" id="sec-kepatuhan" icon="🗄️"
+                   title="Retensi & Arsip Dokumen"
+                   description="Kebijakan retensi per kelas dokumen (detail: RETENTION_POLICY.md). Baris yang lewat masa retensi dihitung dari tanggal kolom masing-masing (tanggal transaksi / dibuat). TIDAK ada penghapusan otomatis — penghancuran data bisnis butuh persetujuan manajemen & dieksekusi manual. Satu-satunya tindakan di sini: arsipkan audit trail yang sudah lewat masa aktif (dipindah ke tabel arsip, bukan dihapus).">
+        <template #actions>
+          <StatusBadge tone="neutral" label="Tahap 5/6 ISO · A.8.2 · ISO 15489" />
           <button class="btn btn-sm" :disabled="retentionBusy" @click="loadRetention">🔄 Muat Inventaris</button>
-          <label class="muted" style="font-size:12px;">Arsipkan audit log &gt; <input type="number" min="30" v-model="archiveDays" style="width:90px;padding:3px 6px;" /> hari:</label>
+          <FormField label="Arsipkan audit log > (hari)" field-id="archive-days">
+            <template #default="{ id }">
+              <input :id="id" class="input" type="number" min="30" v-model.number="archiveDays"
+                     style="width:90px;padding:3px 6px;" />
+            </template>
+          </FormField>
           <button class="btn btn-sm" :disabled="retentionBusy" @click="archiveAuditLogs">🗜 Arsipkan Audit Trail</button>
-          <span v-if="retentionMsg" class="alert" :class="retentionMsg.startsWith('✅') ? 'alert-success' : 'alert-error'" style="margin:0;padding:6px 10px;">{{ retentionMsg }}</span>
-        </div>
-        <div class="table-wrap" style="margin-top:10px;">
-          <table class="tbl">
-            <thead><tr><th>Kelas Dokumen</th><th>Masa Retensi</th><th>Total Baris</th><th>Estimasi &gt; Retensi</th><th>Rentang Data</th></tr></thead>
-            <tbody>
-              <tr v-for="c in retentionRows" :key="c.key">
-                <td><b>{{ c.label }}</b><br><span class="muted" style="font-size:11px;">{{ c.note }}</span></td>
-                <td>{{ fmtDays(c.retention_days) }}</td>
-                <td>{{ Number(c.total || 0).toLocaleString('id-ID') }}</td>
-                <td>
-                  <span v-if="c.expired"><b style="color:#b45309;">{{ Number(c.expired).toLocaleString('id-ID') }}</b></span>
-                  <span v-else class="muted">0</span>
-                </td>
-                <td class="muted" style="font-size:11px;">{{ c.oldest ? c.oldest.slice(0, 10) : '—' }} s/d {{ c.newest ? c.newest.slice(0, 10) : '—' }}</td>
-              </tr>
-              <tr v-if="retentionBusy && !retentionRows.length"><td colspan="5" class="empty">Memuat…</td></tr>
-              <tr v-if="!retentionBusy && !retentionRows.length"><td colspan="5" class="empty">Klik “Muat Inventaris” untuk melihat status retensi.</td></tr>
-            </tbody>
-          </table>
-        </div>
+          <span v-if="retentionMsg" class="alert" role="status" aria-live="polite"
+                :class="retentionMsg.startsWith('✅') ? 'alert-success' : 'alert-error'"
+                style="margin:0;padding:6px 10px;">{{ retentionMsg }}</span>
+        </template>
+        <DataTable :columns="RETENTION_COLUMNS" :rows="retentionRows" row-key="key"
+                   :loading="retentionBusy" loading-label="Memuat inventaris retensi…"
+                   caption="Inventaris retensi dokumen">
+          <template #cell-label="{ row: c }">
+            <b>{{ c.label }}</b>
+            <div class="muted" style="font-size:11px;">{{ c.note }}</div>
+          </template>
+          <template #cell-retention_days="{ row: c }">{{ fmtDays(c.retention_days) }}</template>
+          <template #cell-total="{ row: c }">{{ Number(c.total || 0).toLocaleString('id-ID') }}</template>
+          <template #cell-expired="{ row: c }">
+            <b v-if="c.expired" style="color:var(--warning);">{{ Number(c.expired).toLocaleString('id-ID') }}</b>
+            <span v-else class="muted">0</span>
+          </template>
+          <template #cell-range="{ row: c }">
+            <span class="muted" style="font-size:11px;">{{ c.oldest ? c.oldest.slice(0, 10) : '—' }} s/d {{ c.newest ? c.newest.slice(0, 10) : '—' }}</span>
+          </template>
+          <template #empty>Klik “Muat Inventaris” untuk melihat status retensi.</template>
+        </DataTable>
         <details v-if="retention?.actions?.length" style="margin-top:8px;">
           <summary class="muted" style="font-size:12px;cursor:pointer;">Riwayat tindakan retensi ({{ retention.actions.length }})</summary>
           <div class="table-wrap" style="margin-top:6px;">
@@ -1081,21 +1106,18 @@ watch(() => props.scope, () => loadScopeData())
             </table>
           </div>
         </details>
-      </div>
+      </SectionCard>
 
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">🔏 Verifikasi &amp; Registri Dokumen <span class="badge" style="font-size:10px;vertical-align:middle;">Tahap 6/6 ISO · A.8.2</span></h3>
-        <p class="muted" style="font-size:11px;">
-          Setiap PDF resmi (Tanda Terima Air Minum, Form Permohonan Overtime, dll.) dicatat hash SHA-256-nya
-          + penandatangan + waktu terbit di registri. Unggah PDF untuk membuktikan dokumen <b>utuh</b>
-          (tidak diubah sejak diterbitkan) dan melihat siapa yang menerbitkannya.
-        </p>
-        <div class="row" style="margin-top:10px;gap:8px;align-items:center;flex-wrap:wrap;">
-          <input type="file" accept=".pdf,application/pdf" @change="onDocFile" style="font-size:12px;" />
+      <SectionCard icon="🔏" title="Verifikasi & Registri Dokumen"
+                   description="Setiap PDF resmi (Tanda Terima Air Minum, Form Permohonan Overtime, dll.) dicatat hash SHA-256-nya + penandatangan + waktu terbit di registri. Unggah PDF untuk membuktikan dokumen utuh (tidak diubah sejak diterbitkan) dan melihat siapa yang menerbitkannya.">
+        <template #actions>
+          <StatusBadge tone="neutral" label="Tahap 6/6 ISO · A.8.2" />
+          <input type="file" accept=".pdf,application/pdf" aria-label="Pilih PDF untuk diverifikasi"
+                 @change="onDocFile" style="font-size:12px;" />
           <button class="btn btn-primary btn-sm" :disabled="docVerifyBusy || !docFile" @click="verifyDoc">🔍 Verifikasi Dokumen</button>
           <button class="btn btn-sm" @click="loadDocs">🔄 Registri</button>
-        </div>
-        <div v-if="docVerifyResult" class="alert" style="margin-top:10px;"
+        </template>
+        <div v-if="docVerifyResult" class="alert" role="status" aria-live="polite" style="margin:0 0 10px;"
              :class="docVerifyResult.error ? 'alert-error' : (docVerifyResult.found ? 'alert-success' : 'alert-error')">
           <template v-if="docVerifyResult.error">❌ {{ docVerifyResult.error }}</template>
           <template v-else-if="docVerifyResult.found">
@@ -1107,60 +1129,59 @@ watch(() => props.scope, () => loadScopeData())
           </template>
           <template v-else>{{ docVerifyResult.msg }}</template>
         </div>
-        <div class="table-wrap" style="margin-top:10px;">
-          <table class="tbl">
-            <thead><tr><th>Waktu Terbit</th><th>Jenis</th><th>No. Dokumen</th><th>Cabang</th><th>Penandatangan</th><th>Hash (SHA-256)</th></tr></thead>
-            <tbody>
-              <tr v-for="doc in docs" :key="doc.id">
-                <td style="font-size:11px;">{{ fmtDT(doc.created_at) }}</td>
-                <td>{{ doc.doc_type }}</td>
-                <td><code>{{ doc.doc_no }}</code></td>
-                <td>{{ doc.branch_code || '—' }}</td>
-                <td>{{ doc.signer_name || '—' }} <span class="muted" style="font-size:11px;">({{ doc.signer_role || '—' }})</span></td>
-                <td><code style="font-size:11px;">{{ shortSha(doc.sha256) }}</code></td>
-              </tr>
-              <tr v-if="!docs.length"><td colspan="6" class="empty">Belum ada dokumen terdaftar — PDF resmi otomatis tercatat saat diunduh.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        <DataTable :columns="DOC_COLUMNS" :rows="docs" row-key="id"
+                   caption="Registri dokumen resmi">
+          <template #cell-created_at="{ row: doc }">
+            <span style="font-size:11px;">{{ fmtDT(doc.created_at) }}</span>
+          </template>
+          <template #cell-doc_no="{ row: doc }"><code>{{ doc.doc_no }}</code></template>
+          <template #cell-branch_code="{ row: doc }">{{ doc.branch_code || '—' }}</template>
+          <template #cell-signer="{ row: doc }">
+            {{ doc.signer_name || '—' }}
+            <span class="muted" style="font-size:11px;">({{ doc.signer_role || '—' }})</span>
+          </template>
+          <template #cell-sha256="{ row: doc }">
+            <code style="font-size:11px;">{{ shortSha(doc.sha256) }}</code>
+          </template>
+          <template #empty>Belum ada dokumen terdaftar — PDF resmi otomatis tercatat saat diunduh.</template>
+        </DataTable>
+      </SectionCard>
 
       <!-- v2.112.0 — MFA TOTP (khusus Admin Pusat/HO) -->
-      <div v-if="activeTab === 'mfa' && auth.isHoAdmin" id="sec-mfa" class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">🔐 Verifikasi Dua Langkah (MFA)</h3>
-        <p class="muted" style="font-size:11px;">
-          Selain PIN, user memasukkan <b>kode 6 digit</b> dari aplikasi authenticator
-          (Microsoft Authenticator, Google Authenticator, Authy, dsb.). Default: wajib untuk
-          semua role <b>kecuali marketing, ob, driver</b>. Masa tenggang mencegah lockout
-          massal saat kebijakan baru diaktifkan.
-        </p>
+      <SectionCard v-if="activeTab === 'mfa' && auth.isHoAdmin" id="sec-mfa" icon="🔐"
+                   title="Verifikasi Dua Langkah (MFA)"
+                   description="Selain PIN, user memasukkan kode 6 digit dari aplikasi authenticator (Microsoft Authenticator, Google Authenticator, Authy, dsb.). Default: wajib untuk semua role kecuali marketing, ob, driver. Masa tenggang mencegah lockout massal saat kebijakan baru diaktifkan.">
+        <template #actions>
+          <StatusBadge tone="info"
+                       :label="`Terdaftar ${mfaData?.stats?.enrolled || 0} / ${mfaData?.stats?.total || 0} user aktif`" />
+          <button class="btn btn-primary btn-sm" :disabled="mfaBusy"
+                  @click="saveMfaSettings">💾 Simpan Kebijakan MFA</button>
+        </template>
 
-        <div v-if="mfaMsg" class="alert"
+        <div v-if="mfaMsg" class="alert" role="status" aria-live="polite"
              :class="mfaMsg.startsWith('✅') ? 'alert-success' : 'alert-error'"
-             style="margin-top:8px;">{{ mfaMsg }}</div>
+             style="margin:0 0 10px;">{{ mfaMsg }}</div>
 
-        <div class="form-grid" style="margin-top:12px;">
-          <div class="field">
-            <label>Kebijakan MFA</label>
-            <select class="select" v-model="mfaCfg.policy">
-              <option value="off">Nonaktif — kill switch (tidak ada yang diminta)</option>
-              <option value="optional">Opsional — user boleh mendaftar sendiri</option>
-              <option value="required_roles">Wajib untuk role terpilih</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Masa tenggang (hari)</label>
-            <input class="input" type="number" min="0" max="365"
-                   v-model.number="mfaCfg.grace_days" />
-          </div>
+        <div class="form-grid">
+          <FormField label="Kebijakan MFA" field-id="mfa-policy">
+            <template #default="{ id }">
+              <select :id="id" class="select" v-model="mfaCfg.policy">
+                <option value="off">Nonaktif — kill switch (tidak ada yang diminta)</option>
+                <option value="optional">Opsional — user boleh mendaftar sendiri</option>
+                <option value="required_roles">Wajib untuk role terpilih</option>
+              </select>
+            </template>
+          </FormField>
+          <FormField label="Masa tenggang (hari)" field-id="mfa-grace"
+                     hint="Hanya berlaku untuk kebijakan Wajib: user yang belum mendaftar masih bisa login sampai tenggang habis. Set 0 untuk menegakkan segera.">
+            <template #default="{ id, describedby }">
+              <input :id="id" :aria-describedby="describedby" class="input" type="number" min="0" max="365"
+                     v-model.number="mfaCfg.grace_days" />
+            </template>
+          </FormField>
         </div>
-        <p class="muted" style="font-size:11px;">
-          Masa tenggang hanya berlaku untuk kebijakan <b>Wajib</b>: user yang belum
-          mendaftar masih bisa login sampai tenggang habis, lalu wajib mendaftar saat login.
-          Set <b>0</b> untuk menegakkan segera.
-          <span v-if="mfaData?.grace_days_left > 0">
-            Sisa: <b>{{ Math.ceil(mfaData.grace_days_left) }} hari</b>.
-          </span>
+        <p v-if="mfaData?.grace_days_left > 0" class="muted" style="font-size:11px;margin:6px 0 0;">
+          Sisa masa tenggang: <b>{{ Math.ceil(mfaData.grace_days_left) }} hari</b>.
         </p>
 
         <div v-if="mfaCfg.policy === 'required_roles'" style="margin-top:10px;">
@@ -1180,58 +1201,35 @@ watch(() => props.scope, () => loadScopeData())
           </p>
         </div>
 
-        <div class="row" style="justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap;">
-          <span class="muted" style="font-size:11px;">
-            Terdaftar: <b>{{ mfaData?.stats?.enrolled || 0 }}</b> /
-            {{ mfaData?.stats?.total || 0 }} user aktif
-          </span>
-          <button class="btn btn-primary btn-sm" :disabled="mfaBusy"
-                  @click="saveMfaSettings">💾 Simpan Kebijakan MFA</button>
-        </div>
-
         <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px;">
           <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <b style="font-size:12px;">Status per user</b>
             <input class="input" style="max-width:240px;" v-model="mfaSearch"
-                   placeholder="Cari username / nama / role…" />
+                   aria-label="Cari user MFA" placeholder="Cari username / nama / role…" />
           </div>
-          <div class="table-wrap" style="margin-top:8px;max-height:340px;overflow:auto;">
-            <table class="tbl" style="font-size:12px;width:100%;">
-              <thead>
-                <tr>
-                  <th>Username</th><th>Nama</th><th>Role</th>
-                  <th>MFA</th><th>Terdaftar</th><th></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="u in mfaUsersFiltered" :key="u.username">
-                  <td><code>{{ u.username }}</code></td>
-                  <td>{{ u.full_name }}</td>
-                  <td>{{ u.role }}</td>
-                  <td>
-                    <span :style="{ color: u.mfa_enabled ? '#059669' : '#94a3b8' }">
-                      {{ u.mfa_enabled ? '✅ Aktif' : '—' }}
-                    </span>
-                  </td>
-                  <td class="muted">{{ u.mfa_enrolled_at ? fmtDT(u.mfa_enrolled_at) : '—' }}</td>
-                  <td style="text-align:right;">
-                    <button class="btn btn-sm" :disabled="mfaBusy || !u.mfa_enabled"
-                            @click="resetMfaUser(u.username)">Reset</button>
-                  </td>
-                </tr>
-                <tr v-if="!mfaUsersFiltered.length">
-                  <td colspan="6" class="muted" style="text-align:center;">Tidak ada user.</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <DataTable :columns="MFA_COLUMNS" :rows="mfaUsersFiltered" row-key="username"
+                     table-class="tbl mfa-table" caption="Status MFA per user">
+            <template #cell-username="{ row: u }"><code>{{ u.username }}</code></template>
+            <template #cell-mfa="{ row: u }">
+              <StatusBadge :tone="u.mfa_enabled ? 'success' : 'neutral'"
+                           :label="u.mfa_enabled ? '✅ Aktif' : '—'" />
+            </template>
+            <template #cell-enrolled_at="{ row: u }">
+              <span class="muted">{{ u.mfa_enrolled_at ? fmtDT(u.mfa_enrolled_at) : '—' }}</span>
+            </template>
+            <template #cell-actions="{ row: u }">
+              <button class="btn btn-sm" :disabled="mfaBusy || !u.mfa_enabled"
+                      @click="resetMfaUser(u.username)">Reset</button>
+            </template>
+            <template #empty>Tidak ada user.</template>
+          </DataTable>
           <p class="muted" style="font-size:10px;margin-top:6px;">
             Reset menghapus rahasia TOTP &amp; kode pemulihan user. Gunakan bila user
             kehilangan ponsel dan kode pemulihan. Tindakan ini memerlukan PIN ulang
             (step-up) dan tercatat di Audit Log.
           </p>
         </div>
-      </div>
+      </SectionCard>
 
       <SectionCard v-if="activeTab === 'deploy'" id="sec-deploy" icon="🚀" title="Status Deploy"
                    description="Guard deploy membandingkan versi image yang berjalan dengan versi repo (CHANGELOG.md). Bila repo lebih baru, server menolak request non-health dengan 503 sampai image di-rebuild — mencegah perilaku lama tetap melayani pengguna.">
