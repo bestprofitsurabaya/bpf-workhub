@@ -72,6 +72,15 @@ describe('UsersView', () => {
     expect(w.text()).toContain('GA Satu')
   })
 
+  it('form tambah user memakai FormField dengan label terhubung', async () => {
+    const w = await mountView()
+    await w.findAll('button').find((b) => b.text().includes('Tambah User')).trigger('click')
+    await flushPromises()
+    expect(w.findAll('.form-field').length).toBeGreaterThanOrEqual(3)
+    expect(w.find('.form-field label[for]').exists()).toBe(true)
+    expect(w.find('.form-field input[id]').exists()).toBe(true)
+  })
+
   it('toggle aktif TIDAK mengirim field pin (PIN user dipertahankan)', async () => {
     const w = await mountView()
     const rows = w.findAll('tbody tr')

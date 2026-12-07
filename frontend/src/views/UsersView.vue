@@ -9,6 +9,7 @@ import PageHeader from '../components/PageHeader.vue'
 import FilterBar from '../components/FilterBar.vue'
 import DataTable from '../components/DataTable.vue'
 import StatusBadge from '../components/StatusBadge.vue'
+import FormField from '../components/FormField.vue'
 
 const auth = useAuthStore()
 const users = ref([])
@@ -461,19 +462,29 @@ onMounted(load)
     <!-- Modal: Add/Edit User -->
     <Modal v-if="showForm" :title="form.username ? '✏️ Edit User' : '➕ Tambah User'" @close="showForm = false">
       <div class="form-grid">
-        <div class="field"><label>Username *</label><input class="input" v-model="form.username" required placeholder=" huruf kecil, tanpa spasi" />
-          <div class="muted" style="font-size:11px;">{{ usernameHint }}</div>
-        </div>
-        <div class="field"><label>Nama Lengkap *</label><input class="input" v-model="form.full_name" required />
-          <div v-if="isDriverRole(form.role)" class="muted" style="font-size:11px;">Nama ini otomatis menjadi nama driver; username menjadi identitas driver (huruf besar).</div>
-        </div>
+        <FormField label="Username" required field-id="user-username" :hint="usernameHint">
+          <template #default="{ id, describedby }">
+            <input :id="id" :aria-describedby="describedby" class="input" v-model="form.username"
+                   required placeholder=" huruf kecil, tanpa spasi" />
+          </template>
+        </FormField>
+        <FormField label="Nama Lengkap" required field-id="user-fullname"
+                   :hint="isDriverRole(form.role) ? 'Nama ini otomatis menjadi nama driver; username menjadi identitas driver (huruf besar).' : ''">
+          <template #default="{ id, describedby }">
+            <input :id="id" :aria-describedby="describedby" class="input" v-model="form.full_name" required />
+          </template>
+        </FormField>
         <div class="field"><label>Role *</label>
           <select class="select" v-model="form.role"><option v-for="r in ROLES" :key="r[0]" :value="r[0]">{{ r[1] }}</option></select>
         </div>
-        <div class="field"><label>PIN {{ form.username && !form.pin ? '(kosong = tidak diubah)' : '(wajib untuk akun baru)' }}</label>
-          <input class="input" v-model="form.pin" maxlength="6" inputmode="numeric" placeholder="6 digit, bukan 123456" />
-          <div v-if="form.pin && form.pin.length < 6" class="muted" style="font-size:11px;color:#dc2626;">PIN harus 6 digit</div>
-        </div>
+        <FormField :label="`PIN ${form.username && !form.pin ? '(kosong = tidak diubah)' : '(wajib untuk akun baru)'}`"
+                   field-id="user-pin"
+                   :error="form.pin && form.pin.length < 6 ? 'PIN harus 6 digit' : ''">
+          <template #default="{ id, describedby }">
+            <input :id="id" :aria-describedby="describedby" class="input" v-model="form.pin"
+                   maxlength="6" inputmode="numeric" placeholder="6 digit, bukan 123456" />
+          </template>
+        </FormField>
         <div class="field"><label>Tim Marketing</label><input class="input" v-model="form.team_name" placeholder="mis. Tim Yusie" /></div>
         <div class="field"><label>Cabang</label>
           <select class="select" v-model="form.branch_code">
