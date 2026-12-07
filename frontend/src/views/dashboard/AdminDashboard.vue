@@ -56,6 +56,23 @@ const cards = computed(() => {
   return c.filter((x) => x.roles.includes(auth.role))
 })
 
+// Fase 1 UI/UX — beranda tugas administrasi, bukan hanya angka transaksi.
+const adminTasks = computed(() => {
+  if (auth.role !== 'admin') return []
+  const list = [
+    { key: 'users', icon: '👥', label: 'Kelola User', hint: 'Akun, role, dan reset PIN', to: '/users' },
+    { key: 'settings', icon: '⚙️', label: 'Pengaturan', hint: 'Data master, tarif, integrasi', to: '/settings' },
+    { key: 'access', icon: '🛂', label: 'Review Akses', hint: 'Tinjau akun basi/nonaktif', to: '/access-review', hoOnly: true },
+    { key: 'audit', icon: '📝', label: 'Audit Log', hint: 'Jejak aktivitas & bukti audit', to: '/logs', hoOnly: true },
+  ]
+  return list.filter((t) => !t.hoOnly || auth.isHoAdmin)
+})
+const scopeLabel = computed(() => (auth.isHoAdmin ? 'Admin Pusat' : 'Admin Cabang'))
+function openAdminTask(t) {
+  markFirstAction(`admin:${t.key}`)
+  if (t.to) router.push(t.to)
+}
+
 // ============================================================
 // P2 UI/UX — "Perlu Tindakan Hari Ini"
 // ============================================================
@@ -658,6 +675,9 @@ watch(queueTab, (tab) => {
   <div>
     <PageHeader :icon="auth.meta?.icon || ''" :title="`Selamat datang, ${auth.user?.full_name || auth.user?.user_name}`" :subtitle="`Dashboard ${auth.meta?.label} · data transaksi & klaim BBM terkini`">
       <span class="role-chip" :style="{ background: auth.meta?.color }">{{ auth.meta?.label }}</span>
+      <span v-if="auth.role === 'admin'" class="role-chip" style="background:#334155;">
+        {{ auth.isHoAdmin ? '🛡 Admin Pusat' : '🔒 Admin Cabang' }}
+      </span>
     </PageHeader>
 
     <div v-if="loading" class="empty">⏳ Memuat data…</div>
@@ -688,6 +708,22 @@ watch(queueTab, (tab) => {
       <div class="stat-grid">
         <StatCard v-for="c in cards" :key="c.label" :icon="c.icon" :label="c.label" :value="c.value" :color="c.color" :sub="c.sub" />
       </div>
+
+      <!-- Fase 1 UI/UX — pintu masuk tugas administrasi yang sering dipakai. -->
+      <section v-if="adminTasks.length" class="admin-tasks" style="margin-top:18px;">
+        <h2 class="sec-title" style="margin-top:0;">🧭 Tugas Administrasi</h2>
+        <div class="action-grid">
+          <button v-for="t in adminTasks" :key="t.key" type="button" class="task-card"
+                  :aria-label="t.label" @click="openAdminTask(t)">
+            <span class="action-ico" aria-hidden="true">{{ t.icon }}</span>
+            <span>
+              <span class="action-label">{{ t.label }}</span>
+              <span class="action-hint">{{ t.hint }}</span>
+            </span>
+            <span class="task-arrow" aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
 
       <!-- Pusat (v2.114.0) — antrean kerja lintas cabang untuk Admin Pusat -->
       <div v-if="isHoAdmin" class="card card-pad" style="margin-top:18px;">
@@ -1227,6 +1263,18 @@ watch(queueTab, (tab) => {
 .action-label { grid-area: label; font-weight: 700; font-size: 12.5px; }
 .action-hint { grid-area: hint; font-size: 10.5px; color: var(--text-3); }
 .action-clear { display: flex; flex-direction: column; gap: 3px; border-left: 4px solid var(--success); margin-bottom: 18px; }
+/* Fase 1 UI/UX — kartu tugas administrasi (bukan antrean berangka). */
+.task-card {
+  display: flex; align-items: center; gap: 10px; text-align: left;
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 4px solid var(--primary); border-radius: 12px;
+  padding: 12px 14px; color: var(--text); font-family: inherit;
+  box-shadow: var(--shadow); transition: transform .15s, border-color .15s;
+}
+.task-card:hover { transform: translateY(-2px); border-color: var(--primary); }
+.task-card .action-label { display: block; }
+.task-card .action-hint { display: block; margin-top: 2px; }
+.task-arrow { margin-left: auto; color: var(--text-3); font-weight: 700; }
 .help-details { margin-top: 18px; }
 .help-details summary { cursor: pointer; font-weight: 700; font-size: 13px; }
 

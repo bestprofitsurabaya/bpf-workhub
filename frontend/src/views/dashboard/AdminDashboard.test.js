@@ -85,11 +85,11 @@ function mockApi() {
   })
 }
 
-async function mountWith(role, userName = role) {
+async function mountWith(role, userName = role, extra = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
-  auth.user = { role, full_name: 'User ' + role, user_name: userName }
+  auth.user = { role, full_name: 'User ' + role, user_name: userName, ...extra }
   mockApi()
   const w = mount(AdminDashboard, {
     global: {
@@ -113,6 +113,37 @@ const confirmYes = async (w) => {
 describe('AdminDashboard', () => {
   beforeEach(() => { vi.clearAllMocks();  })
   afterEach(() => { vi.unstubAllGlobals() })
+
+  it('Admin Pusat melihat chip lingkup & tugas administrasi lintas cabang', async () => {
+    const w = await mountWith('admin', 'admin')
+    const tasks = w.find('.admin-tasks')
+    expect(tasks.exists()).toBe(true)
+    const t = tasks.text()
+    for (const label of ['Kelola User', 'Pengaturan', 'Review Akses', 'Audit Log']) {
+      expect(t).toContain(label)
+    }
+    expect(w.text()).toContain('Admin Pusat')
+    w.unmount()
+  })
+
+  it('admin cabang melihat tugas cabang tanpa menu HO', async () => {
+    const w = await mountWith('admin', 'admin_sby', { is_ho_admin: false, branch_name: 'Surabaya' })
+    const tasks = w.find('.admin-tasks')
+    expect(tasks.exists()).toBe(true)
+    expect(tasks.text()).toContain('Kelola User')
+    expect(tasks.text()).toContain('Pengaturan')
+    expect(tasks.text()).not.toContain('Review Akses')
+    expect(tasks.text()).not.toContain('Audit Log')
+    expect(w.text()).toContain('Admin Cabang')
+    w.unmount()
+  })
+
+  it('role GA tidak melihat tugas administrasi', async () => {
+    const w = await mountWith('ga')
+    expect(w.find('.admin-tasks').exists()).toBe(false)
+    expect(w.text()).not.toContain('Tugas Administrasi')
+    w.unmount()
+  })
 
   it('role ga melihat kartu statistik GA + antrean GA dengan tombol aksi', async () => {
     const w = await mountWith('ga')
