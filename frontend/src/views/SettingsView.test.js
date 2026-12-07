@@ -64,6 +64,13 @@ describe('SettingsView', () => {
     expect(w.text()).toContain('Aktif')
   })
 
+  it('tidak menampilkan label versi internal di panel operasional', async () => {
+    const w = await mountView()
+    for (const versi of ['v2.41', 'v2.42', 'v2.112.0']) {
+      expect(w.text()).not.toContain(versi)
+    }
+  })
+
   it('v2.78.0: tabel driver read-only — tidak ada tombol tambah/nonaktifkan/hapus', async () => {
     const w = await mountView()
     // Satu sumber pengelolaan driver = Manajemen User

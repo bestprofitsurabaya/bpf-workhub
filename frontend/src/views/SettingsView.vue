@@ -805,7 +805,7 @@ onMounted(() => {
       </div>
 
       <div id="sec-sheetsync" class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">🔗 Sumber Sheet Receptionist <span class="badge badge-blue" style="font-size:10px;vertical-align:middle;">v2.41</span></h3>
+        <h3 style="margin:0;">🔗 Sumber Sheet Receptionist</h3>
         <p class="muted" style="font-size:11px;">
           URL Google Sheet sumber data <b>Pelamar</b> &amp; <b>In-Out Karyawan</b> (auto-sync tiap 30 menit).
           Bila sheet dibuat <i>privat</i>, deploy Google Apps Script Web App (JSON <code>{"rows": [...]}</code>)
@@ -846,7 +846,7 @@ onMounted(() => {
 
       <!-- Webhook realtime + mode in-out (v2.42) -->
       <div id="sec-receptionist-realtime" class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">⚡ Realtime Sheet Receptionist <span class="badge badge-blue" style="font-size:10px;vertical-align:middle;">v2.42</span></h3>
+        <h3 style="margin:0;">⚡ Realtime Sheet Receptionist</h3>
         <p class="muted" style="font-size:11px;">
           Data <b>Pelamar</b> &amp; <b>In-Out Karyawan</b> bisa ter-update <b>realtime</b>: Google Apps Script
           (trigger <code>onEdit</code>) mendorong setiap edit langsung ke aplikasi lewat webhook di bawah —
@@ -1068,9 +1068,7 @@ onMounted(() => {
 
       <!-- v2.112.0 — MFA TOTP (khusus Admin Pusat/HO) -->
       <div v-if="auth.isHoAdmin" id="sec-mfa" class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0;">🔐 Verifikasi Dua Langkah (MFA)
-          <span class="badge badge-blue" style="font-size:10px;vertical-align:middle;">v2.112.0</span>
-        </h3>
+        <h3 style="margin:0;">🔐 Verifikasi Dua Langkah (MFA)</h3>
         <p class="muted" style="font-size:11px;">
           Selain PIN, user memasukkan <b>kode 6 digit</b> dari aplikasi authenticator
           (Microsoft Authenticator, Google Authenticator, Authy, dsb.). Default: wajib untuk
