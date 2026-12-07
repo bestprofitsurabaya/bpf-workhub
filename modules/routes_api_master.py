@@ -6,7 +6,7 @@ from modules.helpers import (log_activity_async, resolve_user_pin,
                              role_required, login_required, random_strong_pin,
                              validate_new_pin)
 from modules.pin_security import stored_pin, is_pin_hash  # v2.74.0 pentest hardening
-from modules.admin_scope import is_ho_admin  # v2.37.0: admin per-cabang
+from modules.admin_scope import is_ho_admin, ho_only  # v2.37.0: admin per-cabang
 from modules.driver_identity import (
     sync_driver_for_user, audit_driver_identity, driver_ref_counts,
     ensure_driver_user_schema, DRIVER_ROLES,
@@ -847,6 +847,7 @@ def register_master_api(app):
 
     @app.route('/api/demo/status')
     @role_required(['admin'])
+    @ho_only
     def api_demo_status():
         """Status data demo: jumlah appointment rute demo & transaksi dummy."""
         try:
@@ -871,6 +872,7 @@ def register_master_api(app):
 
     @app.route('/api/demo/seed', methods=['POST'])
     @role_required(['admin'])
+    @ho_only
     def api_demo_seed():
         """Buat data demo (idempoten): scope routes / transactions / all."""
         try:
@@ -910,6 +912,7 @@ def register_master_api(app):
 
     @app.route('/api/demo/clean', methods=['POST'])
     @role_required(['admin'])
+    @ho_only
     def api_demo_clean():
         """Bersihkan data demo: scope routes / transactions / all (idempoten)."""
         try:

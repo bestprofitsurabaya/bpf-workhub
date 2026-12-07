@@ -13,6 +13,7 @@ from flask import jsonify, request, session
 
 from modules import doc_integrity as di
 from modules.helpers import role_required, log_activity_async, client_ip
+from modules.admin_scope import ho_only
 
 # Batas unggahan verifikasi: 20 MB (PDF foto tinggi bisa beberapa MB).
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -54,6 +55,7 @@ def register_document_routes(app):
 
     @app.route('/api/admin/documents')
     @role_required(['admin'])
+    @ho_only
     def api_admin_documents():
         """Daftar registri dokumen (terbaru dulu), filter doc_type/q."""
         q = str(request.args.get('q', '') or '').strip()

@@ -169,6 +169,8 @@ def _client(monkeypatch, role='admin'):
         with client.session_transaction() as s:
             s['user_role'] = role
             s['full_name'] = 'Admin Test'
+            if role == 'admin':
+                s['user_name'] = 'admin'  # Fase 2: registri dokumen kini HO-only
     return client
 
 

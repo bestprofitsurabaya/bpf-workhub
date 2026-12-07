@@ -170,8 +170,16 @@ def register_health_routes(app):
         return jsonify(health_payload(branches=want_branches))
 
     @app.route('/api/admin/deploy-status')
-    @role_required(['admin'])
+    @role_required(['admin', 'it_sby', 'it_hu', 'it_jkt2', 'it_bdg', 'it_smg',
+                    'it_mlg', 'it_mdn', 'it_bjm', 'it_plm', 'it_lpg'])
     def api_admin_deploy_status():
-        """Status guard deploy untuk halaman Pengaturan (admin)."""
+        """Status guard deploy: Admin Pusat dan IT (read-only).
+
+        Fase 2 UX — halaman /system hanya untuk Admin Pusat; role IT boleh
+        membuka tab Deploy/Versi sebagai informasi, tanpa aksi tulis.
+        """
+        from modules.admin_scope import is_ho_admin, scope_denied_response
+        if session.get('user_role') == 'admin' and not is_ho_admin():
+            return scope_denied_response()
         from modules.deploy_guard import status_dict
         return jsonify(status_dict())
