@@ -105,6 +105,26 @@ describe('AccessReviewView', () => {
     })
   })
 
+  it('memakai FilterBar, DataTable, dan StatusBadge standar', async () => {
+    const w = await mountView()
+    expect(w.find('.filter-bar').exists()).toBe(true)
+    expect(w.find('.data-table').exists()).toBe(true)
+    expect(w.findAll('.status-badge').length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('reset filter mengembalikan seluruh akun', async () => {
+    const w = await mountView()
+    await w.findAll('select')[0].setValue('stale')
+    await flushPromises()
+    expect(w.text()).not.toContain('ga_sby')
+
+    const reset = w.findAll('button').find((b) => b.text() === 'Reset')
+    expect(reset).toBeTruthy()
+    await reset.trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('ga_sby')
+  })
+
   it('export CSV membuka URL download', async () => {
     const w = await mountView()
     const orig = window.location.href

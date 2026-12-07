@@ -3,10 +3,11 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import Modal from '../components/Modal.vue'
 import StatCard from '../components/StatCard.vue'
-import LoadingState from '../components/LoadingState.vue'
-import ErrorState from '../components/ErrorState.vue'
 import PageHeader from '../components/PageHeader.vue'
-import Pager from '../components/Pager.vue'
+import SectionCard from '../components/SectionCard.vue'
+import FilterBar from '../components/FilterBar.vue'
+import DataTable from '../components/DataTable.vue'
+import StatusBadge from '../components/StatusBadge.vue'
 
 const loading = ref(true)
 const err = ref('')
@@ -22,8 +23,8 @@ const filterBranch = ref('')
 const showDeactivate = ref(null)   // user yang akan dinonaktifkan
 const branches = ref([])
 
-const ACCOUNT_BADGE = {
-  ok: 'badge-green', stale: 'badge-amber', never_login: 'badge-red', inactive: 'badge-gray',
+const ACCOUNT_TONE = {
+  ok: 'success', stale: 'warning', never_login: 'danger', inactive: 'neutral',
 }
 const ACCOUNT_ICON = {
   ok: '🟢', stale: '🟡', never_login: '🔴', inactive: '⚪',
@@ -31,6 +32,14 @@ const ACCOUNT_ICON = {
 const ACCOUNT_LABEL = {
   ok: 'OK', stale: 'Basi', never_login: 'Belum Login', inactive: 'Nonaktif',
 }
+const COLUMNS = [
+  { key: 'user', label: 'User' },
+  { key: 'role', label: 'Role' },
+  { key: 'branch', label: 'Cabang' },
+  { key: 'status', label: 'Status Akun' },
+  { key: 'last', label: 'Terakhir Login' },
+  { key: 'actions', label: 'Aksi', width: '120px' },
+]
 
 const ROLES = [
   ['admin', '🛡️ Admin'], ['ga', '🧾 GA'], ['finance', '💰 Finance'],
@@ -76,6 +85,12 @@ const page = ref(1)
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredUsers.value.length / PER_PAGE)))
 const pagedUsers = computed(() => filteredUsers.value.slice((page.value - 1) * PER_PAGE, page.value * PER_PAGE))
 watch([search, filterStatus, filterRole, filterBranch], () => { page.value = 1 })
+
+const hasActiveFilter = computed(() =>
+  !!search.value || !!filterStatus.value || !!filterRole.value || !!filterBranch.value)
+function resetFilters() {
+  search.value = ''; filterStatus.value = ''; filterRole.value = ''; filterBranch.value = ''
+}
 
 async function load() {
   loading.value = true; err.value = ''
@@ -137,18 +152,16 @@ onMounted(load)
       <button class="btn" :disabled="busy" @click="exportCsv" title="Unduh CSV untuk arsip triwulanan">📥 Export CSV</button>
       <button class="btn btn-primary" :disabled="busy" @click="completeReview">✔️ Tandai Review Selesai</button>
     </PageHeader>
-    <div class="card card-pad" style="margin-bottom:16px;">
-      <p class="muted" style="font-size:11px;margin-top:0;">
-          Review hak akses triwulanan (ISO/IEC 27001 A.5.15 · A.8.2 · A.8.3) — akun <b>Basi</b> =
-          tidak login &gt; {{ staleDays }} hari · <b>Belum Login</b> = aktif tapi belum pernah masuk.
-        </p>
-        <p v-if="review.last_at" class="muted" style="font-size:11px;">
-          📌 Review terakhir: <b>{{ review.last_by || '—' }}</b> · {{ review.last_at }}
-        </p>
-        <p v-else class="muted" style="font-size:11px;">📌 Belum pernah ada review tercatat.</p>
-      </div>
+    <SectionCard icon="📌" title="Review triwulanan (ISO/IEC 27001)"
+                 :description="`Akun Basi = tidak login > ${staleDays} hari · Belum Login = aktif tapi belum pernah masuk.`">
+      <p v-if="review.last_at" class="muted" style="font-size:11px;margin:0;">
+        Review terakhir: <b>{{ review.last_by || '—' }}</b> · {{ review.last_at }}
+      </p>
+      <p v-else class="muted" style="font-size:11px;margin:0;">Belum pernah ada review tercatat.</p>
+    </SectionCard>
 
-      <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : 'alert-error'" style="margin-bottom:16px;">{{ msg }}</div>
+    <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : 'alert-error'"
+         style="margin-bottom:16px;" role="status" aria-live="polite">{{ msg }}</div>
 
     <div class="stat-grid" style="margin-bottom:16px;">
       <StatCard icon="👥" label="Total User" :value="summary.total" color="#2563eb" />
@@ -159,66 +172,65 @@ onMounted(load)
       <StatCard icon="🔴" label="Belum Login" :value="summary.never_login" color="#dc2626" />
     </div>
 
-    <div class="card card-pad" style="margin-bottom:16px;">
-      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
-        <input class="input" v-model="search" placeholder="🔍 Cari username / nama..." style="min-width:200px;flex:1;" />
-        <select class="select" v-model="filterStatus" style="min-width:150px;">
-          <option value="">Semua Status</option>
-          <option value="ok">🟢 OK</option>
-          <option value="stale">🟡 Basi</option>
-          <option value="never_login">🔴 Belum Login</option>
-          <option value="inactive">⚪ Nonaktif</option>
-        </select>
-        <select class="select" v-model="filterRole" style="min-width:140px;">
-          <option value="">Semua Role</option>
-          <option v-for="r in ROLES" :key="r[0]" :value="r[0]">{{ r[1] }}</option>
-        </select>
-        <select class="select" v-model="filterBranch" style="min-width:150px;" v-if="branches.length">
-          <option value="">Semua Cabang</option>
-          <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }}</option>
-        </select>
-        <span class="muted" style="font-size:12px;">{{ filteredUsers.length }} akun</span>
-      </div>
-    </div>
+    <FilterBar :result-count="filteredUsers.length" unit="akun" :show-reset="hasActiveFilter"
+               @reset="resetFilters">
+      <input class="input" v-model="search" placeholder="🔍 Cari username / nama..."
+             aria-label="Cari username atau nama" style="min-width:200px;flex:1;" />
+      <select class="select" v-model="filterStatus" aria-label="Filter status akun" style="min-width:150px;">
+        <option value="">Semua Status</option>
+        <option value="ok">🟢 OK</option>
+        <option value="stale">🟡 Basi</option>
+        <option value="never_login">🔴 Belum Login</option>
+        <option value="inactive">⚪ Nonaktif</option>
+      </select>
+      <select class="select" v-model="filterRole" aria-label="Filter role" style="min-width:140px;">
+        <option value="">Semua Role</option>
+        <option v-for="r in ROLES" :key="r[0]" :value="r[0]">{{ r[1] }}</option>
+      </select>
+      <select class="select" v-model="filterBranch" aria-label="Filter cabang"
+              style="min-width:150px;" v-if="branches.length">
+        <option value="">Semua Cabang</option>
+        <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }}</option>
+      </select>
+    </FilterBar>
 
-    <div v-if="loading"><LoadingState :rows="4" label="Memuat review akses…" /></div>
-    <div v-else-if="err"><ErrorState :message="err" @retry="load" /></div>
-    <div v-else class="card">
-      <div class="table-wrap">
-        <table class="tbl">
-          <thead>
-            <tr>
-              <th>User</th><th>Role</th><th>Cabang</th>
-              <th>Status Akun</th><th>Terakhir Login</th><th style="min-width:120px;">Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="u in pagedUsers" :key="u.id" :class="{ 'row-inactive': !u.is_active }">
-              <td><b>{{ u.full_name }}</b><div class="muted" style="font-size:11px;">{{ u.username }}</div></td>
-              <td>{{ u.role_label }}</td>
-              <td><span class="badge badge-blue" v-if="u.branch_code">{{ branchName(u.branch_code) }}</span><span v-else class="muted">—</span></td>
-              <td>
-                <span class="badge" :class="ACCOUNT_BADGE[u.account_status]">
-                  {{ ACCOUNT_ICON[u.account_status] }} {{ ACCOUNT_LABEL[u.account_status] }}
-                </span>
-              </td>
-              <td class="muted" style="font-size:12px;">{{ fmtLast(u) }}</td>
-              <td style="white-space:nowrap;">
-                <button v-if="u.is_active && u.account_status !== 'ok'"
-                        class="btn btn-sm btn-danger" :disabled="busy"
-                        @click="openDeactivate(u)" title="Nonaktifkan akun (A.8.3)">🚫 Nonaktifkan</button>
-                <span v-else class="muted" style="font-size:11px;">—</span>
-              </td>
-            </tr>
-            <tr v-if="!filteredUsers.length"><td colspan="6" class="empty">Tidak ada akun ditemukan.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <Pager v-model:page="page" :page-count="pageCount" :total="filteredUsers.length" unit="akun" />
-      <div class="muted" style="font-size:11px;padding:10px 14px;">
-        💡 Akun <b>Basi</b> &amp; <b>Belum Login</b> adalah kandidat pencabutan akses (A.8.3) —
-        verifikasi ke pemilik divisi sebelum menonaktifkan.
-      </div>
+    <div class="card">
+      <DataTable :columns="COLUMNS" :rows="pagedUsers" row-key="id"
+                 :loading="loading" :error="err" loading-label="Memuat review akses…"
+                 :page="page" :page-count="pageCount" :total="filteredUsers.length" unit="akun"
+                 :row-class="(u) => (u.is_active ? '' : 'row-inactive')"
+                 caption="Daftar akun dan status review akses"
+                 @retry="load" @update:page="page = $event">
+        <template #cell-user="{ row: u }">
+          <b>{{ u.full_name }}</b><div class="muted" style="font-size:11px;">{{ u.username }}</div>
+        </template>
+        <template #cell-role="{ row: u }">{{ u.role_label }}</template>
+        <template #cell-branch="{ row: u }">
+          <StatusBadge v-if="u.branch_code" tone="info" :label="branchName(u.branch_code)" />
+          <span v-else class="muted">—</span>
+        </template>
+        <template #cell-status="{ row: u }">
+          <StatusBadge :tone="ACCOUNT_TONE[u.account_status]"
+                       :icon="ACCOUNT_ICON[u.account_status]"
+                       :label="ACCOUNT_LABEL[u.account_status]" />
+        </template>
+        <template #cell-last="{ row: u }">
+          <span class="muted" style="font-size:12px;">{{ fmtLast(u) }}</span>
+        </template>
+        <template #cell-actions="{ row: u }">
+          <span style="white-space:nowrap;">
+            <button v-if="u.is_active && u.account_status !== 'ok'"
+                    class="btn btn-sm btn-danger" :disabled="busy"
+                    @click="openDeactivate(u)" title="Nonaktifkan akun (A.8.3)">🚫 Nonaktifkan</button>
+            <span v-else class="muted" style="font-size:11px;">—</span>
+          </span>
+        </template>
+        <template #empty>Tidak ada akun ditemukan.</template>
+        <template #footer>
+          💡 Akun <b>Basi</b> &amp; <b>Belum Login</b> adalah kandidat pencabutan akses (A.8.3) —
+          verifikasi ke pemilik divisi sebelum menonaktifkan.
+        </template>
+      </DataTable>
     </div>
 
     <Modal v-if="showDeactivate" :title="'🚫 Nonaktifkan ' + (showDeactivate?.username || '')" @close="showDeactivate = null">
