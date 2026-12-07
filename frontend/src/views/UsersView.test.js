@@ -48,6 +48,30 @@ describe('UsersView', () => {
     expect(w.text()).toContain('Nonaktif')
   })
 
+  it('memakai FilterBar, DataTable, dan StatusBadge standar', async () => {
+    const w = await mountView()
+    expect(w.find('.filter-bar').exists()).toBe(true)
+    expect(w.find('.data-table').exists()).toBe(true)
+    const badges = w.findAll('.status-badge').map((b) => b.text())
+    expect(badges.some((t) => t.includes('Aktif'))).toBe(true)
+    expect(badges.some((t) => t.includes('Nonaktif'))).toBe(true)
+  })
+
+  it('reset filter mengembalikan seluruh user', async () => {
+    const w = await mountView()
+    const statusSelect = w.findAll('select').find((s) =>
+      s.findAll('option').some((o) => o.text().includes('Semua Status')))
+    await statusSelect.setValue('inactive')
+    await flushPromises()
+    expect(w.text()).not.toContain('GA Satu')
+
+    const reset = w.findAll('button').find((b) => b.text() === 'Reset')
+    expect(reset).toBeTruthy()
+    await reset.trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('GA Satu')
+  })
+
   it('toggle aktif TIDAK mengirim field pin (PIN user dipertahankan)', async () => {
     const w = await mountView()
     const rows = w.findAll('tbody tr')

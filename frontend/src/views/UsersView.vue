@@ -5,10 +5,10 @@ import { csvLine, downloadCsv } from '../utils/csv.js'
 import { useAuthStore } from '../stores/auth'
 import Modal from '../components/Modal.vue'
 import StatCard from '../components/StatCard.vue'
-import LoadingState from '../components/LoadingState.vue'
-import ErrorState from '../components/ErrorState.vue'
 import PageHeader from '../components/PageHeader.vue'
-import Pager from '../components/Pager.vue'
+import FilterBar from '../components/FilterBar.vue'
+import DataTable from '../components/DataTable.vue'
+import StatusBadge from '../components/StatusBadge.vue'
 
 const auth = useAuthStore()
 const users = ref([])
@@ -128,6 +128,23 @@ const page = ref(1)
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredUsers.value.length / PER_PAGE)))
 const pagedUsers = computed(() => filteredUsers.value.slice((page.value - 1) * PER_PAGE, page.value * PER_PAGE))
 watch([search, filterRole, filterStatus, filterBranch], () => { page.value = 1 })
+
+const COLUMNS = [
+  { key: 'select', label: '', width: '40px' },
+  { key: 'user', label: 'User (nama & login)' },
+  { key: 'role', label: 'Role' },
+  { key: 'team', label: 'Tim' },
+  { key: 'branch', label: 'Cabang' },
+  { key: 'driver', label: 'Driver & Kendaraan' },
+  { key: 'status', label: 'Status' },
+  { key: 'last', label: 'Terakhir Login' },
+  { key: 'actions', label: 'Aksi', width: '140px' },
+]
+const hasActiveFilter = computed(() =>
+  !!search.value || !!filterRole.value || !!filterStatus.value || !!filterBranch.value)
+function resetFilters() {
+  search.value = ''; filterRole.value = ''; filterStatus.value = ''; filterBranch.value = ''
+}
 
 const stats = computed(() => {
   const total = users.value.length
@@ -339,25 +356,31 @@ onMounted(load)
     </div>
 
     <!-- Search & Filter -->
-    <div class="card card-pad" style="margin-bottom:16px;">
-      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
-        <input class="input" v-model="search" placeholder="🔍 Cari username atau nama..." style="min-width:200px;flex:1;" />
-        <select class="select" v-model="filterRole" style="min-width:140px;">
-          <option value="">Semua Role</option>
-          <option v-for="r in ROLES" :key="r[0]" :value="r[0]">{{ r[1] }}</option>
-        </select>
-        <select class="select" v-model="filterStatus" style="min-width:120px;">
-          <option value="">Semua Status</option>
-          <option value="active">🟢 Aktif</option>
-          <option value="inactive">🔴 Nonaktif</option>
-        </select>
-        <select class="select" v-model="filterBranch" style="min-width:140px;" v-if="branches.length">
-          <option value="">Semua Cabang</option>
-          <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }}</option>
-        </select>
-        <span class="muted" style="font-size:12px;">{{ filteredUsers.length }} user</span>
-      </div>
-    </div>
+    <FilterBar :result-count="filteredUsers.length" unit="user" :show-reset="hasActiveFilter"
+               @reset="resetFilters">
+      <input class="input" v-model="search" placeholder="🔍 Cari username atau nama..."
+             aria-label="Cari username atau nama" style="min-width:200px;flex:1;" />
+      <select class="select" v-model="filterRole" aria-label="Filter role" style="min-width:140px;">
+        <option value="">Semua Role</option>
+        <option v-for="r in ROLES" :key="r[0]" :value="r[0]">{{ r[1] }}</option>
+      </select>
+      <select class="select" v-model="filterStatus" aria-label="Filter status" style="min-width:120px;">
+        <option value="">Semua Status</option>
+        <option value="active">🟢 Aktif</option>
+        <option value="inactive">🔴 Nonaktif</option>
+      </select>
+      <select class="select" v-model="filterBranch" aria-label="Filter cabang"
+              style="min-width:140px;" v-if="branches.length">
+        <option value="">Semua Cabang</option>
+        <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }}</option>
+      </select>
+      <template #meta>
+        <button class="btn btn-sm" type="button" :disabled="!filteredUsers.length"
+                @click="selectAll = !selectAll; toggleSelectAll()">
+          {{ selectAll ? 'Batal pilih semua' : 'Pilih semua' }}
+        </button>
+      </template>
+    </FilterBar>
 
     <!-- Bulk Actions -->
     <div v-if="selectedCount" class="card card-pad" style="margin-bottom:16px;background:var(--info-bg, #eff6ff);">
@@ -372,63 +395,67 @@ onMounted(load)
     </div>
 
     <!-- Message -->
-    <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : msg.startsWith('❌') ? 'alert-error' : 'alert-info'" style="margin-bottom:16px;">
+    <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : msg.startsWith('❌') ? 'alert-error' : 'alert-info'"
+         style="margin-bottom:16px;" role="status" aria-live="polite">
       {{ msg }}
     </div>
 
-    <!-- Loading / Error -->
-    <div v-if="loading"><LoadingState :rows="5" label="Memuat daftar user…" /></div>
-    <div v-else-if="err"><ErrorState :message="err" @retry="load" /></div>
-
     <!-- User Table -->
-    <div v-else class="card">
-      <div class="table-wrap">
-        <table class="tbl">
-          <thead>
-            <tr>
-              <th style="width:40px;"><input type="checkbox" v-model="selectAll" @change="toggleSelectAll" /></th>
-              <th>User <span class="muted" style="font-weight:400;">(nama &amp; login)</span></th>
-              <th>Role</th>
-              <th>Tim</th>
-              <th>Cabang</th>
-              <th>Driver &amp; Kendaraan</th>
-              <th>Status</th>
-              <th>Terakhir Login</th>
-              <th style="min-width:140px;">Aksi</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="u in pagedUsers" :key="u.id" :class="{ 'row-inactive': !u.is_active }">
-              <td><input type="checkbox" :checked="selected.includes(u.id)" @change="toggleSelect(u.id)" /></td>
-              <td><b>{{ u.full_name }}</b><div class="muted" style="font-size:11px;">{{ u.username }}</div></td>
-              <td><span class="badge badge-purple">{{ roleLabel(u.role) }}</span></td>
-              <td>{{ u.team_name || '—' }}</td>
-              <td><span class="badge badge-blue" v-if="u.branch_code">{{ branchName(u.branch_code) }}</span><span v-else class="muted">—</span></td>
-              <td>
-                <template v-if="isDriverRole(u.role)">
-                  <template v-if="driverProfile(u)">
-                    <b>{{ driverProfile(u).nopol || 'Tanpa kendaraan' }}</b>
-                    <div class="muted" style="font-size:11px;">{{ driverProfile(u).vehicle_type }} · 🔗 terhubung</div>
-                  </template>
-                  <span v-else class="badge badge-red" title="Simpan ulang akun ini agar profil driver dibuat otomatis">⚠ Belum terhubung</span>
-                </template>
-                <span v-else class="muted">—</span>
-              </td>
-              <td><span class="badge" :class="u.is_active ? 'badge-green' : 'badge-red'">{{ u.is_active ? '🟢 Aktif' : '🔴 Nonaktif' }}</span></td>
-              <td class="muted" style="font-size:12px;">{{ u.last_login ? new Date(u.last_login).toLocaleString('id-ID') : '—' }}</td>
-              <td style="white-space:nowrap;">
-                <button class="btn btn-sm" :disabled="busy" @click="openForm(u)" title="✏️ Edit">✏️</button>
-                <button class="btn btn-sm" :disabled="busy" @click="toggleUser(u)" :title="u.is_active ? '🚫 Nonaktifkan' : '🟢 Aktifkan'">{{ u.is_active ? '🚫' : '🟢' }}</button>
-                <button class="btn btn-sm" :disabled="busy" @click="openResetPin(u)" title="🔑 Reset PIN">🔑</button>
-                <button class="btn btn-sm" :disabled="busy" @click="openAuditLog(u)" title="📝 Audit Log">📝</button>
-                <button class="btn btn-sm btn-danger" :disabled="busy" @click="openDeleteConfirm(u)" title="🗑 Nonaktifkan">🗑</button>
-              </td>
-            </tr>
-            <tr v-if="!filteredUsers.length"><td colspan="9" class="empty">Tidak ada user ditemukan.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <Pager v-model:page="page" :page-count="pageCount" :total="filteredUsers.length" unit="user" />
+    <div class="card">
+      <DataTable :columns="COLUMNS" :rows="pagedUsers" row-key="id"
+                 :loading="loading" :error="err" loading-label="Memuat daftar user…"
+                 :page="page" :page-count="pageCount" :total="filteredUsers.length" unit="user"
+                 :row-class="(u) => (u.is_active ? '' : 'row-inactive')"
+                 caption="Daftar akun pengguna"
+                 @retry="load" @update:page="page = $event">
+        <template #cell-select="{ row: u }">
+          <input type="checkbox" :checked="selected.includes(u.id)" :aria-label="`Pilih ${u.username}`"
+                 @change="toggleSelect(u.id)" />
+        </template>
+        <template #cell-user="{ row: u }">
+          <b>{{ u.full_name }}</b><div class="muted" style="font-size:11px;">{{ u.username }}</div>
+        </template>
+        <template #cell-role="{ row: u }">
+          <StatusBadge tone="accent" :label="roleLabel(u.role)" />
+        </template>
+        <template #cell-team="{ row: u }">{{ u.team_name || '—' }}</template>
+        <template #cell-branch="{ row: u }">
+          <StatusBadge v-if="u.branch_code" tone="info" :label="branchName(u.branch_code)" />
+          <span v-else class="muted">—</span>
+        </template>
+        <template #cell-driver="{ row: u }">
+          <template v-if="isDriverRole(u.role)">
+            <template v-if="driverProfile(u)">
+              <b>{{ driverProfile(u).nopol || 'Tanpa kendaraan' }}</b>
+              <div class="muted" style="font-size:11px;">{{ driverProfile(u).vehicle_type }} · 🔗 terhubung</div>
+            </template>
+            <StatusBadge v-else tone="danger" label="⚠ Belum terhubung"
+                         title="Simpan ulang akun ini agar profil driver dibuat otomatis" />
+          </template>
+          <span v-else class="muted">—</span>
+        </template>
+        <template #cell-status="{ row: u }">
+          <StatusBadge :tone="u.is_active ? 'success' : 'danger'"
+                       :icon="u.is_active ? '🟢' : '🔴'"
+                       :label="u.is_active ? 'Aktif' : 'Nonaktif'" />
+        </template>
+        <template #cell-last="{ row: u }">
+          <span class="muted" style="font-size:12px;">{{ u.last_login ? new Date(u.last_login).toLocaleString('id-ID') : '—' }}</span>
+        </template>
+        <template #cell-actions="{ row: u }">
+          <span style="white-space:nowrap;">
+            <button class="btn btn-sm" :disabled="busy" @click="openForm(u)" title="✏️ Edit">✏️</button>
+            <button class="btn btn-sm" :disabled="busy" @click="toggleUser(u)" :title="u.is_active ? '🚫 Nonaktifkan' : '🟢 Aktifkan'">{{ u.is_active ? '🚫' : '🟢' }}</button>
+            <button class="btn btn-sm" :disabled="busy" @click="openResetPin(u)" title="🔑 Reset PIN">🔑</button>
+            <button class="btn btn-sm" :disabled="busy" @click="openAuditLog(u)" title="📝 Audit Log">📝</button>
+            <button class="btn btn-sm btn-danger" :disabled="busy" @click="openDeleteConfirm(u)" title="🗑 Nonaktifkan">🗑</button>
+          </span>
+        </template>
+        <template #empty>Tidak ada user ditemukan.</template>
+        <template #footer>
+          Centang beberapa baris untuk aksi massal (aktifkan, nonaktifkan, reset PIN).
+        </template>
+      </DataTable>
     </div>
 
     <!-- Modal: Add/Edit User -->
