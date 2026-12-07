@@ -115,6 +115,76 @@ def test_recovery_code_format_dan_hash():
     assert core.hash_recovery(codes[0]) != core.hash_recovery(codes[1])
 
 
+def test_recovery_hash_v2_muat_di_kolom_skema():
+    """Regresi v2.136.4: hash `v2$` (67 char) tidak boleh lebih lebar dari kolom.
+
+    Sebelumnya kolom masih CHAR(64) warisan v1 sehingga INSERT gagal dengan
+    `Data too long for column 'code_hash'` dan pendaftaran MFA selalu 500.
+    """
+    import modules.mfa_schema as schema
+
+    digest = core.hash_recovery(core.generate_recovery_code())
+    assert len(digest) <= core.RECOVERY_HASH_MAX_LEN
+    assert f'VARCHAR({core.RECOVERY_HASH_MAX_LEN})' in schema._RECOVERY_DDL
+    assert 'CHAR(64)' not in schema._RECOVERY_DDL
+
+
+def test_ensure_mfa_schema_melebarkan_kolom_lama():
+    """Tabel lama (CHAR(64)) harus dimigrasi idempoten saat startup."""
+    import modules.mfa_schema as schema
+
+    class _Cur:
+        def __init__(self):
+            self.statements = []
+
+        def execute(self, sql, params=None):
+            self.statements.append(' '.join(str(sql).split()))
+
+        def close(self):
+            pass
+
+    class _Conn:
+        def __init__(self):
+            self.cur = _Cur()
+
+        def cursor(self, dictionary=False):
+            return self.cur
+
+        def commit(self):
+            pass
+
+    conn = _Conn()
+    assert schema._ensure_on_conn(conn) is True
+    assert any(
+        s.startswith('ALTER TABLE mfa_recovery_codes') and 'MODIFY' in s
+        and 'code_hash' in s and 'VARCHAR(' in s
+        for s in conn.cur.statements
+    ), conn.cur.statements
+
+
+def test_enroll_gagal_simpan_dicatat_logger(client, monkeypatch, caplog):
+    """Kegagalan simpan harus muncul di log server, bukan hanya print()."""
+    import logging
+
+    _pending(client, mode='enroll')
+    start = client.post('/api/auth/mfa/enroll/start').get_json()
+    user = {
+        'id': 1, 'username': 'admin', 'full_name': 'Admin Pusat', 'role': 'admin',
+        'branch_code': 'SBY', 'is_active': 1, 'mfa_enabled': 0,
+        'mfa_secret': None, 'mfa_enrolled_at': None, 'mfa_last_step': None,
+    }
+    conn = FakeConn(user=user, fail_recovery_insert=True)
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    with caplog.at_level(logging.ERROR, logger='modules.routes_mfa'):
+        r = client.post('/api/auth/mfa/enroll/confirm',
+                        json={'code': core.totp_now(start['secret'])})
+    assert r.status_code == 500
+    assert any(
+        rec.levelno >= logging.ERROR and 'Data too long' in str(rec.exc_info[1])
+        for rec in caplog.records if rec.exc_info
+    ), caplog.text
+
+
 def test_recovery_code_v1_lama_tetap_valid():
     """Kode pemulihan lama (40-bit, SHA-256) tetap bisa dipakai setelah upgrade."""
     import hashlib
@@ -205,6 +275,8 @@ class FakeCursor:
     def execute(self, sql, params=None):
         self.conn.executed.append((sql, params))
         s = ' '.join(str(sql).split())
+        if s.startswith('INSERT INTO mfa_recovery_codes') and self.conn.fail_recovery_insert:
+            raise RuntimeError("Data too long for column 'code_hash' at row 1")
         if s.startswith('SELECT') and 'FROM users' in s:
             if 'WHERE id=%s' in s:
                 self.rows = [dict(self.conn.user)] if self.conn.user else []
@@ -234,13 +306,15 @@ class FakeCursor:
 
 
 class FakeConn:
-    def __init__(self, user=None, recovery=None, update_rowcount=None):
+    def __init__(self, user=None, recovery=None, update_rowcount=None,
+                 fail_recovery_insert=False):
         self.user = user
         self.recovery = recovery or []
         self.executed = []
         self.committed = False
         self.rolled = False
         self.update_rowcount = update_rowcount
+        self.fail_recovery_insert = fail_recovery_insert
 
     def cursor(self, dictionary=False):
         return FakeCursor(self)

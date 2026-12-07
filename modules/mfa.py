@@ -65,6 +65,10 @@ DIGITS = 6
 WINDOW = 1          # toleransi ±1 step (30 detik ke belakang/ke depan)
 ISSUER = 'BPF WorkHub'
 RECOVERY_COUNT = 10
+# Lebar kolom `mfa_recovery_codes.code_hash`. Hash v2 = 'v2$' + 64 hex = 67
+# karakter; skema v1 hanya CHAR(64) sehingga INSERT gagal. 128 memberi ruang
+# untuk format hash berikutnya tanpa migrasi lagi.
+RECOVERY_HASH_MAX_LEN = 128
 
 # ---------------------------------------------------------------------------
 # Role

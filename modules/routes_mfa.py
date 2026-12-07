@@ -25,6 +25,7 @@ Semua kejadian penting dicatat ke activity_logs (ISO/IEC 27001 A.8.15/A.8.16).
 """
 from modules.integrity import note
 import time
+import logging
 
 from flask import jsonify, request, session
 
@@ -38,6 +39,7 @@ from modules.admin_scope import is_ho_admin, scope_denied_response
 
 PENDING_MAX_AGE = 600          # 10 menit untuk menyelesaikan langkah kedua
 _PENDING_PREFIX = 'mfa_pending_'
+log = logging.getLogger(__name__)
 
 _USER_FIELDS = ("id, username, full_name, role, branch_code, is_active, "
                 "mfa_enabled, mfa_secret, mfa_enrolled_at, mfa_last_step")
@@ -91,7 +93,7 @@ def _fetch_user(uid):
         cur.execute(f"SELECT {_USER_FIELDS} FROM users WHERE id=%s", (uid,))
         return cur.fetchone(), conn
     except Exception as exc:
-        print(f'[mfa] ambil user gagal: {exc}')
+        log.exception('[mfa] ambil user gagal')
         try:
             conn.close()
         except Exception:
@@ -113,7 +115,7 @@ def _fetch_user_by_name(username):
         cur.execute(f"SELECT {_USER_FIELDS} FROM users WHERE username=%s", (username,))
         return cur.fetchone(), conn
     except Exception as exc:
-        print(f'[mfa] ambil user gagal: {exc}')
+        log.exception('[mfa] ambil user gagal')
         try:
             conn.close()
         except Exception:
@@ -319,7 +321,7 @@ def register_mfa_routes(app):
             else:
                 conn.rollback()
         except Exception as exc:
-            print(f'[mfa] verifikasi gagal: {exc}')
+            log.exception('[mfa] verifikasi gagal')
             try:
                 conn.rollback()
             except Exception:
@@ -459,7 +461,7 @@ def register_mfa_routes(app):
             codes = _issue_recovery_codes(cur, user['id'])
             conn.commit()
         except Exception as exc:
-            print(f'[mfa] simpan pendaftaran gagal: {exc}')
+            log.exception('[mfa] simpan pendaftaran gagal untuk %s', pend.get('username'))
             try:
                 conn.rollback()
             except Exception:
@@ -573,7 +575,7 @@ def register_mfa_routes(app):
                 else:
                     conn.rollback()
             except Exception as exc:
-                print(f'[mfa] verifikasi kode lama gagal: {exc}')
+                log.exception('[mfa] verifikasi kode lama gagal')
                 try:
                     conn.rollback()
                 except Exception:
@@ -643,7 +645,7 @@ def register_mfa_routes(app):
             codes = _issue_recovery_codes(cur, user['id'])
             conn.commit()
         except Exception as exc:
-            print(f'[mfa] simpan setup gagal: {exc}')
+            log.exception('[mfa] simpan setup gagal')
             try:
                 conn.rollback()
             except Exception:
@@ -719,7 +721,7 @@ def register_mfa_routes(app):
             else:
                 conn.rollback()
         except Exception as exc:
-            print(f'[mfa] nonaktifkan gagal: {exc}')
+            log.exception('[mfa] nonaktifkan gagal')
             try:
                 conn.rollback()
             except Exception:
@@ -790,7 +792,7 @@ def register_mfa_routes(app):
             codes = _issue_recovery_codes(cur, user['id'])
             conn.commit()
         except Exception as exc:
-            print(f'[mfa] regenerate gagal: {exc}')
+            log.exception('[mfa] regenerate gagal')
             try:
                 conn.rollback()
             except Exception:
@@ -924,7 +926,7 @@ def register_mfa_routes(app):
                     "config_value=VALUES(config_value)")
             conn.commit()
         except Exception as exc:
-            print(f'[mfa] simpan kebijakan gagal: {exc}')
+            log.exception('[mfa] simpan kebijakan gagal')
             try:
                 conn.rollback()
             except Exception:
@@ -969,7 +971,7 @@ def register_mfa_routes(app):
                         (user['id'],))
             conn.commit()
         except Exception as exc:
-            print(f'[mfa] reset user gagal: {exc}')
+            log.exception('[mfa] reset user gagal')
             try:
                 conn.rollback()
             except Exception:

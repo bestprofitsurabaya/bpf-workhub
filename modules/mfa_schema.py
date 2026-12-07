@@ -11,7 +11,11 @@ masa tenggang `mfa_grace_days` mulai berjalan sejak fitur dipasang. Admin dapat
 mengubah kebijakan & tenggang kapan saja di Pengaturan → Keamanan.
 """
 from modules.config import get_master_connection
-from modules.mfa import DEFAULT_REQUIRED_ROLES_CSV, POLICY_REQUIRED
+from modules.mfa import DEFAULT_REQUIRED_ROLES_CSV, POLICY_REQUIRED, RECOVERY_HASH_MAX_LEN
+
+import logging
+
+log = logging.getLogger(__name__)
 
 _USER_COLUMNS = (
     ('mfa_enabled', 'TINYINT(1) NOT NULL DEFAULT 0'),
@@ -20,11 +24,11 @@ _USER_COLUMNS = (
     ('mfa_last_step', 'BIGINT NULL'),
 )
 
-_RECOVERY_DDL = """
+_RECOVERY_DDL = f"""
 CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
     id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
-    code_hash CHAR(64) NOT NULL,
+    code_hash VARCHAR({RECOVERY_HASH_MAX_LEN}) NOT NULL,
     used_at DATETIME NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     KEY idx_mfa_recovery_user (user_id, used_at)
@@ -48,6 +52,16 @@ def _ensure_on_conn(conn):
             except Exception as exc:
                 print(f'[mfa] kolom {column}: {exc}')
         cur.execute(_RECOVERY_DDL)
+        # Migrasi idempoten: tabel v1 dibuat dengan CHAR(64), sedangkan hash v2
+        # berukuran 67 karakter ('v2$' + 64 hex). Tanpa MODIFY, setiap
+        # pendaftaran/rotasi MFA gagal 500 ("Data too long").
+        try:
+            cur.execute(
+                "ALTER TABLE mfa_recovery_codes MODIFY COLUMN "
+                f"code_hash VARCHAR({RECOVERY_HASH_MAX_LEN}) NOT NULL")
+        except Exception as exc:
+            log.exception('[mfa] migrasi code_hash gagal')
+            print(f'[mfa] migrasi code_hash: {exc}')
         for key, value in _CONFIG_DEFAULTS:
             try:
                 cur.execute(

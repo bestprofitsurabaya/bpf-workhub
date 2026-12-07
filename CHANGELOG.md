@@ -7,6 +7,22 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.136.4 — 7 Desember 2026 (perbaikan regresi pendaftaran MFA)
+
+- **Kritis — pendaftaran MFA 500 karena lebar kolom.** Hash kode pemulihan v2
+  berukuran 67 karakter (`v2$` + 64 hex), sedangkan tabel
+  `mfa_recovery_codes.code_hash` masih `CHAR(64)` warisan v1. Setiap
+  `enroll/confirm`, rotasi dari Profil, dan regenerasi kode gagal dengan
+  `DataError 1406: Data too long`, lalu dibalas 500. Skema kini
+  `VARCHAR(128)` dan migrasi `ALTER TABLE ... MODIFY` berjalan idempoten saat
+  startup untuk tabel lama. Tes skema menahan agar hash tidak lagi melebihi
+  kolom.
+- **Error MFA tidak lagi hilang dari log.** Kegagalan simpan/verifikasi MFA
+  sebelumnya hanya `print()` (stdout worker ter-buffer) sehingga tidak muncul
+  di `docker logs`. Semua jalur kini memakai `logger.exception` sehingga
+  traceback dan pesan asli tercatat.
+- Tidak ada perubahan format kode pemulihan; kode v1 tetap valid.
+
 ## v2.136.3 — 7 Desember 2026 (hardening MFA + scraper)
 
 - **Kritis — MFA bypass ditutup.** `enroll/start` dan `enroll/confirm` kini
