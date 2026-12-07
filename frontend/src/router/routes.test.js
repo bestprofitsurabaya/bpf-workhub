@@ -49,8 +49,7 @@ describe('path Dashboard kasus rekrutmen', () => {
   })
 })
 
-describe('hub rekrutmen', () => {
-  it('/recruitment memakai gabungan peran staff rekrutmen', () => {
+describe('hub rekrutmen', () => {  it('/recruitment memakai gabungan peran staff rekrutmen', () => {
     const route = router.resolve('/recruitment')
     expect(route.name).toBe('recruitment')
     expect(route.meta.roles).toEqual(expect.arrayContaining(
@@ -116,5 +115,23 @@ describe('tautan laporan lama', () => {
     const record = router.getRoutes().find((r) => r.name === 'rekap')
     expect(record.redirect({ query: { tab: 'bbm', view: 'analisis' } }).query)
       .toMatchObject({ tab: 'laporan', view: 'rekap' })
+  })
+})
+
+// Fase 2 UX — operasional (/settings) dipisah dari kebijakan/teknis (/system).
+describe('pemisahan Pengaturan dan Sistem', () => {
+  it('/settings tetap operasional dan dapat diakses semua admin', () => {
+    const route = router.resolve('/settings')
+    expect(route.name).toBe('settings')
+    expect(route.meta.roles).toEqual(['admin'])
+    expect(route.meta.hoAdminOnly).toBeFalsy()
+  })
+
+  it('/system hanya untuk Admin Pusat dan IT (read-only)', () => {
+    const route = router.resolve('/system')
+    expect(route.name).toBe('system')
+    expect(route.meta.hoAdminOnly).toBe(true)
+    expect(route.meta.roles).toEqual(expect.arrayContaining(
+      ['admin', 'it_sby', 'it_hu', 'it_lpg']))
   })
 })

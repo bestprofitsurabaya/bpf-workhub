@@ -2,6 +2,10 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore, ROLE_META } from '../stores/auth'
 import { canAccessMeta } from './access'
 
+// Fase 2 UX — role IT boleh membuka /system secara read-only (Deploy/Versi).
+const IT_ROLES = ['it_sby', 'it_hu', 'it_jkt2', 'it_bdg', 'it_smg', 'it_mlg',
+  'it_mdn', 'it_bjm', 'it_plm', 'it_lpg']
+
 // v2.113.2 — tautan laporan lama (bookmark/WA/email) membawa periode dengan
 // nama lama: `start_date`/`end_date` (Rekap & Analisis) atau `from`/`to`.
 // Context bar /cash hanya membaca `start`/`end`, jadi dulu periode itu hilang
@@ -64,7 +68,8 @@ const routes = [
       { path: 'access-review', name: 'access-review', component: () => import('../views/AccessReviewView.vue'), meta: { roles: ['admin'] } },
       // Profil Saya (v2.81.0) — semua role boleh ganti nama & PIN sendiri.
       { path: 'profile', name: 'profile', component: () => import('../views/ProfileView.vue'), meta: { title: 'Profil Saya' } },
-      { path: 'settings', name: 'settings', component: () => import('../views/SettingsView.vue'), meta: { roles: ['admin'] } },
+      { path: 'settings', name: 'settings', component: () => import('../views/SettingsView.vue'), props: { scope: 'operational' }, meta: { roles: ['admin'], title: 'Pengaturan' } },
+      { path: 'system', name: 'system', component: () => import('../views/SettingsView.vue'), props: { scope: 'system' }, meta: { roles: [...IT_ROLES, 'admin'], hoAdminOnly: true, title: 'Sistem & Tata Kelola' } },
       { path: 'logs', name: 'logs', component: () => import('../views/LogsView.vue'), meta: { roles: ['admin'] } },
       { path: 'water', name: 'water', component: () => import('../views/WaterView.vue'), meta: { roles: ['ob', 'finance', 'admin'] } },
       // Rekap Pengeluaran (v2.71.0) — lintas modul, angka terukur saja
