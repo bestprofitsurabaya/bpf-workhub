@@ -126,6 +126,14 @@ describe('AdminDashboard', () => {
     w.unmount()
   })
 
+  it('Admin Pusat memakai SectionCard, DataTable, dan StatusBadge standar', async () => {
+    const w = await mountWith('admin', 'admin')
+    expect(w.findAll('.section-card').length).toBeGreaterThanOrEqual(3)
+    expect(w.findAll('.data-table').length).toBeGreaterThanOrEqual(2)
+    expect(w.findAll('.status-badge').length).toBeGreaterThanOrEqual(1)
+    w.unmount()
+  })
+
   it('admin cabang melihat tugas cabang tanpa menu HO', async () => {
     const w = await mountWith('admin', 'admin_sby', { is_ho_admin: false, branch_name: 'Surabaya' })
     const tasks = w.find('.admin-tasks')

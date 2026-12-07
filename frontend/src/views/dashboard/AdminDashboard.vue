@@ -7,10 +7,11 @@ import StatCard from '../../components/StatCard.vue'
 import PageHeader from '../../components/PageHeader.vue'
 import Modal from '../../components/Modal.vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
+import SectionCard from '../../components/SectionCard.vue'
+import DataTable from '../../components/DataTable.vue'
+import StatusBadge from '../../components/StatusBadge.vue'
 import { formatDateTime, formatNumber, formatRupiah, transactionStatusLabel } from '../../utils/format.js'
-import LoadingState from '../../components/LoadingState.vue'
 import EmptyState from '../../components/EmptyState.vue'
-import ErrorState from '../../components/ErrorState.vue'
 import { useStepupStore } from '../../stores/stepup'
 import { useBranchContext } from '../../stores/branchContext'
 import { markFirstAction } from '../../utils/usability.js'
@@ -157,6 +158,28 @@ const OVERVIEW_SIGNALS = [
   { key: 'cv_new', label: 'CV baru', title: 'Registrasi CV Online menunggu verifikasi', target: '/cv-online' },
   { key: 'first_work_new', label: 'FirstWork', title: 'Absensi FirstWork menunggu verifikasi', target: '/first-work' },
 ]
+
+const BRANCH_COLUMNS = [
+  { key: 'code', label: 'Kode' },
+  { key: 'name', label: 'Nama Cabang' },
+  { key: 'db_name', label: 'Database' },
+  { key: 'transactions', label: 'Transaksi' },
+  { key: 'appointments_today', label: 'Kunjungan Hari Ini' },
+  { key: 'users', label: 'User' },
+  { key: 'status', label: 'Status' },
+]
+const QUEUE_COLUMNS = [
+  { key: 'display_id', label: 'ID' },
+  { key: 'driver', label: 'Driver / Nopol' },
+  { key: 'nominal', label: 'Nominal' },
+  { key: 'status', label: 'Status' },
+  { key: 'created_at', label: 'Waktu' },
+  { key: 'actions', label: 'Aksi' },
+]
+const dbStatusTone = (status) =>
+  ({ ok: 'success', partial: 'warning', inactive: 'neutral' }[status] || 'danger')
+const queueTone = (status) =>
+  ({ rejected: 'danger', archived: 'success', os_finance: 'warning' }[status] || 'info')
 
 async function loadOverview(force = false) {
   if (!isAdmin.value) return
@@ -726,20 +749,17 @@ watch(queueTab, (tab) => {
       </section>
 
       <!-- Pusat (v2.114.0) — antrean kerja lintas cabang untuk Admin Pusat -->
-      <div v-if="isHoAdmin" class="card card-pad" style="margin-top:18px;">
-        <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;">
-          <h3 style="margin:0;">🏛 Pusat — Antrean Semua Cabang</h3>
-          <span class="muted" style="font-size:11px;">
-            Pilih cabang yang perlu ditindak tanpa membuka 12 dashboard.
-          </span>
-          <span v-if="overview?.cached" class="badge" title="Dibaca dari cache 60 detik — klik ⟳ untuk angka langsung">cache 60 dtk</span>
-          <div class="spacer"></div>
+      <SectionCard v-if="isHoAdmin" icon="🏛" title="Pusat — Antrean Semua Cabang"
+                   description="Pilih cabang yang perlu ditindak tanpa membuka 12 dashboard."
+                   style="margin-top:18px;">
+        <template #actions>
+          <span v-if="overview?.cached" class="badge badge-gray" title="Dibaca dari cache 60 detik — klik ⟳ untuk angka langsung">cache 60 dtk</span>
           <button class="btn btn-sm" title="Laporan bulanan semua cabang (CSV/email)" @click="openMonthly">📊 Laporan Bulanan</button>
           <button class="btn btn-sm" :disabled="overviewLoading" title="Baca ulang semua cabang (melewati cache)" aria-label="Muat ulang ringkasan Pusat" @click="loadOverview(true)">
             {{ overviewLoading ? '⏳' : '🔄' }}
           </button>
-        </div>
-        <p class="muted" style="font-size:11px;margin:8px 0 0;">
+        </template>
+        <p class="muted" style="font-size:11px;margin:0 0 0;">
           Klik angka untuk langsung membuka cabang itu di halaman antreannya. Aksi di cabang
           tercatat atas nama cabang tersebut — kembali ke Pusat lewat banner di atas.
         </p>
@@ -774,11 +794,8 @@ watch(queueTab, (tab) => {
                   <span v-else class="muted">0</span>
                 </td>
                 <td>
-                  <span class="badge"
-                        :class="b.status === 'ok' ? 'badge-green' : (b.status === 'inactive' ? '' : 'badge-red')"
-                        :title="dbStatusTitle(b)">
-                    {{ dbStatusLabel(b.status) }}
-                  </span>
+                  <StatusBadge :tone="dbStatusTone(b.status)" :label="dbStatusLabel(b.status)"
+                               :title="dbStatusTitle(b)" />
                 </td>
                 <td>
                   <button class="btn btn-sm" :disabled="overviewBusy === b.code" @click="openBranch(b)">
@@ -802,99 +819,96 @@ watch(queueTab, (tab) => {
             </tfoot>
           </table>
         </div>
-      </div>
+      </SectionCard>
 
       <!-- Ringkasan Cabang (Admin) -->
-      <div v-if="isAdmin" class="card card-pad" style="margin-top:18px;">
-        <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;">
-          <h3 style="margin:0;">🏢 {{ isHoAdmin ? 'Ringkasan Cabang' : 'Ringkasan Cabang Anda' }}</h3>
-          <span class="muted" style="font-size:11px;">{{ isHoAdmin ? 'Transaksi, kunjungan hari ini & user per cabang (multi-cabang)' : 'Transaksi, kunjungan hari ini & user cabang aktif' }}</span>
-          <div class="spacer"></div>
+      <SectionCard v-if="isAdmin" icon="🏢"
+                   :title="isHoAdmin ? 'Ringkasan Cabang' : 'Ringkasan Cabang Anda'"
+                   :description="isHoAdmin ? 'Transaksi, kunjungan hari ini & user per cabang (multi-cabang)' : 'Transaksi, kunjungan hari ini & user cabang aktif'"
+                   style="margin-top:18px;">
+        <template #actions>
           <button class="btn btn-sm" :title="isHoAdmin ? 'Unduh PDF ringkasan cabang' : 'Unduh PDF ringkasan cabang Anda'" @click="openBranchReportPdf">📄 PDF</button>
           <template v-if="isHoAdmin">
             <button class="btn btn-sm" title="Unduh laporan konsolidasi lintas cabang (semua DB) sebagai PDF" aria-label="Unduh PDF konsolidasi lintas cabang" @click="openConsolidatedPdf">🧮 PDF Konsolidasi</button>
             <button class="btn btn-sm" title="Unduh laporan konsolidasi lintas cabang sebagai Excel" aria-label="Unduh Excel konsolidasi lintas cabang" @click="openConsolidatedExcel">🧮 Excel Konsolidasi</button>
           </template>
           <button class="btn btn-sm" :disabled="branchStatsLoading" @click="loadBranchStats">🔄</button>
-        </div>
-        <div v-if="branchStatsLoading" class="empty" style="padding:14px;">⏳ Memuat…</div>
-        <div class="table-wrap" v-else style="margin-top:10px;">
-          <table class="tbl">
-            <thead><tr><th>Kode</th><th>Nama Cabang</th><th>Database</th><th>Transaksi</th><th>Kunjungan Hari Ini</th><th>User</th><th>Status</th></tr></thead>
-            <tbody>
-              <tr v-for="b in branchStats" :key="b.code">
-                <td><b>{{ b.code }}</b></td>
-                <td>{{ b.name }}</td>
-                <td class="muted">{{ b.db_name }}</td>
-                <td>{{ Number(b.transactions || 0).toLocaleString('id-ID') }}</td>
-                <td>{{ b.appointments_today }}</td>
-                <td>{{ b.users }}</td>
-                <td><span class="badge" :class="b.is_active ? 'badge-green' : 'badge-red'">{{ b.is_active ? 'Aktif' : 'Nonaktif' }}</span></td>
-              </tr>
-              <tr v-if="!branchStats.length"><td colspan="7" class="empty">Belum ada cabang terdaftar.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        </template>
+        <DataTable :columns="BRANCH_COLUMNS" :rows="branchStats" row-key="code"
+                   :loading="branchStatsLoading" loading-label="Memuat ringkasan cabang…"
+                   caption="Ringkasan cabang">
+          <template #cell-code="{ row: b }"><b>{{ b.code }}</b></template>
+          <template #cell-db_name="{ row: b }"><span class="muted">{{ b.db_name }}</span></template>
+          <template #cell-transactions="{ row: b }">
+            {{ Number(b.transactions || 0).toLocaleString('id-ID') }}
+          </template>
+          <template #cell-status="{ row: b }">
+            <StatusBadge :tone="b.is_active ? 'success' : 'danger'"
+                         :label="b.is_active ? 'Aktif' : 'Nonaktif'" />
+          </template>
+          <template #empty>Belum ada cabang terdaftar.</template>
+        </DataTable>
+      </SectionCard>
 
       <!-- Antrean Kerja -->
-      <div id="antrean-kerja" class="card card-pad" style="margin-top:18px;">
-        <div class="row" style="flex-wrap:wrap;gap:8px;">
-          <h3 style="margin:0;">🕐 Antrean Kerja</h3>
+      <SectionCard id="antrean-kerja" icon="🕐" title="Antrean Kerja"
+                   description="Tabel diringkas. Klik Detail untuk melihat BBM, liter, ODO, foto bukti, dan cross-check."
+                   style="margin-top:18px;">
+        <template #actions>
           <button v-for="t in queueTabs" :key="t.key" class="btn btn-sm" :class="queueTab === t.key ? 'btn-primary' : ''" @click="queueTab = t.key">{{ t.label }}</button>
           <button class="btn btn-sm" title="Unduh antrean tab aktif sebagai Excel" aria-label="Unduh antrean sebagai Excel" @click="exportQueueExcel">⬇️ Excel</button>
           <button v-if="canFinance" class="btn btn-sm" title="Berita Acara Rekonsiliasi Subsidi Tepat — dokumen resmi kantor pusat" @click="openAttest">🖨 Berita Acara SPBU</button>
-          <span v-if="queueMsg" class="alert" :class="queueMsg.startsWith('✅') ? 'alert-success' : 'alert-error'" style="margin:0;">{{ queueMsg }}</span>
-          <div class="spacer"></div>
-        </div>
-        <p class="muted" style="font-size:11px;margin:8px 0 0;">
-          Tabel diringkas. Klik <b>Detail</b> untuk melihat BBM, liter, ODO, foto bukti, dan cross-check.
-        </p>
-        <div v-if="queueLoading"><LoadingState rows="3" label="Memuat antrean…" /></div>
-        <div v-else-if="queueMsg && queueMsg.startsWith('❌')" ><ErrorState :message="queueMsg.slice(2)" @retry="loadQueue" /></div>
-        <div class="table-wrap" v-else>
-          <table class="tbl">
-            <thead><tr><th>ID</th><th>Driver / Nopol</th><th>Nominal</th><th>Status</th><th>Waktu</th><th>Aksi</th></tr></thead>
-            <tbody>
-              <tr v-for="t in queue" :key="t.id">
-                <td><b>{{ t.display_id }}</b></td>
-                <td>
-                  {{ t.driver_name }}
-                  <div class="muted" style="font-size:10px;">{{ t.nopol }}</div>
-                </td>
-                <td>{{ fmt(t.nominal) }}</td>
-                <td>
-                  <span class="badge" :class="t.status === 'rejected' ? 'badge-red' : t.status === 'archived' ? 'badge-green' : t.status === 'os_finance' ? 'badge-amber' : 'badge-blue'">{{ statusLabel(t.status) }}</span>
-                  <span v-if="t.ml_anomaly_flag" class="badge badge-red" style="margin-left:4px;">⚠️ Anomali</span>
-                  <template v-else-if="getFlag(t.id)?.flags?.length">
-                    <span v-for="(fl, fi) in getFlag(t.id).flags" :key="fi" class="badge" :class="fl.level === 'danger' ? 'badge-red' : 'badge-amber'" style="font-size:10px;margin-left:4px;">{{ fl.level === 'danger' ? '🔴' : '🟡' }} {{ fl.msg }}</span>
-                  </template>
-                </td>
-                <td class="muted">{{ fmtDateTime(t.created_at) }}</td>
-                <td>
-                  <button class="btn btn-sm" :disabled="qBusy" title="Detail & verifikasi" @click="openDetail(t)">👁 Detail</button>
-                  <template v-if="queueTab === 'ga' && canApprove">
-                    <template v-if="t.ml_anomaly_flag">
-                      <button class="btn btn-sm btn-primary" :disabled="qBusy" style="margin-left:6px;" title="Verifikasi anomali penuh (foto + konfirmasi) langsung di SPA" @click="openDetail(t, true)">🛡 Verifikasi</button>
-                    </template>
-                    <template v-else>
-                      <button class="btn btn-sm btn-primary" :disabled="qBusy" style="margin-left:6px;" title="Setujui klaim" @click="doApprove(t)">✅ Setujui</button>
-                      <button class="btn btn-sm btn-danger" :disabled="qBusy" style="margin-left:6px;" title="Tolak klaim" @click="doReject(t)">❌ Tolak</button>
-                    </template>
-                  </template>
-                  <template v-else-if="queueTab === 'finance' && canFinance">
-                    <button class="btn btn-sm btn-primary" :disabled="qBusy" style="margin-left:6px;" title="Cairkan dana" @click="doPayout(t)">💰 Cairkan</button>
-                  </template>
-                  <template v-else-if="queueTab === 'driver_confirm' && canFinance">
-                    <button class="btn btn-sm btn-primary" :disabled="qBusy" style="margin-left:6px;" title="Arsipkan" @click="doArchive(t)">📦 Arsipkan</button>
-                  </template>
-                </td>
-              </tr>
-              <tr v-if="!queue.length"><td colspan="6" style="padding:0;"><EmptyState message="Antrean kosong. 🎉" icon="🎉" /></td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+        </template>
+        <div v-if="queueMsg" class="alert" role="status" aria-live="polite"
+             :class="queueMsg.startsWith('✅') ? 'alert-success' : 'alert-error'"
+             style="margin:0 0 10px;">{{ queueMsg }}</div>
+        <DataTable :columns="QUEUE_COLUMNS" :rows="queue" row-key="id"
+                   :loading="queueLoading"
+                   :error="queueMsg && queueMsg.startsWith('❌') ? queueMsg.slice(2) : ''"
+                   loading-label="Memuat antrean…" caption="Antrean transaksi"
+                   @retry="loadQueue">
+          <template #cell-display_id="{ row: t }"><b>{{ t.display_id }}</b></template>
+          <template #cell-driver="{ row: t }">
+            {{ t.driver_name }}
+            <div class="muted" style="font-size:10px;">{{ t.nopol }}</div>
+          </template>
+          <template #cell-nominal="{ row: t }">{{ fmt(t.nominal) }}</template>
+          <template #cell-status="{ row: t }">
+            <StatusBadge :tone="queueTone(t.status)" :label="statusLabel(t.status)" />
+            <StatusBadge v-if="t.ml_anomaly_flag" tone="danger" label="⚠️ Anomali" style="margin-left:4px;" />
+            <template v-else-if="getFlag(t.id)?.flags?.length">
+              <StatusBadge v-for="(fl, fi) in getFlag(t.id).flags" :key="fi"
+                           :tone="fl.level === 'danger' ? 'danger' : 'warning'"
+                           :label="`${fl.level === 'danger' ? '🔴' : '🟡'} ${fl.msg}`"
+                           style="font-size:10px;margin-left:4px;" />
+            </template>
+          </template>
+          <template #cell-created_at="{ row: t }">
+            <span class="muted">{{ fmtDateTime(t.created_at) }}</span>
+          </template>
+          <template #cell-actions="{ row: t }">
+            <button class="btn btn-sm" :disabled="qBusy" title="Detail & verifikasi" @click="openDetail(t)">👁 Detail</button>
+            <template v-if="queueTab === 'ga' && canApprove">
+              <template v-if="t.ml_anomaly_flag">
+                <button class="btn btn-sm btn-primary" :disabled="qBusy" style="margin-left:6px;" title="Verifikasi anomali penuh (foto + konfirmasi) langsung di SPA" @click="openDetail(t, true)">🛡 Verifikasi</button>
+              </template>
+              <template v-else>
+                <button class="btn btn-sm btn-primary" :disabled="qBusy" style="margin-left:6px;" title="Setujui klaim" @click="doApprove(t)">✅ Setujui</button>
+                <button class="btn btn-sm btn-danger" :disabled="qBusy" style="margin-left:6px;" title="Tolak klaim" @click="doReject(t)">❌ Tolak</button>
+              </template>
+            </template>
+            <template v-else-if="queueTab === 'finance' && canFinance">
+              <button class="btn btn-sm btn-primary" :disabled="qBusy" style="margin-left:6px;" title="Cairkan dana" @click="doPayout(t)">💰 Cairkan</button>
+            </template>
+            <template v-else-if="queueTab === 'driver_confirm' && canFinance">
+              <button class="btn btn-sm btn-primary" :disabled="qBusy" style="margin-left:6px;" title="Arsipkan" @click="doArchive(t)">📦 Arsipkan</button>
+            </template>
+          </template>
+          <template #empty>
+            <EmptyState message="Antrean kosong. 🎉" icon="🎉" />
+          </template>
+        </DataTable>
+      </SectionCard>
 
       <details class="card card-pad help-details">
         <summary>❓ Panduan verifikasi &amp; perbaikan data</summary>
