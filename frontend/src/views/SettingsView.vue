@@ -715,12 +715,7 @@ function selectTab(key) {
   if (route.query.tab !== key) router.replace({ query: { ...route.query, tab: key } })
 }
 
-onMounted(() => {
-  // Bookmark lama /settings?tab=mfa (dan tab sistem lain) diarahkan ke /system.
-  if (!isSystemScope.value && SYSTEM_KEYS.includes(String(route.query.tab || '')) && auth.isHoAdmin) {
-    router.replace({ path: '/system', query: route.query })
-    return
-  }
+function loadScopeData() {
   if (isSystemScope.value) {
     loadIdentityForm()
     loadDeployStatus()
@@ -728,7 +723,19 @@ onMounted(() => {
     return
   }
   load(); loadWaterNames(); loadVoucherCfg(); loadEditEnabled(); loadIdentityForm(); loadBranches(); loadDocSequences(); loadSheetUrls(); loadInOutMode(); loadWebhook()
+}
+
+onMounted(() => {
+  // Bookmark lama /settings?tab=mfa (dan tab sistem lain) diarahkan ke /system.
+  if (!isSystemScope.value && SYSTEM_KEYS.includes(String(route.query.tab || '')) && auth.isHoAdmin) {
+    router.replace({ path: '/system', query: route.query })
+    return
+  }
+  loadScopeData()
 })
+// Vue Router memakai komponen yang sama untuk /settings dan /system; saat
+// scope berubah, instance tidak di-mount ulang, jadi muat data scope baru.
+watch(() => props.scope, () => loadScopeData())
 </script>
 
 <template>

@@ -172,6 +172,15 @@ describe('SettingsView', () => {
     w.unmount()
   })
 
+  it('Fase 2: perubahan scope memuat data sistem tanpa remount', async () => {
+    const w = await mountView()
+    apiMock.mockClear()
+    await w.setProps({ scope: 'system' })
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledWith('/api/admin/deploy-status')
+    w.unmount()
+  })
+
   it('Fase 2: admin cabang tidak memanggil API global MFA/demo', async () => {
     authMock.isHoAdmin = false
     const w = await mountView({ scope: 'operational' })
