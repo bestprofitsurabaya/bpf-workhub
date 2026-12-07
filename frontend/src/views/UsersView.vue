@@ -129,6 +129,8 @@ const page = ref(1)
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredUsers.value.length / PER_PAGE)))
 const pagedUsers = computed(() => filteredUsers.value.slice((page.value - 1) * PER_PAGE, page.value * PER_PAGE))
 watch([search, filterRole, filterStatus, filterBranch], () => { page.value = 1 })
+// Setelah data menyusut (mis. akun dinonaktifkan), jangan biarkan halaman basi.
+watch(pageCount, (n) => { if (page.value > n) page.value = n })
 
 const COLUMNS = [
   { key: 'select', label: '', width: '40px' },
@@ -474,9 +476,11 @@ onMounted(load)
             <input :id="id" :aria-describedby="describedby" class="input" v-model="form.full_name" required />
           </template>
         </FormField>
-        <div class="field"><label>Role *</label>
-          <select class="select" v-model="form.role"><option v-for="r in ROLES" :key="r[0]" :value="r[0]">{{ r[1] }}</option></select>
-        </div>
+        <FormField label="Role" required field-id="user-role">
+          <template #default="{ id }">
+            <select :id="id" class="select" v-model="form.role"><option v-for="r in ROLES" :key="r[0]" :value="r[0]">{{ r[1] }}</option></select>
+          </template>
+        </FormField>
         <FormField :label="`PIN ${form.username && !form.pin ? '(kosong = tidak diubah)' : '(wajib untuk akun baru)'}`"
                    field-id="user-pin"
                    :error="form.pin && form.pin.length < 6 ? 'PIN harus 6 digit' : ''">
@@ -485,20 +489,31 @@ onMounted(load)
                    maxlength="6" inputmode="numeric" placeholder="6 digit, bukan 123456" />
           </template>
         </FormField>
-        <div class="field"><label>Tim Marketing</label><input class="input" v-model="form.team_name" placeholder="mis. Tim Yusie" /></div>
-        <div class="field"><label>Cabang</label>
-          <select class="select" v-model="form.branch_code">
-            <option value="">Pusat</option>
-            <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }}</option>
-          </select>
-        </div>
-        <div class="field"><label>Atasan (ACC berjenjang)</label>
-          <input class="input" v-model="form.manager_username" placeholder="kosong = atasan default role" />
-          <div class="muted" style="font-size:11px;">Kosong = atasan default (driver → Chief Driver, OB → GA HR)</div>
-        </div>
-        <div class="field"><label>Status</label>
-          <select class="select" v-model="form.is_active"><option :value="true">🟢 Aktif</option><option :value="false">🔴 Nonaktif</option></select>
-        </div>
+        <FormField label="Tim Marketing" field-id="user-team">
+          <template #default="{ id }">
+            <input :id="id" class="input" v-model="form.team_name" placeholder="mis. Tim Yusie" />
+          </template>
+        </FormField>
+        <FormField label="Cabang" field-id="user-branch">
+          <template #default="{ id }">
+            <select :id="id" class="select" v-model="form.branch_code">
+              <option value="">Pusat</option>
+              <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }}</option>
+            </select>
+          </template>
+        </FormField>
+        <FormField label="Atasan (ACC berjenjang)" field-id="user-manager"
+                   hint="Kosong = atasan default (driver → Chief Driver, OB → GA HR)">
+          <template #default="{ id, describedby }">
+            <input :id="id" :aria-describedby="describedby" class="input" v-model="form.manager_username"
+                   placeholder="kosong = atasan default role" />
+          </template>
+        </FormField>
+        <FormField label="Status" field-id="user-active">
+          <template #default="{ id }">
+            <select :id="id" class="select" v-model="form.is_active"><option :value="true">🟢 Aktif</option><option :value="false">🔴 Nonaktif</option></select>
+          </template>
+        </FormField>
       </div>
       <div class="row" style="justify-content:flex-end;margin-top:12px;gap:8px;">
         <button class="btn" @click="showForm = false">Batal</button>
@@ -574,7 +589,6 @@ onMounted(load)
 </template>
 
 <style scoped>
-.row-inactive { opacity: 0.6; }
 .row { display: flex; flex-wrap: wrap; }
 .grow { flex: 1; min-width: 200px; }
 .spacer { flex: 1; }

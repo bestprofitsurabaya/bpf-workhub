@@ -85,6 +85,7 @@ const page = ref(1)
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredUsers.value.length / PER_PAGE)))
 const pagedUsers = computed(() => filteredUsers.value.slice((page.value - 1) * PER_PAGE, page.value * PER_PAGE))
 watch([search, filterStatus, filterRole, filterBranch], () => { page.value = 1 })
+watch(pageCount, (n) => { if (page.value > n) page.value = n })
 
 const hasActiveFilter = computed(() =>
   !!search.value || !!filterStatus.value || !!filterRole.value || !!filterBranch.value)
@@ -158,6 +159,9 @@ onMounted(load)
         Review terakhir: <b>{{ review.last_by || '—' }}</b> · {{ review.last_at }}
       </p>
       <p v-else class="muted" style="font-size:11px;margin:0;">Belum pernah ada review tercatat.</p>
+      <p class="muted" style="font-size:11px;margin:6px 0 0;">
+        Acuan: ISO/IEC 27001 A.5.15 · A.8.2 · A.8.3.
+      </p>
     </SectionCard>
 
     <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : 'alert-error'"
@@ -247,7 +251,6 @@ onMounted(load)
 </template>
 
 <style scoped>
-.row-inactive { opacity: 0.55; }
 .row { display: flex; flex-wrap: wrap; }
 .grow { flex: 1; min-width: 200px; }
 .select { padding: 6px 10px; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; background: var(--card, #fff); color: var(--text, #0f172a); font-size: 13px; }

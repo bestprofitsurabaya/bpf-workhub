@@ -60,6 +60,21 @@ describe('DataTable', () => {
     expect(w.emitted('update:page')[0]).toEqual([2])
   })
 
+  it('halaman basi tidak mengklaim tidak ada data bila total masih ada', async () => {
+    const w = mount(DataTable, {
+      props: {
+        columns: COLUMNS, rows: [], page: 2, pageCount: 1, total: 20, unit: 'akun',
+        emptyText: 'Tidak ada akun.',
+      },
+    })
+    expect(w.text()).not.toContain('Tidak ada akun.')
+    expect(w.text()).toContain('Halaman ini kosong')
+    const back = w.findAll('button').find((b) => b.text().includes('halaman 1'))
+    expect(back).toBeTruthy()
+    await back.trigger('click')
+    expect(w.emitted('update:page')[0]).toEqual([1])
+  })
+
   it('memakai indeks sebagai key bila baris tidak punya id', () => {
     const w = mount(DataTable, {
       props: { columns: COLUMNS, rows: [{ name: 'Tanpa ID', status: 'ok' }] },

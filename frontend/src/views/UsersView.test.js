@@ -81,6 +81,20 @@ describe('UsersView', () => {
     expect(w.find('.form-field input[id]').exists()).toBe(true)
   })
 
+  it('semua kontrol form user punya label terprogram', async () => {
+    const w = await mountView()
+    await w.findAll('button').find((b) => b.text().includes('Tambah User')).trigger('click')
+    await flushPromises()
+    const controls = w.findAll('.modal-box input, .modal-box select')
+      .filter((c) => c.attributes('type') !== 'checkbox')
+    expect(controls.length).toBeGreaterThanOrEqual(8)
+    for (const c of controls) {
+      const id = c.attributes('id')
+      expect(id, c.html()).toBeTruthy()
+      expect(w.find(`label[for="${id}"]`).exists(), `label untuk ${id}`).toBe(true)
+    }
+  })
+
   it('toggle aktif TIDAK mengirim field pin (PIN user dipertahankan)', async () => {
     const w = await mountView()
     const rows = w.findAll('tbody tr')

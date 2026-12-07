@@ -56,7 +56,13 @@ function keyFor(row, index) {
             </tr>
             <tr v-if="!rows.length">
               <td :colspan="columns.length" class="empty">
-                <slot name="empty">{{ emptyText }}</slot>
+                <template v-if="total > 0">
+                  <div>Halaman ini kosong.</div>
+                  <button type="button" class="btn btn-sm" @click="$emit('update:page', 1)">
+                    ← Kembali ke halaman 1
+                  </button>
+                </template>
+                <slot v-else name="empty">{{ emptyText }}</slot>
               </td>
             </tr>
           </tbody>

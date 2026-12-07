@@ -254,6 +254,9 @@ table.tbl { width: 100%; border-collapse: collapse; background: var(--surface); 
 .tbl tbody tr:hover { background: rgba(37, 99, 235, .04); }
 html.dark .tbl tbody tr:hover { background: rgba(59, 130, 246, .08); }
 .tbl tbody tr:last-child td { border-bottom: none; }
+/* Fase 3A — DataTable merender <tr> di dalam komponen anak, jadi aturan
+   scoped layar tidak cocok. Baris nonaktif ditandai global. */
+.tbl tr.row-inactive { opacity: .55; }
 
 /* ---------- Utilities: sticky header & align (opt-in) ---------- */
 /* Sticky header tabel panjang — terapkan kelas .tbl-stick pada <table> (atau wrapper). */
