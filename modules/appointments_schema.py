@@ -532,6 +532,28 @@ def ensure_appointments_schema(conn=None):
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         """, cursor, "appointment_checkins")
 
+        # --- legacy_app_visits (APP 2.0): arsip mentah data APP lama ---
+        # Read-only: sumber impor bertahap; fingerprint mencegah duplikat.
+        _run("""
+            CREATE TABLE IF NOT EXISTS legacy_app_visits (
+                id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                raw_marketing VARCHAR(100), raw_jam VARCHAR(20),
+                raw_tgl VARCHAR(40), raw_nama VARCHAR(150),
+                raw_jalur VARCHAR(150), raw_alamat VARCHAR(500),
+                raw_tujuan VARCHAR(50), raw_driver VARCHAR(100),
+                raw_plat VARCHAR(30), raw_hasil VARCHAR(100),
+                raw_catat VARCHAR(40),
+                appointment_date DATE NULL, visit_time TIME NULL,
+                sesi ENUM('1','2') NULL, corridor_id INT NULL,
+                marketing_username VARCHAR(50) NULL,
+                visit_result ENUM('ditemui','prospek','gagal') NULL,
+                fingerprint CHAR(64) NOT NULL UNIQUE,
+                source_file VARCHAR(255) DEFAULT '',
+                import_batch VARCHAR(40) DEFAULT '',
+                imported_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """, cursor, "legacy_app_visits")
+
         # --- route_corridors / aliases (APP 2.0) ---
         # Master jalur kanonik per cabang + alias untuk varian data lama
         # (`PERAK`, `Perak`, `perak` -> satu koridor).
