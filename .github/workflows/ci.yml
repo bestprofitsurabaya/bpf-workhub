@@ -109,6 +109,25 @@ jobs:
           mariadb --skip-ssl --protocol=TCP \
             -h 127.0.0.1 -u root -pci_root_pass_x9 \
             bpf_asset_system < init.sql
+      - name: Seed branch DBs from master schema
+        # check_schema_drift.py memeriksa semua cabang aktif, sedangkan CI
+        # hanya men-seed master. Salin skema (tanpa data) ke DB tiap cabang
+        # supaya drift cabang tetap terdeteksi, bukan dilewati.
+        run: |
+          DUMP=$(command -v mariadb-dump || command -v mysqldump)
+          dbs=$(mariadb --skip-ssl --protocol=TCP \
+                  -h 127.0.0.1 -u root -pci_root_pass_x9 -N \
+                  -e "SELECT db_name FROM bpf_asset_system.branches WHERE is_active=1 AND db_name <> 'bpf_asset_system'")
+          for db in $dbs; do
+            mariadb --skip-ssl --protocol=TCP \
+              -h 127.0.0.1 -u root -pci_root_pass_x9 \
+              -e "CREATE DATABASE IF NOT EXISTS \`$db\`"
+            "$DUMP" --skip-ssl --protocol=TCP \
+              -h 127.0.0.1 -u root -pci_root_pass_x9 \
+              --no-data --skip-comments bpf_asset_system \
+              | mariadb --skip-ssl --protocol=TCP \
+                  -h 127.0.0.1 -u root -pci_root_pass_x9 "$db"
+          done
       - name: Grant CI scratch DB privileges
         # tests/test_swap_db_v2132.py membuat/menghapus DB bpf_test_swap_<hex>
         # lewat koneksi master. User aplikasi default hanya punya akses ke

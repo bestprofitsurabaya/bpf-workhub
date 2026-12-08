@@ -28,6 +28,13 @@ def test_pip_cache_aktif():
     assert 'cache-dependency-path: requirements.txt' in CI
 
 
+def test_branch_db_disiapkan_untuk_schema_drift():
+    # check_schema_drift.py memeriksa semua cabang aktif; CI hanya men-seed
+    # master, jadi skema harus disalin ke DB cabang (JKT, JKT2).
+    assert 'Seed branch DBs from master schema' in CI
+    assert 'mariadb-dump' in CI or 'mysqldump' in CI
+
+
 def test_user_ci_punya_izin_db_scratch():
     # tests/test_swap_db_v2132.py membuat/menghapus DB bpf_test_swap_<hex>
     # memakai koneksi master; user aplikasi butuh izin pada pola itu.
