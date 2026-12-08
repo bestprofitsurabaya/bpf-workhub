@@ -85,12 +85,24 @@ def normalize_legacy_result(value):
 
 
 def legacy_fingerprint(row):
-    """sha256(tanggal | marketing | nama+alamat) yang stabil untuk dedup."""
+    """sha256 data bisnis satu kunjungan, stabil untuk dedup.
+
+    Jam, sesi, driver, plat, dan hasil ikut dihitung: satu nasabah bisa
+    dikunjungi beberapa kali pada tanggal yang sama, dan baris dengan hasil
+    berbeda bukan duplikat. Catatan (`CATAT`) tidak diikutkan karena sering
+    berisi timestamp teknis yang berbeda untuk baris yang sama.
+    """
     date = parse_legacy_date(row.get('TGL')) or _identity(row.get('TGL'))
+    visit_time = parse_legacy_time(row.get('JAM')) or _identity(row.get('JAM'))
     marketing = _identity(row.get('MARKETING'))
     name = _identity(row.get('NAMA'))
     address = _identity(row.get('ALAMAT'))
-    payload = '|'.join((date, marketing, name + ' ' + address))
+    sesi = _identity(row.get('TUJUAN'))
+    driver = _identity(row.get('DRIVER'))
+    plat = _identity(row.get('PLAT MOBIL'))
+    hasil = _identity(row.get('HASIL'))
+    payload = '|'.join((date, visit_time, marketing, name + ' ' + address,
+                        sesi, driver, plat, hasil))
     return hashlib.sha256(payload.encode('utf-8')).hexdigest()
 
 
