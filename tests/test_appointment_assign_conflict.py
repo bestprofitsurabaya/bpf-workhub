@@ -143,3 +143,14 @@ def test_assign_sukses_menyimpan_nopol_dan_assigned_at(monkeypatch):
     assert 'nopol=%s' in sql
     assert 'assigned_at=NOW()' in sql
     assert 'B 1 X' in params
+
+
+def test_reassign_tanpa_nopol_mempertahankan_kendaraan(monkeypatch):
+    db = _base_db(day_rows=[])
+    db['appt']['nopol'] = 'B 1 X'
+    client, conn = _client(monkeypatch, db)
+    r = client.post('/api/appointments/2/assign', json={'driver_name': 'ANI'})
+    assert r.status_code == 200, r.get_json()
+    sql, _ = _updates(conn)[-1]
+    assert 'nopol=' not in sql
+    assert 'assigned_at=NOW()' in sql

@@ -4,8 +4,11 @@ Murni: tidak menyentuh DB/Flask.
 """
 import os
 import sys
+from datetime import timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+
+from flask import Flask, jsonify  # noqa: E402
 
 from modules.ops_map import build_map_payload, build_route_history  # noqa: E402
 
@@ -128,6 +131,20 @@ def test_route_history_menghitung_km_dan_stop():
     assert rows[0]['appointments'] == 2
 
 
+def test_appointment_cancelled_tidak_masuk_peta():
+    rows = [
+        _appt(id=1, display_id='APP-1', status='cancelled'),
+        _appt(id=2, display_id='APP-2', status='cancelled', driver_name=None,
+              nopol=None),
+        _appt(id=3, display_id='APP-3', status='assigned'),
+    ]
+    payload = build_map_payload('2026-12-08', rows, [], [], [])
+    ids = [s['display_id'] for r in payload['routes'] for s in r['stops']]
+    unassigned = [a['display_id'] for a in payload['unassigned']]
+    assert ids == ['APP-3']
+    assert unassigned == []
+
+
 def test_route_history_kosong_tanpa_trip():
     assert build_route_history([], [], []) == []
 
@@ -138,3 +155,42 @@ def test_route_history_km_akhir_kosong_tidak_error():
           'trip_date': '2026-12-08', 'km_awal': 100, 'km_akhir': None}],
         [], [])
     assert rows[0]['km_total'] == 0
+
+
+def test_timedelta_db_json_safe_dan_urutan_jam_benar():
+    """MariaDB mengembalikan TIME sebagai timedelta — payload harus aman JSON."""
+    rows = [
+        _appt(id=1, display_id='APP-A',
+              visit_time=timedelta(hours=10, minutes=30), route_order=1),
+        _appt(id=2, display_id='APP-B',
+              visit_time=timedelta(hours=8, minutes=30), route_order=2),
+        _appt(id=3, display_id='APP-C',
+              visit_time=timedelta(hours=9, minutes=0), route_order=3),
+    ]
+    trips = [{
+        'id': 7, 'display_id': 'TRIP-7', 'driver_name': 'BUDI',
+        'nopol': 'B 1 X', 'trip_date': '2026-12-08',
+        'jam_keberangkatan': timedelta(hours=8),
+        'jam_tiba': timedelta(hours=16),
+        'km_awal': 100, 'km_akhir': 220, 'status': 'pending',
+    }]
+    legs = [{
+        'trip_master_id': 7, 'no_urut': 1,
+        'lokasi_berangkat': 'Kantor',
+        'pukul_berangkat': timedelta(hours=8),
+        'lokasi_tujuan': 'Nasabah', 'pukul_tujuan': timedelta(hours=9, minutes=30),
+        'appointment_id': 2,
+    }]
+    payload = build_map_payload('2026-12-08', rows, [], trips, legs)
+    route = payload['routes'][0]
+    assert [s['display_id'] for s in route['stops']] == [
+        'APP-B', 'APP-C', 'APP-A']
+    assert route['stops'][0]['visit_time'] == '08:30'
+    assert route['trip']['jam_keberangkatan'] == '08:00'
+    assert route['legs'][0]['pukul_tujuan'] == '09:30'
+
+    app = Flask(__name__)
+    with app.app_context():
+        resp = jsonify(payload)
+        assert resp.status_code == 200
+        assert b'APP-B' in resp.get_data()

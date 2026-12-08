@@ -130,4 +130,40 @@ describe('TripTab', () => {
     expect(body.get('gps_accuracy')).toBe('15')
     vi.unstubAllGlobals()
   })
+
+  it('mengambil GPS saat menyelesaikan kunjungan bila belum ada posisi', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useDriverStore()
+    store.profile = { name: 'AHMAD', nopol: 'B 2628 SRP', last_odo_km: 81650 }
+    store.gps = {}
+    gpsMock.mockResolvedValue({ lat: -7.3, lon: 112.8, accuracy: 9, addr: 'Jl. Raya' })
+    apiMock.mockImplementation((path) => {
+      if (path === '/api/appointments/driver-today') {
+        return Promise.resolve([
+          { id: 1, display_id: 'APP-1', nasabah_name: 'Nasabah A', alamat: 'Jl. Darmo 10', sesi: '1', status: 'assigned' },
+        ])
+      }
+      return Promise.resolve([])
+    })
+    const fetchMock = vi.fn(() => Promise.resolve({
+      ok: true, json: () => Promise.resolve({ status: 'success', msg: 'Selesai' }),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const w = mount(TripTab, { global: { plugins: [pinia] } })
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text().includes('Selesai Dikunjungi')).trigger('click')
+    await flushPromises()
+    await w.find('.modal-box select').setValue('ditemui')
+    await w.findAll('button').find((b) => b.text().includes('Kirim Hasil')).trigger('click')
+    await flushPromises()
+
+    expect(gpsMock).toHaveBeenCalled()
+    const body = fetchMock.mock.calls[0][1].body
+    expect(body.get('gps_lat')).toBe('-7.3')
+    expect(body.get('gps_lon')).toBe('112.8')
+    expect(body.get('gps_accuracy')).toBe('9')
+    vi.unstubAllGlobals()
+  })
 })

@@ -63,8 +63,17 @@ function renderMap() {
       iconSize: [26, 26],
       iconAnchor: [13, 13],
     })
+    // Bangun popup lewat DOM + textContent: nama nasabah berasal dari input
+    // marketing, jangan sampai HTML-nya dieksekusi di browser chief/GA/admin.
+    const popup = document.createElement('div')
+    const title = document.createElement('strong')
+    title.textContent = m.label
+    const coords = document.createElement('div')
+    coords.style.fontSize = '11px'
+    coords.textContent = `${m.lat.toFixed(5)}, ${m.lng.toFixed(5)}`
+    popup.append(title, coords)
     L.marker([m.lat, m.lng], { icon })
-      .bindPopup(`${m.label}<br><span style="font-size:11px;">${m.lat.toFixed(5)}, ${m.lng.toFixed(5)}</span>`)
+      .bindPopup(popup)
       .addTo(markerLayer)
     if (m.kind === 'planned') bounds.push([m.lat, m.lng])
   }

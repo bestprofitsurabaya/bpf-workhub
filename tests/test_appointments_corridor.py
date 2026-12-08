@@ -123,3 +123,12 @@ def test_create_corridor_tidak_dikenal_ditolak(monkeypatch):
     assert 'Jalur tidak valid' in r.get_json()['msg']
     sql, _ = _insert_sql(conn)
     assert sql == ''
+
+
+def test_create_menerima_body_list_langsung(monkeypatch):
+    """Kontrak lama: sebagian klien mengirim array polos, bukan {appointments}."""
+    client, conn = _client(monkeypatch, {'corridor_ids': set()})
+    r = client.post('/api/appointments', json=[_payload()])
+    assert r.status_code == 200, r.get_json()
+    sql, _ = _insert_sql(conn)
+    assert sql != ''
