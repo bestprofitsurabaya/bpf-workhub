@@ -108,4 +108,24 @@ describe('MarketingDashboard', () => {
     expect(w.text()).toContain('Nasabah Lama')
     expect(w.text()).toContain('APP-9')
   })
+
+  it('menampilkan pilihan jalur dan mengirim corridor_id', async () => {
+    apiMock.mockImplementation((path) => {
+      if (path === '/api/corridors') return Promise.resolve({ data: [{ id: 3, name: 'Perak' }] })
+      if (path === '/api/appointments') return Promise.resolve(APPS)
+      return Promise.resolve({ status: 'success', msg: 'Tersimpan' })
+    })
+    const w = mount(MarketingDashboard)
+    await flushPromises()
+    const sel = w.find('select[data-field="corridor_id"]')
+    expect(sel.exists()).toBe(true)
+    await sel.setValue('3')
+    await w.find('input[placeholder="Nama nasabah"]').setValue('Nasabah Baru')
+    await w.find('input[placeholder="Anggota tim yang memprospek"]').setValue('Yusie')
+    await w.find('input[placeholder="Alamat calon nasabah"]').setValue('Jl. Darmo 10')
+    await w.find('form').trigger('submit.prevent')
+    await flushPromises()
+    const body = apiMock.mock.calls.find((c) => c[0] === '/api/appointments' && c[1]?.method === 'POST')[1].body
+    expect(body[0]).toEqual(expect.objectContaining({ corridor_id: 3 }))
+  })
 })
