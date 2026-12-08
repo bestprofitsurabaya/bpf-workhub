@@ -135,10 +135,11 @@ jobs:
         #   koneksi bpf_user; MariaDB menyembunyikan DB tanpa izin.
         run: |
           mariadb --skip-ssl --protocol=TCP \
-            -h 127.0.0.1 -u root -pci_root_pass_x9 \
-            -e "GRANT ALL PRIVILEGES ON bpf_test_swap_%.* TO 'bpf_user'@'%';
-                GRANT ALL PRIVILEGES ON bpf_branch_%.* TO 'bpf_user'@'%';
-                FLUSH PRIVILEGES;"
+            -h 127.0.0.1 -u root -pci_root_pass_x9 <<'SQL'
+          GRANT ALL PRIVILEGES ON `bpf_test_swap_%`.* TO 'bpf_user'@'%';
+          GRANT ALL PRIVILEGES ON `bpf_branch_%`.* TO 'bpf_user'@'%';
+          FLUSH PRIVILEGES;
+          SQL
       - name: Run tests (unit, DB service tersedia)
         run: python -m pytest tests/ -q
       - name: Check schema drift
