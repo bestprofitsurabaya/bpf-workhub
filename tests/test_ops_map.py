@@ -4,13 +4,18 @@ Murni: tidak menyentuh DB/Flask.
 """
 import os
 import sys
-from datetime import timedelta
+from datetime import date, timedelta
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from flask import Flask, jsonify  # noqa: E402
 
-from modules.ops_map import build_map_payload, build_route_history  # noqa: E402
+from modules.ops_map import (  # noqa: E402
+    build_history_items, build_map_payload, build_route_history,
+    resolve_history_range,
+)
 
 
 def _appt(**extra):
@@ -203,3 +208,82 @@ def test_timedelta_db_json_safe_dan_urutan_jam_benar():
         resp = jsonify(payload)
         assert resp.status_code == 200
         assert b'APP-B' in resp.get_data()
+
+
+def test_resolve_history_range_default_tujuh_hari():
+    start, end = resolve_history_range('2026-12-08')
+    assert (start, end) == (date(2026, 12, 2), date(2026, 12, 8))
+
+
+def test_resolve_history_range_hanya_dari_atau_hanya_sampai():
+    assert resolve_history_range('2026-12-08', from_text='2026-12-01') == (
+        date(2026, 12, 1), date(2026, 12, 8))
+    assert resolve_history_range('2026-12-08', to_text='2026-12-05') == (
+        date(2026, 11, 29), date(2026, 12, 5))
+
+
+def test_resolve_history_range_tolak_urutan_terbalik():
+    with pytest.raises(ValueError, match='setelah tanggal akhir'):
+        resolve_history_range('2026-12-08', '2026-12-09', '2026-12-01')
+
+
+def test_resolve_history_range_tolak_lebih_31_hari():
+    with pytest.raises(ValueError, match='maksimal 31 hari'):
+        resolve_history_range('2026-12-08', '2026-10-01', '2026-12-08')
+
+
+def test_resolve_history_range_tolak_format_salah():
+    with pytest.raises(ValueError, match='Format tanggal'):
+        resolve_history_range('2026-12-08', '08-12-2026')
+
+
+def test_build_history_items_menormalisasi_dan_menempelkan_legacy():
+    rows = [{
+        'id': 275, 'display_id': 'APP-275',
+        'appointment_date': date(2026, 12, 8),
+        'visit_time': timedelta(hours=9), 'sesi': '1',
+        'status': 'completed',
+        'nasabah_name': 'Vivi', 'alamat': 'Pakuwon',
+        'area': 'Surabaya Timur',
+        'marketing_name': 'YUSIE',
+        'marketing_username': 'marketing_yusie_sby',
+        'marketing_member': '', 'driver_name': None, 'nopol': None,
+        'visit_result': 'gagal', 'visit_note': 'Tidak ketemu',
+        'completed_at': '2026-12-08 09:00:00',
+        'lat': '-7.27', 'lng': '112.81',
+        'raw_hasil': 'TIDAK KETEMU', 'raw_catat': '-',
+        'raw_driver': '', 'raw_plat': '',
+        'raw_jalur': 'Pakuwon', 'raw_tujuan': '',
+    }]
+    checkins = [{
+        'appointment_id': 275, 'kind': 'arrive',
+        'lat': -7.27, 'lng': 112.81, 'accuracy': 12,
+        'recorded_at': '2026-12-08 09:05:00', 'note': '',
+    }]
+
+    item = build_history_items(rows, checkins)[0]
+
+    assert item['appointment_date'] == '2026-12-08'
+    assert item['visit_time'] == '09:00'
+    assert item['status'] == 'completed'
+    assert item['lat'] == -7.27
+    assert item['lng'] == 112.81
+    assert item['legacy']['hasil'] == 'TIDAK KETEMU'
+    assert item['legacy']['jalur'] == 'Pakuwon'
+    assert item['checkins']['arrive']['accuracy'] == 12
+
+
+def test_build_history_items_tanpa_legacy_dan_checkin():
+    rows = [{
+        'id': 1, 'display_id': 'APP-1',
+        'appointment_date': '2026-12-08', 'visit_time': None,
+        'sesi': '2', 'nasabah_name': 'Baru', 'alamat': 'Jl. A',
+        'visit_result': 'ditemui', 'visit_note': '',
+        'lat': -7.25, 'lng': 112.75,
+    }]
+
+    item = build_history_items(rows)[0]
+
+    assert item['legacy'] is None
+    assert item['checkins'] == {}
+    assert item['visit_time'] is None

@@ -11,6 +11,9 @@ urutan stop memakai menit, bukan teks.
 """
 from datetime import timedelta
 
+HISTORY_RESULTS = ('ditemui', 'prospek', 'gagal', 'none')
+MAX_HISTORY_DAYS = 31
+
 
 def _upper(value):
     return ' '.join(str(value or '').strip().upper().split())
@@ -102,6 +105,84 @@ def _trip_summary(row):
         'km_akhir': row.get('km_akhir'),
         'status': row.get('status') or '',
     }
+
+
+def resolve_history_range(date_text, from_text='', to_text=''):
+    """Validasi rentang riwayat; default 7 hari berakhir pada tanggal peta."""
+    from datetime import date as _date
+
+    try:
+        base = _date.fromisoformat(str(date_text or '').strip())
+        from_date = _date.fromisoformat(str(from_text).strip()) if from_text else None
+        to_date = _date.fromisoformat(str(to_text).strip()) if to_text else None
+    except ValueError as exc:
+        raise ValueError('Format tanggal harus YYYY-MM-DD') from exc
+
+    if from_date is None and to_date is None:
+        to_date = base
+        from_date = to_date - timedelta(days=6)
+    elif from_date is None:
+        from_date = to_date - timedelta(days=6)
+    elif to_date is None:
+        to_date = base
+
+    if from_date > to_date:
+        raise ValueError('Tanggal awal setelah tanggal akhir')
+    if (to_date - from_date).days > MAX_HISTORY_DAYS - 1:
+        raise ValueError('Rentang riwayat maksimal 31 hari')
+    return from_date, to_date
+
+
+def build_history_items(rows, checkins=None):
+    """Ubah baris appointment + legacy + check-in menjadi item payload peta."""
+    checkins_by_appt = {}
+    for row in checkins or []:
+        appt_id = row.get('appointment_id')
+        if appt_id is None:
+            continue
+        kind = str(row.get('kind') or '').strip().lower()
+        if not kind:
+            continue
+        checkins_by_appt.setdefault(appt_id, {})[kind] = _checkin_summary(row)
+
+    items = []
+    for row in rows or []:
+        legacy = None
+        if any(row.get(key) is not None for key in (
+                'raw_hasil', 'raw_catat', 'raw_driver', 'raw_plat',
+                'raw_jalur', 'raw_tujuan')):
+            legacy = {
+                'hasil': row.get('raw_hasil') or '',
+                'catatan': row.get('raw_catat') or '',
+                'driver': row.get('raw_driver') or '',
+                'plat': row.get('raw_plat') or '',
+                'jalur': row.get('raw_jalur') or '',
+                'tujuan': row.get('raw_tujuan') or '',
+            }
+        items.append({
+            'id': row.get('id'),
+            'display_id': row.get('display_id') or '',
+            'appointment_date': _as_text(row.get('appointment_date')) or '',
+            'visit_time': _time_text(row.get('visit_time')),
+            'sesi': row.get('sesi') or '',
+            'status': row.get('status') or '',
+            'nasabah_name': row.get('nasabah_name') or '',
+            'alamat': row.get('alamat') or '',
+            'area': row.get('area') or '',
+            'marketing_name': row.get('marketing_name') or '',
+            'marketing_username': row.get('marketing_username') or '',
+            'marketing_member': row.get('marketing_member') or '',
+            'driver_name': row.get('driver_name') or '',
+            'nopol': row.get('nopol') or '',
+            'visit_result': row.get('visit_result'),
+            'visit_note': row.get('visit_note') or '',
+            'completed_at': _as_text(row.get('completed_at')),
+            'lat': _as_float(row.get('lat')),
+            'lng': _as_float(row.get('lng')),
+            'checkins': dict(checkins_by_appt.get(row.get('id'), {})),
+            'legacy': legacy,
+        })
+    return items
 
 
 def build_map_payload(date, appointments, checkins, trips, trip_details,
