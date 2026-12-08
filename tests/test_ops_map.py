@@ -1,0 +1,100 @@
+"""Unit Tests — payload peta operasional L1 (APP 2.0).
+
+Murni: tidak menyentuh DB/Flask.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+
+from modules.ops_map import build_map_payload  # noqa: E402
+
+
+def _appt(**extra):
+    row = {
+        'id': 1, 'display_id': 'APP-1', 'appointment_date': '2026-12-08',
+        'sesi': '1', 'visit_time': '09:00', 'route_order': 1,
+        'nasabah_name': 'Nasabah A', 'alamat': 'Jl. Darmo 10',
+        'lat': -7.25, 'lng': 112.75, 'status': 'assigned',
+        'driver_name': 'BUDI', 'nopol': 'B 1 X', 'marketing_member': 'YUSIE',
+    }
+    row.update(extra)
+    return row
+
+
+APPOINTMENTS = [
+    _appt(),
+    _appt(id=2, display_id='APP-2', visit_time='10:30', route_order=2,
+          lat=None, lng=None, nasabah_name='Nasabah B'),
+    _appt(id=3, display_id='APP-3', status='scheduled',
+          driver_name=None, nopol=None, nasabah_name='Nasabah C'),
+]
+
+CHECKINS = [
+    {'appointment_id': 1, 'kind': 'arrive', 'lat': -7.25, 'lng': 112.75,
+     'accuracy': 12, 'recorded_at': '2026-12-08 09:05:00', 'note': ''},
+]
+
+TRIPS = [
+    {'id': 7, 'display_id': 'TRIP-7', 'driver_name': 'BUDI', 'nopol': 'B 1 X',
+     'trip_date': '2026-12-08', 'jam_keberangkatan': '08:00',
+     'jam_tiba': '16:00', 'km_awal': 100, 'km_akhir': 220,
+     'status': 'pending'},
+]
+
+LEGS = [
+    {'id': 1, 'trip_master_id': 7, 'no_urut': 1, 'lokasi_berangkat': 'Kantor',
+     'pukul_berangkat': '08:00', 'km_berangkat': 100,
+     'lokasi_tujuan': 'Nasabah A', 'pukul_tujuan': '09:00',
+     'km_tujuan': 140, 'appointment_id': 1},
+]
+
+
+def test_build_map_mengelompokkan_per_driver_dan_nopol():
+    payload = build_map_payload('2026-12-08', APPOINTMENTS, CHECKINS, TRIPS, LEGS)
+    assert payload['date'] == '2026-12-08'
+    assert len(payload['routes']) == 1
+    route = payload['routes'][0]
+    assert route['driver_name'] == 'BUDI'
+    assert route['nopol'] == 'B 1 X'
+    assert route['stops'][0]['display_id'] == 'APP-1'
+    assert route['stops'][0]['checkins']['arrive']['lat'] == -7.25
+    assert route['trip']['display_id'] == 'TRIP-7'
+    assert route['legs'][0]['lokasi_tujuan'] == 'Nasabah A'
+
+
+def test_appointment_tanpa_koordinat_tetap_masuk_payload():
+    payload = build_map_payload('2026-12-08', APPOINTMENTS, CHECKINS, TRIPS, LEGS)
+    stop = payload['routes'][0]['stops'][1]
+    assert stop['display_id'] == 'APP-2'
+    assert stop['lat'] is None
+    assert stop['lng'] is None
+    assert stop['checkins'] == {}
+
+
+def test_appointment_scheduled_masuk_unassigned():
+    payload = build_map_payload('2026-12-08', APPOINTMENTS, CHECKINS, TRIPS, LEGS)
+    assert [a['display_id'] for a in payload['unassigned']] == ['APP-3']
+
+
+def test_stop_diurutkan_berdasarkan_sesi_dan_jam():
+    rows = [
+        _appt(id=5, display_id='APP-5', sesi='2', visit_time='14:30',
+              route_order=1),
+        _appt(id=6, display_id='APP-6', sesi='1', visit_time='10:00',
+              route_order=2),
+        _appt(id=7, display_id='APP-7', sesi='1', visit_time='08:30',
+              route_order=1),
+    ]
+    payload = build_map_payload('2026-12-08', rows, [], [], [])
+    assert [s['display_id'] for s in payload['routes'][0]['stops']] == [
+        'APP-7', 'APP-6', 'APP-5']
+
+
+def test_filter_driver_dan_nopol():
+    rows = APPOINTMENTS + [_appt(id=9, display_id='APP-9', driver_name='ANI',
+                                 nopol='B 2 Y', status='assigned')]
+    payload = build_map_payload('2026-12-08', rows, [], [], [],
+                                driver='ani', nopol='B 2 Y')
+    assert len(payload['routes']) == 1
+    assert payload['routes'][0]['driver_name'] == 'ANI'

@@ -24,6 +24,7 @@ from modules.route_optimizer import plan_routes
 from modules.route_corridors import resolve_corridor
 from modules.appointment_conflicts import find_assignment_conflict
 from modules.appointment_checkins import record_checkin
+from modules.ops_map import build_map_payload
 
 # Titik awal perjalanan (kantor) untuk optimasi rute — default: PT Bestprofit
 # Futures Cab. Surabaya, Graha Bukopin Lantai 11, Jl. Panglima Sudirman No. 10-18
@@ -965,6 +966,52 @@ def register_appointment_routes(app):
                 visit_result=visit_result or None, visit_note=visit_note)
             return jsonify({'status': 'success',
                             'msg': f'{row["display_id"]} selesai — siap diintegrasikan ke Log Perjalanan'})
+        except Exception as e:
+            return jsonify({'status': 'error', 'msg': str(e)}), 500
+
+    # ================================================================
+    # PETA OPERASIONAL L1 — APP 2.0
+    # Rencana (appointment) + aktual (check-in) + trip harian per kendaraan.
+    # ================================================================
+    @app.route('/api/ops/map')
+    @role_required(['chief_driver', 'ga', 'admin'])
+    def api_ops_map():
+        try:
+            date = str(request.args.get('date') or '').strip()
+            if not date:
+                from datetime import date as _date
+                date = _date.today().isoformat()
+            driver = str(request.args.get('driver') or '').strip()
+            nopol = str(request.args.get('nopol') or '').strip()
+
+            conn = get_db_connection()
+            if not conn:
+                return jsonify({'status': 'error', 'msg': 'DB error'}), 500
+            cursor = conn.cursor(dictionary=True)
+            cursor.execute(
+                "SELECT * FROM appointments WHERE appointment_date=%s",
+                (date,))
+            appointments = cursor.fetchall()
+            cursor.execute(
+                """SELECT c.* FROM appointment_checkins c
+                   JOIN appointments a ON a.id=c.appointment_id
+                   WHERE a.appointment_date=%s""", (date,))
+            checkins = cursor.fetchall()
+            cursor.execute(
+                "SELECT * FROM trip_masters WHERE trip_date=%s", (date,))
+            trips = cursor.fetchall()
+            cursor.execute(
+                """SELECT td.* FROM trip_details td
+                   JOIN trip_masters tm ON tm.id=td.trip_master_id
+                   WHERE tm.trip_date=%s ORDER BY td.trip_master_id, td.no_urut""",
+                (date,))
+            trip_details = cursor.fetchall()
+            cursor.close(); conn.close()
+
+            payload = build_map_payload(
+                date, appointments, checkins, trips, trip_details,
+                driver=driver, nopol=nopol)
+            return jsonify(payload)
         except Exception as e:
             return jsonify({'status': 'error', 'msg': str(e)}), 500
 
