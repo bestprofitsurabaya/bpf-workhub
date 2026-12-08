@@ -114,7 +114,7 @@ def test_plan_import_menandai_duplikat_existing():
 
 
 def test_plan_import_menandai_duplikat_dalam_file_yang_sama():
-    rows = [_row(), _row(JAM='10'), _row(NAMA='Nasabah Lain')]
+    rows = [_row(), _row(), _row(NAMA='Nasabah Lain')]
     plan = plan_import(rows, CORRIDORS, MARKETING_MAP, existing=set())
     assert len(plan['ready']) == 2
     assert len(plan['duplicates']) == 1
@@ -146,3 +146,11 @@ def test_fingerprint_stabil_terhadap_spasi_dan_huruf():
     assert a == b
     assert a != c
     assert len(a) == 64
+
+
+def test_fingerprint_membedakan_jam_dan_hasil():
+    base = legacy_fingerprint(_row())
+    assert base != legacy_fingerprint(_row(JAM='10'))
+    assert base != legacy_fingerprint(_row(JAM='1200'))
+    assert base != legacy_fingerprint(_row(HASIL='DITEMUI'))
+    assert base != legacy_fingerprint(_row(DRIVER='ANI'))
