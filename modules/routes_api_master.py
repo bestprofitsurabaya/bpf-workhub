@@ -86,6 +86,26 @@ def register_master_api(app):
         except Exception as e:
             return jsonify({'error': str(e)}), 500
 
+    @app.route('/api/vehicles/assignable')
+    @role_required(['chief_driver', 'ga', 'admin'])
+    def api_vehicles_assignable():
+        """Kendaraan aktif untuk penugasan appointment (APP 2.0).
+
+        Daftar minimal (nopol + tipe) — bukan data BBM/finansial.
+        """
+        try:
+            conn = get_db_connection()
+            if not conn:
+                return jsonify({'error': 'DB error'}), 500
+            cursor = conn.cursor(dictionary=True)
+            cursor.execute(
+                "SELECT nopol, vehicle_type FROM vehicles WHERE is_active=TRUE ORDER BY nopol")
+            data = cursor.fetchall()
+            cursor.close(); conn.close()
+            return jsonify(data)
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
     @app.route('/api/bbm_types')
     @role_required(['ga', 'finance', 'admin'])
     def api_bbm_types():
