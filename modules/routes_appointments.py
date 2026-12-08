@@ -22,6 +22,7 @@ from modules.realtime import emit_event
 from modules.geocode import geocode_address
 from modules.route_optimizer import plan_routes
 from modules.route_corridors import resolve_corridor
+from modules.appointment_conflicts import find_assignment_conflict
 
 # Titik awal perjalanan (kantor) untuk optimasi rute — default: PT Bestprofit
 # Futures Cab. Surabaya, Graha Bukopin Lantai 11, Jl. Panglima Sudirman No. 10-18
@@ -767,6 +768,7 @@ def register_appointment_routes(app):
         try:
             data = request.get_json(silent=True) or {}
             driver_name = str(data.get('driver_name', '') or '').strip().upper()
+            nopol = str(data.get('nopol', '') or '').strip().upper()
             driver_note = str(data.get('driver_note', '') or '').strip()[:255]
             if not driver_name:
                 return jsonify({'status': 'error', 'msg': 'Pilih driver terlebih dahulu'}), 400
@@ -779,6 +781,13 @@ def register_appointment_routes(app):
             if not cursor.fetchone():
                 cursor.close(); conn.close()
                 return jsonify({'status': 'error', 'msg': f'Driver {driver_name} tidak aktif/terdaftar'}), 400
+            if nopol:
+                cursor.execute(
+                    "SELECT nopol FROM vehicles WHERE nopol=%s AND is_active=TRUE", (nopol,))
+                if not cursor.fetchone():
+                    cursor.close(); conn.close()
+                    return jsonify({'status': 'error',
+                                    'msg': f'Kendaraan {nopol} tidak aktif/terdaftar'}), 400
             cursor.execute(
                 "SELECT * FROM appointments WHERE id=%s", (appt_id,))
             row = cursor.fetchone()
@@ -789,13 +798,41 @@ def register_appointment_routes(app):
                 cursor.close(); conn.close()
                 return jsonify({'status': 'error', 'msg': 'Appointment sudah selesai/dibatalkan'}), 409
 
+            # Cek bentrok driver/kendaraan pada tanggal yang sama (buffer 15 menit).
             cursor.execute(
-                "UPDATE appointments SET driver_name=%s, driver_note=%s, status='assigned', updated_at=NOW() WHERE id=%s",
-                (driver_name, driver_note, appt_id))
+                """SELECT id, display_id, appointment_date, sesi, visit_time,
+                          driver_name, nopol, status
+                   FROM appointments
+                   WHERE appointment_date=%s AND status IN ('scheduled','assigned') AND id<>%s""",
+                (row['appointment_date'], appt_id))
+            day_rows = cursor.fetchall()
+            conflict = find_assignment_conflict({
+                'id': appt_id,
+                'appointment_date': str(row['appointment_date']),
+                'sesi': row.get('sesi'),
+                'visit_time': row.get('visit_time'),
+                'driver_name': driver_name,
+                'nopol': nopol,
+                'status': row.get('status'),
+            }, day_rows)
+            if conflict:
+                other = next((r for r in day_rows if r.get('id') == conflict['id']), {})
+                label = (f"{conflict['display_id']} "
+                         f"(driver {other.get('driver_name') or '-'}, "
+                         f"nopol {other.get('nopol') or '-'})")
+                cursor.close(); conn.close()
+                return jsonify({'status': 'error',
+                                'msg': f'Bentrok dengan {label}'}), 409
+
+            cursor.execute(
+                "UPDATE appointments SET driver_name=%s, nopol=%s, driver_note=%s, "
+                "status='assigned', assigned_at=NOW(), updated_at=NOW() WHERE id=%s",
+                (driver_name, nopol or None, driver_note, appt_id))
             conn.commit()
             user = _current_user()
             log_activity_async(appt_id, 'appointment_assign', 'chief_driver', user['full_name'],
-                               new_data={'driver': driver_name}, ip=request.remote_addr)
+                               new_data={'driver': driver_name, 'nopol': nopol},
+                               ip=request.remote_addr)
             cursor.close(); conn.close()
 
             # Realtime: board chief driver + notifikasi marketing + notifikasi driver
@@ -840,7 +877,8 @@ def register_appointment_routes(app):
                 cursor.close(); conn.close()
                 return jsonify({'status': 'error', 'msg': 'Appointment tidak dalam status ditugaskan'}), 409
             cursor.execute(
-                "UPDATE appointments SET driver_name=NULL, driver_note='', status='scheduled', updated_at=NOW() WHERE id=%s",
+                "UPDATE appointments SET driver_name=NULL, nopol=NULL, assigned_at=NULL, "
+                "driver_note='', status='scheduled', updated_at=NOW() WHERE id=%s",
                 (appt_id,))
             conn.commit()
             user = _current_user()
