@@ -49,8 +49,6 @@ const ROLES = [
   ['content_creator', '📝 Content Creator'],
   ['driver', '🚗 Driver'],
 ]
-const roleLabel = (r) => (ROLES.find((x) => x[0] === r) || [r, r])[1]
-
 const branchName = (code) => {
   if (!code) return '—'
   const b = branches.value.find((x) => x.code === code)

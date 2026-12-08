@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch } from 'vue'
 import { api } from '../../api'
 import { useDriverStore } from '../../stores/driverStore'
 

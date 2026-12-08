@@ -91,7 +91,7 @@ describe('AssignmentsView — pengajuan driver (v2.132.0)', () => {
 
   it('konflik serah terima memunculkan centang, lalu dikirim true', async () => {
     let first = true
-    decideImpl = (path) => {
+    decideImpl = (_path) => {
       if (first) {
         first = false
         const err = new Error('Ada serah terima sebelumnya yang belum selesai')

@@ -41,9 +41,6 @@ let pollTimer = null
 
 const currentChannel = computed(() =>
   channels.value.find((c) => c.number === channel.value) || null)
-const channelLabel = computed(() => currentChannel.value
-  ? `${currentChannel.value.number} — ${currentChannel.value.title}`
-  : '')
 const snapshotUrl = computed(() => recorder.value && channel.value
   ? `/api/cctv/snapshot?recorder=${encodeURIComponent(recorder.value)}&channel=${channel.value}&t=${snapTick.value}`
   : '')

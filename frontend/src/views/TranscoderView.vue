@@ -22,7 +22,6 @@ const ncConfigured = ref(false)
 const showNcForm = ref(false)
 const ncForm = ref({ url: '', password: '' })
 const ncBusy = ref(false)
-const isCopied = ref('')
 const filter = ref('all')            // all | running | done | failed
 const copied = ref('')
 
@@ -108,14 +107,6 @@ async function saveNcShare() {
     ncConfigured.value = true
   } catch (e) { err.value = e.message }
   finally { ncBusy.value = false }
-}
-
-function copyNc(j) {
-  const urls = (j.nc?.urls || [])
-  if (!urls.length) return
-  navigator.clipboard?.writeText(urls.join('\n'))
-  isCopied.value = j.id
-  setTimeout(() => { isCopied.value = '' }, 1500)
 }
 
 async function submit() {

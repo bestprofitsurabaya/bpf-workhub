@@ -11,7 +11,6 @@ const busy = ref(false)
 const activeTab = ref('dashboard')
 const darkMode = ref(localStorage.getItem('scraper_dark') === 'true')
 const showOnboarding = ref(false)
-const onboardingStep = ref(0)
 
 // Dashboard stats
 const analytics = ref({ total_articles: 0, by_site: {}, by_date: {} })
@@ -206,7 +205,6 @@ async function pollProgress(taskId) {
     } catch { /* ignore */ }
   }, 800)
 }
-function stopProgress() { if (progressInterval.value) { clearInterval(progressInterval.value); progressInterval.value = null }; progress.value = null }
 
 // --- WP Site Management ---
 function openSiteForm(site) {
@@ -454,7 +452,6 @@ function resetReportFilter() {
 
 // --- SEO Score Visual ---
 function seoColor(score) { return score >= 80 ? '#10b981' : score >= 60 ? '#f59e0b' : '#ef4444' }
-function seoLabel(score) { return score >= 80 ? 'Excellent' : score >= 60 ? 'Good' : 'Needs Work' }
 
 onMounted(() => { loadSites(); loadDashboard(); document.documentElement.classList.toggle('dark', darkMode.value) })
 </script>

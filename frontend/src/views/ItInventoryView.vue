@@ -11,7 +11,7 @@ import ErrorState from '../components/ErrorState.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { formatDate, formatDateTime } from '../utils/format'
 import {
-  CATEGORY_LABEL, STATUS_LABEL, STATUS_BADGE, COND_META, EVENT_LABEL,
+  STATUS_LABEL, STATUS_BADGE, COND_META, EVENT_LABEL,
   assetTitle, categoryLabel, downloadBlob,
 } from '../utils/itAssets'
 
@@ -301,7 +301,6 @@ const agentTotal = ref(0)
 const agentStatus = ref('')
 const agentQuery = ref('')
 const deployHelpOpen = ref(false)
-const agentBusy = ref(false)
 
 const covPercent = computed(() => Number(coverage.value?.percent || 0))
 const covBarWidth = computed(() => `${Math.min(100, Math.max(0, covPercent.value))}%`)

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { api } from '../../api'
 import StatCard from '../../components/StatCard.vue'
 import Modal from '../../components/Modal.vue'
@@ -159,7 +159,7 @@ async function openLog(r) {
   try {
     const d = await api(`/api/receptionist/inout/${r.id}/events`)
     logList.value = d.data || []
-  } catch (e) { /* modal tetap terbuka dgn daftar kosong */ }
+  } catch { /* modal tetap terbuka dgn daftar kosong */ }
 }
 const EVENT_LABEL = {
   registrasi: '🆕 Registrasi karyawan',

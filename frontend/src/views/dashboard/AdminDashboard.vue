@@ -68,7 +68,6 @@ const adminTasks = computed(() => {
   ]
   return list.filter((t) => !t.hoOnly || auth.isHoAdmin)
 })
-const scopeLabel = computed(() => (auth.isHoAdmin ? 'Admin Pusat' : 'Admin Cabang'))
 function openAdminTask(t) {
   markFirstAction(`admin:${t.key}`)
   if (t.to) router.push(t.to)
@@ -609,7 +608,7 @@ const verifyForm = ref({ confirm_anomaly: false, mypertamina_error: false, file:
 const editMode = ref(false)
 const editForm = ref({ vehicle_type: '', bbm_type: '', nominal: 0, odo_km: 0, spbu_type: 'rekanan' })
 
-function openVerify(tx) {
+function openVerify(_tx) {
   verifyForm.value = { confirm_anomaly: false, mypertamina_error: false, file: null }
   verifyMode.value = true; editMode.value = false
 }

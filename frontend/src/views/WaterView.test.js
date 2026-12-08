@@ -31,7 +31,7 @@ const PURCHASES = [
 ]
 
 async function mountView() {
-  apiMock.mockImplementation((path, opts) => {
+  apiMock.mockImplementation((path, _opts) => {
     if (path === '/api/water/brands') return Promise.resolve({ types: TYPES, brands: [] })
     if (path === '/api/water/purchases') {
       // v2.37.4: backend kirim { purchases, range, filters }
@@ -231,7 +231,7 @@ describe('WaterView — filter rentang tanggal (v2.37.4)', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
   it('load awal mengirim rentang bulan berjalan + status all', async () => {
-    const w = await mountView()
+    await mountView()
     const call = apiMock.mock.calls.find((c) => c[0] === '/api/water/purchases')
     expect(call).toBeTruthy()
     const p = call[1]?.params || {}
@@ -297,7 +297,7 @@ describe('WaterView — export rekap (v2.37.5)', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
   function mockExport() {
-    apiMock.mockImplementation((path, opts) => {
+    apiMock.mockImplementation((path, _opts) => {
       if (path === '/api/water/brands') return Promise.resolve({ types: TYPES, brands: [] })
       if (path === '/api/water/purchases') return Promise.resolve({ purchases: PURCHASES, range: {}, filters: {} })
       if (path.startsWith('/api/water/purchases/export')) return Promise.resolve(new Blob(['x'], { type: 'application/pdf' }))

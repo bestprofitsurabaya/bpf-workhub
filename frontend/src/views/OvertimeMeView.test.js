@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import OvertimeMeView from './OvertimeMeView.vue'
 
@@ -25,7 +25,7 @@ const HISTORY = [
 ]
 
 function apiRouter(overrides = {}) {
-  return vi.fn(async (path, opts = {}) => {
+  return vi.fn(async (path, _opts = {}) => {
     const url = path.split('?')[0]
     const table = {
       '/api/overtime/form-meta': { positions: ['OB', 'Security'], names: [], keterangan: [], submit_deadline_hours: 24 },

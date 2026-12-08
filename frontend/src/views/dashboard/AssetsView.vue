@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { api } from '../../api'
 import StatCard from '../../components/StatCard.vue'
 import Modal from '../../components/Modal.vue'
@@ -12,7 +12,6 @@ const confirmRef = ref(null)
 const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
 
 const tab = ref('ac') // ac | vehicles | recommendations | components
-const list = ref([])
 const summary = ref(null)
 const loading = ref(true)
 const err = ref('')
@@ -202,12 +201,6 @@ const badge = (s) => ({ Aktif: 'badge-green', Rusak: 'badge-red', Maintenance: '
 const recBadge = (p) => ({ Kritis: 'badge-red', Tinggi: 'badge-orange', Sedang: 'badge-yellow', Rutin: 'badge-gray' })[p] || 'badge-gray'
 const fmtMoney = (v) => v ? 'Rp ' + Number(v).toLocaleString('id-ID') : '—'
 const fmtDate = (v) => v ? String(v).slice(0, 10) : '—'
-
-const acStats = computed(() => ({
-  total: acList.value.length,
-  aktif: acList.value.filter((a) => a.status === 'Aktif').length,
-  rusak: acList.value.filter((a) => a.status === 'Rusak' || a.status === 'Maintenance').length,
-}))
 
 onMounted(() => { loadSummary(); loadTab() })
 </script>

@@ -66,7 +66,6 @@ const ROLES = [
   ['it_lpg', '📰 IT Lampung'],
 ]
 const roleLabel = (r) => (ROLES.find((x) => x[0] === r) || [r, r])[1]
-const roleIcon = (r) => (ROLES.find((x) => x[0] === r) || ['', ''])[1].split(' ')[0]
 
 // v2.78.0: akun driver kini terikat ke profil driver (drivers.user_id).
 const isDriverRole = (r) => r === 'driver' || r === 'chief_driver'

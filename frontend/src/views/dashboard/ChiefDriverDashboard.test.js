@@ -16,7 +16,7 @@ const MEMBERS = { members: ['M1', 'M2'] }
 const SUMMARY = { members: [{ marketing_member: 'M1', total: 2, scheduled: 1, assigned: 1, completed: 0, cancelled: 0, ditemui: 0, prospek: 0, gagal: 0, sesi1: 2, sesi2: 0 }] }
 
 function defaultMock() {
-  apiMock.mockImplementation((path, opts = {}) => {
+  apiMock.mockImplementation((path, _opts = {}) => {
     if (path === '/api/appointments') {
       return Promise.resolve({
         data: APPS,

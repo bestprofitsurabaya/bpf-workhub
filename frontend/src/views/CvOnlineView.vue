@@ -10,7 +10,6 @@ import Modal from '../components/Modal.vue'
 defineProps({ embedded: { type: Boolean, default: false } })
 
 const auth = useAuthStore()
-const isAdmin = computed(() => auth.role === 'admin')
 const canVerify = computed(() => ['traineer', 'admin'].includes(auth.role))
 const isViewer = computed(() => auth.role === 'ga_hr')
 const branchName = computed(() => auth.user?.branch_name || auth.user?.branch_code || '')

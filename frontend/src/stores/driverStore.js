@@ -204,7 +204,7 @@ export const useDriverStore = defineStore('driver', {
           const tb = Number(b.createdAt) || Date.parse(b.timestamp) || 0
           return ta - tb
         })
-        this.queueItems = items.map(({ data, ...meta }) => meta)
+        this.queueItems = items.map(({ data: _data, ...meta }) => meta)
         this.queueBytes = items.reduce((n, it) => n + (Number(it.size) || 0), 0)
         const failed = items.filter((it) => it.state === 'failed').length
         this.sync.failed = failed

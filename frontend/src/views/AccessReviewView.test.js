@@ -62,7 +62,6 @@ describe('AccessReviewView', () => {
 
   it('filter status Basi menyaring daftar', async () => {
     const w = await mountView()
-    const select = w.find('select') // Semua Status
     // cari select filterStatus (index 0 setelah select status?) — gunakan v-model opsional:
     // pendekatan: pilih opsi 'stale' pada select pertama (filter status)
     const selects = w.findAll('select')

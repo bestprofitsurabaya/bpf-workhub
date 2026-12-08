@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "lint": "eslint src"
   },
   "dependencies": {
     "chart.js": "^4.4.3",
@@ -24,6 +25,9 @@
     "@playwright/test": "^1.65.1",
     "@vitejs/plugin-vue": "^6.0.8",
     "@vue/test-utils": "^2.4.11",
+    "eslint": "^9.39.5",
+    "eslint-plugin-vue": "^10.13.0",
+    "globals": "^16.5.0",
     "happy-dom": "^21.0.4",
     "vite": "^8.3.5",
     "vitest": "^5.0.5"

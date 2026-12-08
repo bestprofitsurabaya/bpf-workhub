@@ -59,7 +59,7 @@ describe('ApprovalsView', () => {
   })
 
   it('ACC melalui modal memanggil endpoint keputusan', async () => {
-    apiMock.mockImplementation((path, opts) => {
+    apiMock.mockImplementation((path, _opts) => {
       if (path === '/api/approvals') return Promise.resolve({ status: 'success', data: ITEMS })
       if (String(path).endsWith('/decision')) {
         return Promise.resolve({ status: 'success', msg: 'ACC langkah 1' })

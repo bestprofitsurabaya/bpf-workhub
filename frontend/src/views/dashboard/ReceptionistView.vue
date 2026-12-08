@@ -147,7 +147,6 @@ async function doVerify(a) {
 const attAppt = ref(null)
 const attForm = ref({ note: '' })
 const savingAtt = ref(false)
-const attNow = new Date().toISOString().slice(0, 19).replace('T', ' ')
 
 function openAttendance(a) {
   attAppt.value = a

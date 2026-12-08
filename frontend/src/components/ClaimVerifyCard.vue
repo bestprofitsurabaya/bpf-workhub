@@ -76,9 +76,6 @@ const dataRangeLabel = computed(() => {
   if (!range?.oldest || !range?.newest) return ''
   return `${formatDate(range.oldest)} – ${formatDate(range.newest)}`
 })
-const flagCls = (lv) =>
-  lv === 'danger' ? ['badge-red', '🔴'] : lv === 'warning' ? ['badge-amber', '🟡'] : ['badge-green', '🟢']
-
 const hsColor = computed(() => {
   const hs = Number(cross.value?.health_score ?? 0)
   return hs >= 80 ? 'var(--success, #059669)' : hs >= 60 ? 'var(--warning, #d97706)' : 'var(--danger, #dc2626)'

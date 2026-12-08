@@ -267,27 +267,6 @@ function imageFallback(file, resolve, reject) {
   img.src = url
 }
 
-// Kompres foto (dipakai untuk PDF/passthrough & tombol "Foto asli").
-function compressImage(file) {
-  return new Promise((resolve) => {
-    if (!file.type.startsWith('image/')) { resolve(file); return }
-    loadBitmap(file).then((image) => {
-      const maxSide = 1600
-      const scale = Math.min(1, maxSide / Math.max(image.width, image.height))
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(image.width * scale))
-      canvas.height = Math.max(1, Math.round(image.height * scale))
-      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
-      if (image.close) image.close()
-      canvas.toBlob((blob) => {
-        if (!blob) { resolve(file); return }
-        const name = file.name.replace(/\.[^.]+$/, '') + '.jpg'
-        resolve(new File([blob], name, { type: 'image/jpeg' }))
-      }, 'image/jpeg', 0.85)
-    }).catch(() => resolve(file))
-  })
-}
-
 async function pickKtp(event) {
   error.value = ''
   const original = event.target.files?.[0]

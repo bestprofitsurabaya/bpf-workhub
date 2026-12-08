@@ -19,7 +19,7 @@ const swapRow = {
 }
 
 function mockApi() {
-  apiMock.mockImplementation((path, opts = {}) => {
+  apiMock.mockImplementation((path, _opts = {}) => {
     if (path === '/api/assignments/active') return Promise.resolve([activeRow])
     if (path === '/api/assignments/unassigned') return Promise.resolve([])
     if (path === '/api/drivers') return Promise.resolve([{ name: 'RIVAN', is_active: 1 }, { name: 'CUT', is_active: 0 }])

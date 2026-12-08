@@ -13,7 +13,6 @@ const canManage = computed(() => ['admin', 'content_creator'].includes(auth.role
 const isHo = computed(() => auth.role === 'admin' && auth.isHoAdmin)
 const isAdmin = computed(() => auth.role === 'admin')
 const ownBranch = computed(() => auth.user?.branch_code || '')
-const canCrossBranch = computed(() => isHo.value)
 
 const CATEGORIES = [
   ['umum', '📌 Umum'], ['rapat', '🤝 Rapat'], ['libur', '🏖️ Libur'],

@@ -359,9 +359,6 @@ function fmtWaktu(r) {
 }
 
 // v2.40.0 — badge penanda submit melebihi batas waktu
-function lateBadge(r) {
-  return r.submit_late ? '⏳ Lewat batas' : ''
-}
 
 function cetakForm(r, modul) {
   const id = r.id || r.display_id

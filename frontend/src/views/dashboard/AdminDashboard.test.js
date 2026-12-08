@@ -217,7 +217,7 @@ describe('AdminDashboard', () => {
     setActivePinia(pinia)
     const auth = useAuthStore()
     auth.user = { role: 'ga', full_name: 'GA', user_name: 'ga' }
-    apiMock.mockImplementation((path, opts = {}) => {
+    apiMock.mockImplementation((path, _opts = {}) => {
       if (path === '/api/stats') return Promise.resolve(STATS)
       if (path === '/api/queue') return Promise.resolve([TX(9, 'pending', true)])
       if (path.startsWith('/api/transactions/detail/')) return Promise.resolve({ ...DETAIL(9), ml_anomaly_flag: true })
@@ -240,7 +240,7 @@ describe('AdminDashboard', () => {
     setActivePinia(pinia)
     const auth = useAuthStore()
     auth.user = { role: 'ga', full_name: 'GA', user_name: 'ga' }
-    apiMock.mockImplementation((path, opts = {}) => {
+    apiMock.mockImplementation((path, _opts = {}) => {
       if (path === '/api/stats') return Promise.resolve(STATS)
       if (path === '/api/queue') return Promise.resolve([TX(10, 'pending', true)])
       if (path.startsWith('/api/transactions/detail/')) return Promise.resolve({ ...DETAIL(10), ml_anomaly_flag: true })
@@ -329,7 +329,7 @@ describe('AdminDashboard', () => {
     setActivePinia(pinia)
     const auth = useAuthStore()
     auth.user = { role: 'ga', full_name: 'GA', user_name: 'ga' }
-    apiMock.mockImplementation((path, opts = {}) => {
+    apiMock.mockImplementation((path, _opts = {}) => {
       if (path === '/api/stats') return Promise.resolve(STATS)
       if (path === '/api/queue') return Promise.resolve([{ ...TX(7, 'pending', true) }])
       if (path.startsWith('/api/transactions/detail/')) return Promise.resolve({ ...DETAIL(7), ml_anomaly_flag: true })
@@ -359,7 +359,7 @@ describe('AdminDashboard', () => {
     setActivePinia(pinia)
     const auth = useAuthStore()
     auth.user = { role: 'ga', full_name: 'GA', user_name: 'ga' }
-    apiMock.mockImplementation((path, opts = {}) => {
+    apiMock.mockImplementation((path, _opts = {}) => {
       if (path === '/api/stats') return Promise.resolve(STATS)
       if (path === '/api/queue') return Promise.resolve([{ ...TX(8, 'pending', true) }])
       if (path.startsWith('/api/transactions/detail/')) return Promise.resolve({ ...DETAIL(8), ml_anomaly_flag: true })
@@ -406,7 +406,7 @@ describe('AdminDashboard', () => {
   it('tombol Unverify muncul untuk status verified_ga dan memanggil /api/queue/unverify', async () => {
     const w = await mountWith('ga')
     // baris ke-2 dibuat verified_ga via detail modal dengan status override
-    apiMock.mockImplementation((path, opts = {}) => {
+    apiMock.mockImplementation((path, _opts = {}) => {
       if (path === '/api/stats') return Promise.resolve(STATS)
       if (path === '/api/queue') return Promise.resolve([{ ...TX(5, 'verified_ga') }])
       if (path.startsWith('/api/transactions/detail/')) return Promise.resolve({ ...DETAIL(5), status: 'verified_ga' })

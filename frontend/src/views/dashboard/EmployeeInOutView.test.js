@@ -152,7 +152,7 @@ describe('EmployeeInOutView', () => {
   })
 
   it('realtime: receptionistSeq bertambah → load ulang otomatis', async () => {
-    const w = await mountView()
+    await mountView()
     const callsBefore = apiMock.mock.calls.filter((c) => c[0] === '/api/receptionist/inout').length
     realtimeMock.receptionistSeq++
     await flushPromises()

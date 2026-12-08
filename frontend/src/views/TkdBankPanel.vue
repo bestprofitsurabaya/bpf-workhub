@@ -6,7 +6,7 @@
  * dalam modal preview/form yang tidak dipakai pelamar. Panel pelamar berada
  * di components/RecruitmentTkdPanel.vue dan tidak pernah menerima `answer`.
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../api'
 import Modal from '../components/Modal.vue'
 

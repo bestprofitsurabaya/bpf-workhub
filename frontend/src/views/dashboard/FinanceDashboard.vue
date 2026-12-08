@@ -32,7 +32,6 @@ const priorities = computed(() => [
   { icon: '🚰', label: 'Air minum menunggu', key: 'water_pending', color: '#0d9488', to: '/water' },
 ])
 
-const fmtRp = (n) => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID')
 const fmtNum = (n) => (Number(n) || 0).toLocaleString('id-ID')
 const fmtDate = (d) => (d ? formatDate(d) : '—')
 

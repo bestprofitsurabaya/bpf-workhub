@@ -47,7 +47,7 @@ describe('AnalyticsView', () => {
   })
 
   it('menggambar 3 grafik Chart.js dari data API (line bulanan + bar frekuensi + bar efisiensi)', async () => {
-    const w = mount(AnalyticsView)
+    mount(AnalyticsView)
     await flushPromises()
     await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('/api/analytics/data', expect.objectContaining({ params: expect.any(Object) }))
