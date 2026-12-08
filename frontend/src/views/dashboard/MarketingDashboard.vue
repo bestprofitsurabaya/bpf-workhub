@@ -17,11 +17,12 @@ const stats = ref(null)
 const loading = ref(true)
 const err = ref('')
 
-const form = ref({ appointment_date: today, sesi: '1', visit_time: '', nasabah_name: '', nasabah_phone: '', alamat: '', marketing_member: '', notes: '' })
+const form = ref({ appointment_date: today, sesi: '1', visit_time: '', nasabah_name: '', nasabah_phone: '', alamat: '', marketing_member: '', notes: '', corridor_id: '' })
 const saving = ref(false)
 const msg = ref('')
 
 const members = ref([]) // saran nama marketing anggota (datalist)
+const corridors = ref([]) // master jalur kanonik per cabang (APP 2.0)
 const areaPreview = ref('') // hasil deteksi area otomatis dari alamat
 
 // Rentang jam kunjungan per sesi (sinkron dengan SESI_TIME_RANGE backend)
@@ -30,7 +31,7 @@ const rangeLabel = (s) => { const r = SESI_RANGES[s] || []; return r.length ? ` 
 
 // Modal edit appointment (hanya milik sendiri & status scheduled)
 const editAppt = ref(null)
-const editForm = ref({ nasabah_name: '', nasabah_phone: '', alamat: '', sesi: '1', visit_time: '', marketing_member: '', notes: '' })
+const editForm = ref({ nasabah_name: '', nasabah_phone: '', alamat: '', sesi: '1', visit_time: '', marketing_member: '', notes: '', corridor_id: '' })
 const savingEdit = ref(false)
 const editMsg = ref('')
 
@@ -68,6 +69,13 @@ async function loadMembers() {
   } catch { members.value = [] }
 }
 
+async function loadCorridors() {
+  try {
+    const d = await api('/api/corridors')
+    corridors.value = d.data || []
+  } catch { corridors.value = [] }
+}
+
 async function detectArea() {
   const alamat = form.value.alamat.trim()
   if (!alamat) { areaPreview.value = ''; return }
@@ -84,9 +92,10 @@ async function submit() {
   }
   saving.value = true
   try {
-    const d = await api('/api/appointments', { method: 'POST', body: [form.value] })
+    const payload = { ...form.value, corridor_id: form.value.corridor_id ? Number(form.value.corridor_id) : null }
+    const d = await api('/api/appointments', { method: 'POST', body: [payload] })
     msg.value = '✅ ' + (d.message || d.msg || 'Appointment tersimpan')
-    form.value = { appointment_date: today, sesi: '1', visit_time: '', nasabah_name: '', nasabah_phone: '', alamat: '', marketing_member: '', notes: '' }
+    form.value = { appointment_date: today, sesi: '1', visit_time: '', nasabah_name: '', nasabah_phone: '', alamat: '', marketing_member: '', notes: '', corridor_id: '' }
     areaPreview.value = ''
     load()
   } catch (e) { msg.value = '❌ ' + e.message }
@@ -104,6 +113,7 @@ function openEdit(a) {
     visit_time: (a.visit_time || '').slice(0, 5),
     marketing_member: a.marketing_member || '',
     notes: a.notes || '',
+    corridor_id: a.corridor_id ? String(a.corridor_id) : '',
   }
 }
 
@@ -114,7 +124,8 @@ async function saveEdit() {
   }
   savingEdit.value = true
   try {
-    const d = await api(`/api/appointments/${editAppt.value.id}`, { method: 'PATCH', body: { ...editForm.value } })
+    const payload = { ...editForm.value, corridor_id: editForm.value.corridor_id ? Number(editForm.value.corridor_id) : null }
+    const d = await api(`/api/appointments/${editAppt.value.id}`, { method: 'PATCH', body: payload })
     editMsg.value = '✅ ' + (d.msg || 'Appointment diperbarui')
     editAppt.value = null
     load()
@@ -147,7 +158,7 @@ function visitBadge(a) { return a.visit_result ? (VISIT_LABELS[a.visit_result] |
 
 const STATUS = { scheduled: ['⏳ Menunggu Driver', 'badge-amber'], assigned: ['🚗 Ditugaskan', 'badge-blue'], completed: ['✅ Selesai', 'badge-green'], cancelled: ['✕ Batal', 'badge-gray'] }
 
-onMounted(() => { load(); loadMembers(); loadCompleted() })
+onMounted(() => { load(); loadMembers(); loadCorridors(); loadCompleted() })
 </script>
 
 <template>
@@ -162,6 +173,12 @@ onMounted(() => { load(); loadMembers(); loadCompleted() })
             <select class="select" v-model="form.sesi">
               <option value="1">🌅 Sesi 1 (08.30)</option>
               <option value="2">🌆 Sesi 2 (14.30)</option>
+            </select>
+          </div>
+          <div class="field"><label>Jalur</label>
+            <select class="select" data-field="corridor_id" v-model="form.corridor_id">
+              <option value="">— Pilih jalur —</option>
+              <option v-for="c in corridors" :key="c.id" :value="String(c.id)">{{ c.name }}</option>
             </select>
           </div>
           <div class="field"><label>Jam Kunjungan{{ rangeLabel(form.sesi) }}</label>
@@ -267,6 +284,12 @@ onMounted(() => { load(); loadMembers(); loadCompleted() })
             <select class="select" v-model="editForm.sesi">
               <option value="1">🌅 Sesi 1 (08.30)</option>
               <option value="2">🌆 Sesi 2 (14.30)</option>
+            </select>
+          </div>
+          <div class="field"><label>Jalur</label>
+            <select class="select" data-field="edit_corridor_id" v-model="editForm.corridor_id">
+              <option value="">— Pilih jalur —</option>
+              <option v-for="c in corridors" :key="c.id" :value="String(c.id)">{{ c.name }}</option>
             </select>
           </div>
           <div class="field"><label>Jam Kunjungan{{ rangeLabel(editForm.sesi) }}</label>
