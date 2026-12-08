@@ -130,3 +130,47 @@ def build_map_payload(date, appointments, checkins, trips, trip_details,
         'routes': routes,
         'unassigned': unassigned,
     }
+
+
+def build_route_history(trips, details, checkins):
+    """Riwayat rute per kendaraan: km tempuh, jumlah stop, dan check-in.
+
+    `details` = baris trip_details (trip_master_id, appointment_id);
+    `checkins` = baris appointment_checkins (appointment_id, kind).
+    """
+    legs_by_trip = {}
+    for leg in details or []:
+        legs_by_trip.setdefault(leg.get('trip_master_id'), []).append(leg)
+
+    checked_ids = set()
+    for row in checkins or []:
+        appt_id = row.get('appointment_id')
+        if appt_id is not None:
+            checked_ids.add(appt_id)
+
+    rows = []
+    for trip in trips or []:
+        trip_id = trip.get('id')
+        legs = legs_by_trip.get(trip_id, [])
+        appt_ids = {leg.get('appointment_id') for leg in legs
+                    if leg.get('appointment_id') is not None}
+        km_awal = trip.get('km_awal')
+        km_akhir = trip.get('km_akhir')
+        try:
+            km_total = max(0, int(km_akhir) - int(km_awal))
+        except (TypeError, ValueError):
+            km_total = 0
+        rows.append({
+            'date': _as_text(trip.get('trip_date')) or '',
+            'nopol': trip.get('nopol') or '',
+            'driver_name': trip.get('driver_name') or '',
+            'display_id': trip.get('display_id') or '',
+            'km_total': km_total,
+            'stops': len(legs),
+            'appointments': len(appt_ids),
+            'checked_in': len(appt_ids & checked_ids),
+        })
+
+    rows.sort(key=lambda r: (r['date'], r['nopol'], r['driver_name']),
+              reverse=True)
+    return rows

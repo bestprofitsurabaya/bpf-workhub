@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from modules.ops_map import build_map_payload  # noqa: E402
+from modules.ops_map import build_map_payload, build_route_history  # noqa: E402
 
 
 def _appt(**extra):
@@ -98,3 +98,43 @@ def test_filter_driver_dan_nopol():
                                 driver='ani', nopol='B 2 Y')
     assert len(payload['routes']) == 1
     assert payload['routes'][0]['driver_name'] == 'ANI'
+
+
+HISTORY_TRIPS = [
+    {'id': 7, 'display_id': 'TRIP-7', 'driver_name': 'BUDI', 'nopol': 'B 1 X',
+     'trip_date': '2026-12-08', 'km_awal': 100, 'km_akhir': 220},
+]
+
+HISTORY_DETAILS = [
+    {'trip_master_id': 7, 'no_urut': 1, 'appointment_id': 1},
+    {'trip_master_id': 7, 'no_urut': 2, 'appointment_id': 2},
+    {'trip_master_id': 7, 'no_urut': 3, 'appointment_id': None},
+]
+
+HISTORY_CHECKINS = [
+    {'appointment_id': 1, 'kind': 'arrive'},
+    {'appointment_id': 2, 'kind': 'done'},
+]
+
+
+def test_route_history_menghitung_km_dan_stop():
+    rows = build_route_history(HISTORY_TRIPS, HISTORY_DETAILS, HISTORY_CHECKINS)
+    assert len(rows) == 1
+    assert rows[0]['km_total'] == 120
+    assert rows[0]['stops'] == 3
+    assert rows[0]['checked_in'] == 2
+    assert rows[0]['date'] == '2026-12-08'
+    assert rows[0]['nopol'] == 'B 1 X'
+    assert rows[0]['appointments'] == 2
+
+
+def test_route_history_kosong_tanpa_trip():
+    assert build_route_history([], [], []) == []
+
+
+def test_route_history_km_akhir_kosong_tidak_error():
+    rows = build_route_history(
+        [{'id': 1, 'nopol': 'B 1 X', 'driver_name': 'BUDI',
+          'trip_date': '2026-12-08', 'km_awal': 100, 'km_akhir': None}],
+        [], [])
+    assert rows[0]['km_total'] == 0

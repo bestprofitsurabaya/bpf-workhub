@@ -15,6 +15,14 @@ const nopol = ref('')
 const payload = ref({ date: today, routes: [], unassigned: [] })
 const loading = ref(true)
 const err = ref('')
+const tab = ref('peta')
+
+const histRows = ref([])
+const histLoading = ref(false)
+const histErr = ref('')
+const histNopol = ref('')
+const histTo = ref(today)
+const histFrom = ref(new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10))
 
 const mapEl = ref(null)
 let map = null
@@ -84,6 +92,30 @@ async function load() {
   renderMap()
 }
 
+async function loadHistory() {
+  histLoading.value = true
+  histErr.value = ''
+  try {
+    const d = await api('/api/ops/route-history', {
+      params: { nopol: histNopol.value, from: histFrom.value, to: histTo.value },
+    })
+    histRows.value = d.data || []
+  } catch (e) {
+    histErr.value = e.message
+  } finally {
+    histLoading.value = false
+  }
+}
+
+function switchTab(next) {
+  tab.value = next
+  if (next === 'riwayat' && !histRows.value.length && !histLoading.value) loadHistory()
+}
+
+function fmtKm(value) {
+  return Number(value || 0).toLocaleString('id-ID') + ' km'
+}
+
 function tripKm(trip) {
   if (!trip || trip.km_akhir == null) return ''
   return `${Number(trip.km_akhir) - Number(trip.km_awal || 0)} km`
@@ -112,79 +144,135 @@ onUnmounted(() => {
     <PageHeader icon="🗺️" title="Peta Rute"
       subtitle="Rencana kunjungan vs posisi aktual driver per tanggal" />
 
-    <div class="card card-pad" style="margin-bottom:16px;">
-      <div class="row">
-        <div class="field" style="margin:0;"><label>Tanggal</label>
-          <input class="input" type="date" v-model="date" />
-        </div>
-        <div class="field" style="margin:0;"><label>Driver</label>
-          <input class="input" data-field="driver" v-model="driver" placeholder="Semua driver" />
-        </div>
-        <div class="field" style="margin:0;"><label>Nopol</label>
-          <input class="input" data-field="nopol" v-model="nopol" placeholder="Semua kendaraan" />
-        </div>
-        <button class="btn btn-primary" @click="load">Tampilkan</button>
-      </div>
+    <div class="ops-tabs">
+      <button class="btn" :class="{ 'btn-primary': tab === 'peta' }" @click="switchTab('peta')">🗺️ Peta</button>
+      <button class="btn" :class="{ 'btn-primary': tab === 'riwayat' }" @click="switchTab('riwayat')">🕘 Riwayat</button>
     </div>
 
-    <LoadingState v-if="loading" />
-    <ErrorState v-else-if="err" :message="err" @retry="load" />
-    <template v-else>
-      <div class="card card-pad" style="margin-bottom:16px;display:flex;gap:18px;flex-wrap:wrap;">
-        <span>🧭 {{ (payload.routes || []).length }} rute</span>
-        <span>📍 {{ (payload.routes || []).reduce((n, r) => n + (r.stops || []).length, 0) }} stop</span>
-        <span>✅ {{ (payload.routes || []).reduce((n, r) => n + (r.stops || []).filter((s) => checkinBadge(s)).length, 0) }} check-in</span>
-        <span>🕓 {{ (payload.unassigned || []).length }} belum ditugaskan</span>
+    <!-- Tab Peta -->
+    <div v-show="tab === 'peta'">
+      <div class="card card-pad" style="margin-bottom:16px;">
+        <div class="row">
+          <div class="field" style="margin:0;"><label>Tanggal</label>
+            <input class="input" type="date" v-model="date" />
+          </div>
+          <div class="field" style="margin:0;"><label>Driver</label>
+            <input class="input" data-field="driver" v-model="driver" placeholder="Semua driver" />
+          </div>
+          <div class="field" style="margin:0;"><label>Nopol</label>
+            <input class="input" data-field="nopol" v-model="nopol" placeholder="Semua kendaraan" />
+          </div>
+          <button class="btn btn-primary" @click="load">Tampilkan</button>
+        </div>
       </div>
 
-      <div class="ops-layout">
-        <div class="card ops-map-card">
-          <div ref="mapEl" class="ops-map" role="img" aria-label="Peta rute operasional"></div>
+      <LoadingState v-if="loading" />
+      <ErrorState v-else-if="err" :message="err" @retry="load" />
+      <template v-else>
+        <div class="card card-pad" style="margin-bottom:16px;display:flex;gap:18px;flex-wrap:wrap;">
+          <span>🧭 {{ (payload.routes || []).length }} rute</span>
+          <span>📍 {{ (payload.routes || []).reduce((n, r) => n + (r.stops || []).length, 0) }} stop</span>
+          <span>✅ {{ (payload.routes || []).reduce((n, r) => n + (r.stops || []).filter((s) => checkinBadge(s)).length, 0) }} check-in</span>
+          <span>🕓 {{ (payload.unassigned || []).length }} belum ditugaskan</span>
         </div>
 
-        <div class="ops-side">
-          <div v-if="!(payload.routes || []).length" class="card card-pad muted">
-            Belum ada rute untuk tanggal ini.
+        <div class="ops-layout">
+          <div class="card ops-map-card">
+            <div ref="mapEl" class="ops-map" role="img" aria-label="Peta rute operasional"></div>
           </div>
-          <div v-for="route in payload.routes || []" :key="route.driver_name + '|' + route.nopol"
-            class="card card-pad" style="margin-bottom:12px;">
-            <div class="row" style="justify-content:space-between;">
-              <h4 style="margin:0;">🚛 {{ route.driver_name || 'Tanpa driver' }}</h4>
-              <span class="badge badge-blue">{{ route.nopol || 'Tanpa kendaraan' }}</span>
+
+          <div class="ops-side">
+            <div v-if="!(payload.routes || []).length" class="card card-pad muted">
+              Belum ada rute untuk tanggal ini.
             </div>
-            <div v-if="route.trip" class="muted" style="font-size:12px;margin:2px 0 8px;">
-              {{ route.trip.display_id }} · {{ tripKm(route.trip) }}
-            </div>
-            <div v-if="!(route.stops || []).length" class="muted" style="font-size:12px;">
-              Tidak ada kunjungan.
-            </div>
-            <div v-for="(stop, i) in route.stops || []" :key="stop.id || i" class="ops-stop">
-              <span class="ops-stop-no">{{ i + 1 }}</span>
-              <div style="min-width:0;">
-                <strong>{{ stop.nasabah_name || stop.display_id }}</strong>
-                <span v-if="checkinBadge(stop)" class="badge badge-green" style="margin-left:6px;">{{ checkinBadge(stop) }}</span>
-                <span v-if="!hasCoord(stop)" class="badge" style="margin-left:6px;">Tanpa koordinat</span>
-                <div class="muted" style="font-size:11px;">
-                  {{ stop.display_id }} · Sesi {{ stop.sesi || '-' }} {{ stop.visit_time || '' }}
+            <div v-for="route in payload.routes || []" :key="route.driver_name + '|' + route.nopol"
+              class="card card-pad" style="margin-bottom:12px;">
+              <div class="row" style="justify-content:space-between;">
+                <h4 style="margin:0;">🚛 {{ route.driver_name || 'Tanpa driver' }}</h4>
+                <span class="badge badge-blue">{{ route.nopol || 'Tanpa kendaraan' }}</span>
+              </div>
+              <div v-if="route.trip" class="muted" style="font-size:12px;margin:2px 0 8px;">
+                {{ route.trip.display_id }} · {{ tripKm(route.trip) }}
+              </div>
+              <div v-if="!(route.stops || []).length" class="muted" style="font-size:12px;">
+                Tidak ada kunjungan.
+              </div>
+              <div v-for="(stop, i) in route.stops || []" :key="stop.id || i" class="ops-stop">
+                <span class="ops-stop-no">{{ i + 1 }}</span>
+                <div style="min-width:0;">
+                  <strong>{{ stop.nasabah_name || stop.display_id }}</strong>
+                  <span v-if="checkinBadge(stop)" class="badge badge-green" style="margin-left:6px;">{{ checkinBadge(stop) }}</span>
+                  <span v-if="!hasCoord(stop)" class="badge" style="margin-left:6px;">Tanpa koordinat</span>
+                  <div class="muted" style="font-size:11px;">
+                    {{ stop.display_id }} · Sesi {{ stop.sesi || '-' }} {{ stop.visit_time || '' }}
+                  </div>
+                  <div style="font-size:12px;">📍 {{ stop.alamat }}</div>
                 </div>
-                <div style="font-size:12px;">📍 {{ stop.alamat }}</div>
+              </div>
+            </div>
+
+            <div v-if="(payload.unassigned || []).length" class="card card-pad">
+              <h4 style="margin:0 0 8px;">🕓 Belum ditugaskan ({{ payload.unassigned.length }})</h4>
+              <div v-for="a in payload.unassigned" :key="a.id" class="muted" style="font-size:12px;">
+                {{ a.display_id }} · {{ a.nasabah_name || '-' }}
               </div>
             </div>
           </div>
+        </div>
+      </template>
+    </div>
 
-          <div v-if="(payload.unassigned || []).length" class="card card-pad">
-            <h4 style="margin:0 0 8px;">🕓 Belum ditugaskan ({{ payload.unassigned.length }})</h4>
-            <div v-for="a in payload.unassigned" :key="a.id" class="muted" style="font-size:12px;">
-              {{ a.display_id }} · {{ a.nasabah_name || '-' }}
-            </div>
+    <!-- Tab Riwayat -->
+    <div v-show="tab === 'riwayat'">
+      <div class="card card-pad" style="margin-bottom:16px;">
+        <div class="row">
+          <div class="field" style="margin:0;"><label>Nopol</label>
+            <input class="input" data-field="hist-nopol" v-model="histNopol" placeholder="Semua kendaraan" />
           </div>
+          <div class="field" style="margin:0;"><label>Dari</label>
+            <input class="input" type="date" v-model="histFrom" />
+          </div>
+          <div class="field" style="margin:0;"><label>Sampai</label>
+            <input class="input" type="date" v-model="histTo" />
+          </div>
+          <button class="btn btn-primary" @click="loadHistory">Muat</button>
         </div>
       </div>
-    </template>
+
+      <LoadingState v-if="histLoading" />
+      <ErrorState v-else-if="histErr" :message="histErr" @retry="loadHistory" />
+      <div v-else class="card card-pad">
+        <div v-if="!histRows.length" class="muted">Belum ada riwayat rute pada rentang ini.</div>
+        <table v-else class="table">
+          <thead>
+            <tr>
+              <th>Tanggal</th><th>Nopol</th><th>Driver</th><th>Perjalanan</th>
+              <th>KM</th><th>Stop</th><th>Check-in</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(row, i) in histRows" :key="row.display_id || i">
+              <td>{{ row.date }}</td>
+              <td>{{ row.nopol }}</td>
+              <td>{{ row.driver_name }}</td>
+              <td>{{ row.display_id }}</td>
+              <td>{{ fmtKm(row.km_total) }}</td>
+              <td>{{ row.stops }}</td>
+              <td>{{ row.checked_in }} / {{ row.stops }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.ops-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
 .ops-layout {
   display: grid;
   grid-template-columns: minmax(320px, 1fr) minmax(300px, 420px);

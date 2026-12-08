@@ -117,4 +117,34 @@ describe('OpsMapView', () => {
     expect(w.text()).toContain('Belum ada rute')
     w.unmount()
   })
+
+  it('menampilkan tab riwayat dengan total km', async () => {
+    apiMock.mockImplementation((path) => {
+      if (path === '/api/ops/map') return Promise.resolve(PAYLOAD)
+      if (path === '/api/ops/route-history') {
+        return Promise.resolve({
+          data: [{
+            date: '2026-12-07', nopol: 'B 1 X', driver_name: 'BUDI',
+            display_id: 'TRIP-7', km_total: 120, stops: 3,
+            appointments: 2, checked_in: 2,
+          }],
+        })
+      }
+      return Promise.resolve({})
+    })
+    const w = mount(OpsMapView)
+    await flushPromises()
+    const tab = w.findAll('button').find((b) => b.text().includes('Riwayat'))
+    expect(tab).toBeTruthy()
+    await tab.trigger('click')
+    await flushPromises()
+
+    expect(apiMock).toHaveBeenCalledWith('/api/ops/route-history', expect.objectContaining({
+      params: expect.objectContaining({ from: expect.any(String), to: expect.any(String) }),
+    }))
+    expect(w.text()).toContain('120 km')
+    expect(w.text()).toContain('BUDI')
+    expect(w.text()).toContain('TRIP-7')
+    w.unmount()
+  })
 })

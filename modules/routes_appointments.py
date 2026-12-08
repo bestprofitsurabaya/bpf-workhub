@@ -24,7 +24,7 @@ from modules.route_optimizer import plan_routes
 from modules.route_corridors import resolve_corridor
 from modules.appointment_conflicts import find_assignment_conflict
 from modules.appointment_checkins import record_checkin
-from modules.ops_map import build_map_payload
+from modules.ops_map import build_map_payload, build_route_history
 
 # Titik awal perjalanan (kantor) untuk optimasi rute — default: PT Bestprofit
 # Futures Cab. Surabaya, Graha Bukopin Lantai 11, Jl. Panglima Sudirman No. 10-18
@@ -1012,6 +1012,65 @@ def register_appointment_routes(app):
                 date, appointments, checkins, trips, trip_details,
                 driver=driver, nopol=nopol)
             return jsonify(payload)
+        except Exception as e:
+            return jsonify({'status': 'error', 'msg': str(e)}), 500
+
+    # ================================================================
+    # RIWAYAT RUTE PER KENDARAAN — APP 2.0
+    # Rentang tanggal wajib dibatasi agar query tetap ringan.
+    # ================================================================
+    @app.route('/api/ops/route-history')
+    @role_required(['chief_driver', 'ga', 'admin'])
+    def api_ops_route_history():
+        from datetime import date as _date, timedelta
+        try:
+            to_arg = str(request.args.get('to') or '').strip()
+            from_arg = str(request.args.get('from') or '').strip()
+            try:
+                to_date = _date.fromisoformat(to_arg) if to_arg else _date.today()
+                from_date = (_date.fromisoformat(from_arg) if from_arg
+                             else to_date - timedelta(days=30))
+            except ValueError:
+                return jsonify({'status': 'error',
+                                'msg': 'Format tanggal harus YYYY-MM-DD'}), 400
+            if from_date > to_date:
+                return jsonify({'status': 'error',
+                                'msg': 'Tanggal awal setelah tanggal akhir'}), 400
+            if (to_date - from_date).days > 30:
+                return jsonify({'status': 'error',
+                                'msg': 'Rentang maksimal 31 hari'}), 400
+
+            nopol = str(request.args.get('nopol') or '').strip().upper()
+            conn = get_db_connection()
+            if not conn:
+                return jsonify({'status': 'error', 'msg': 'DB error'}), 500
+            cursor = conn.cursor(dictionary=True)
+            trip_where = "trip_date BETWEEN %s AND %s"
+            trip_params = [from_date.isoformat(), to_date.isoformat()]
+            if nopol:
+                trip_where += " AND UPPER(nopol)=%s"
+                trip_params.append(nopol)
+            cursor.execute(
+                f"SELECT * FROM trip_masters WHERE {trip_where} ORDER BY trip_date DESC",
+                tuple(trip_params))
+            trips = cursor.fetchall()
+            cursor.execute(
+                f"""SELECT td.* FROM trip_details td
+                    JOIN trip_masters tm ON tm.id=td.trip_master_id
+                    WHERE tm.{trip_where}
+                    ORDER BY tm.trip_date, td.no_urut""",
+                tuple(trip_params))
+            trip_details = cursor.fetchall()
+            cursor.execute(
+                """SELECT c.appointment_id, c.kind FROM appointment_checkins c
+                   JOIN appointments a ON a.id=c.appointment_id
+                   WHERE a.appointment_date BETWEEN %s AND %s""",
+                (from_date.isoformat(), to_date.isoformat()))
+            checkins = cursor.fetchall()
+            cursor.close(); conn.close()
+
+            return jsonify({'data': build_route_history(
+                trips, trip_details, checkins)})
         except Exception as e:
             return jsonify({'status': 'error', 'msg': str(e)}), 500
 
