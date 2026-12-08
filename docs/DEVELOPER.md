@@ -249,4 +249,4 @@ Kontrak seed/trigger dijaga `tests/test_ci_workflow.py`.
 
 ---
 
-*Terakhir diverifikasi 7 Des 2026 · era v2.142.0.*
+*Terakhir diverifikasi 8 Des 2026 · era v2.143.0.*

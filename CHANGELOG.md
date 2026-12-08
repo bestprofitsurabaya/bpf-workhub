@@ -7,6 +7,15 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.143.0 — 8 Desember 2026 (Fase 2: lint baseline)
+
+- **Python** — `ruff` dengan aturan `E9,F63,F7,F82` dijalankan di CI;
+  baseline bersih tanpa `# noqa`.
+- **Frontend** — ESLint flat config + `eslint-plugin-vue` dengan
+  `no-undef`/`no-unused-vars`; 42 temuan baseline dirapikan tanpa
+  mengubah perilaku.
+- **CI** — lint berjalan sebelum tes pada job Frontend dan Backend.
+
 ## v2.142.0 — 7 Desember 2026 (Fase 1: CI hijau & tooling rilis)
 
 - **CI** — seed DB memakai `--skip-ssl` dan user root service; workflow
