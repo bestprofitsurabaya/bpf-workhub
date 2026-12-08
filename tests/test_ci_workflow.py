@@ -46,3 +46,10 @@ def test_user_ci_bisa_baca_db_cabang():
     # check_schema_drift.py membaca information_schema tiap DB cabang dengan
     # koneksi bpf_user; MariaDB hanya menampilkan DB yang user punya izin.
     assert 'bpf_branch_%' in CI
+
+
+def test_lint_terpasang_di_ci():
+    assert 'Lint (ruff)' in CI
+    assert 'ruff check' in CI
+    assert 'Lint (ESLint)' in CI
+    assert 'npm run lint' in CI

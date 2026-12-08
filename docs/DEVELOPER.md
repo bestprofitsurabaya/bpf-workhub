@@ -231,9 +231,11 @@ Log: `docker exec bpf-workhub-backup tail -20 /var/log/backup.log`.
 | Backend (162 file pytest) | `./scripts/run-tests.sh` — skip 2 file butuh DB (default aman); `--db` untuk lengkap |
 | Di dalam container | `docker exec bpf-workhub-web python3 -m pytest /app/tests -q` |
 | SPA | `cd frontend && npx vitest run` (+ `npm run build`) |
-| CI (`.github/workflows/ci.yml`) | 4 job: (1) build SPA + vitest + `npm audit`, (2) pytest + `pip-audit` + cek stamp versi + cek peta cabang→DB, (3) **E2E** Playwright alur kritis, (4) **Trivy** image scan — HIGH/CRITICAL gagal build |
+| Lint | `python -m ruff check .` (backend) dan `cd frontend && npm run lint` (ESLint + Vue) |
+| CI (`.github/workflows/ci.yml`) | 4 job: (1) lint ESLint + build SPA + vitest + `npm audit`, (2) lint ruff + pytest + `pip-audit` + cek stamp versi + cek peta cabang→DB, (3) **E2E** Playwright alur kritis, (4) **Trivy** image scan — HIGH/CRITICAL gagal build |
 
 CI berjalan pada `push` ke `main` dan `feat/**`, semua PR, dan manual dispatch.
+Lint backend (`ruff`) dan frontend (`ESLint`) berjalan sebelum tes pada job masing-masing.
 Kontrak seed/trigger dijaga `tests/test_ci_workflow.py`.
 
 ---
