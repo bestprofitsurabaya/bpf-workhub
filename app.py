@@ -575,6 +575,7 @@ from modules.routes_notifications import register_notification_routes
 from modules.routes_push import register_push_routes  # v2.128.0 — Web Push
 from modules.routes_auth import register_auth_routes
 from modules.routes_appointments import register_appointment_routes
+from modules.routes_corridors import register_corridor_routes  # APP 2.0
 from modules.routes_water import register_water_routes
 from modules.routes_applicants import register_applicant_routes
 from modules.routes_assets import register_asset_routes
@@ -636,6 +637,7 @@ register_settings_routes(app)
 register_notification_routes(app)
 register_push_routes(app)  # v2.128.0 — notifikasi HP (VAPID)
 register_appointment_routes(app)
+register_corridor_routes(app)  # APP 2.0 — master jalur
 register_water_routes(app)
 register_applicant_routes(app)
 register_asset_routes(app)
