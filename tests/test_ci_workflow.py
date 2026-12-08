@@ -26,3 +26,10 @@ def test_ada_concurrency_dan_timeout():
 def test_pip_cache_aktif():
     assert 'cache: pip' in CI
     assert 'cache-dependency-path: requirements.txt' in CI
+
+
+def test_user_ci_punya_izin_db_scratch():
+    # tests/test_swap_db_v2132.py membuat/menghapus DB bpf_test_swap_<hex>
+    # memakai koneksi master; user aplikasi butuh izin pada pola itu.
+    assert 'bpf_test_swap_%' in CI
+    assert 'GRANT ALL PRIVILEGES' in CI

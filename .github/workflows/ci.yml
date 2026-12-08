@@ -109,6 +109,14 @@ jobs:
           mariadb --skip-ssl --protocol=TCP \
             -h 127.0.0.1 -u root -pci_root_pass_x9 \
             bpf_asset_system < init.sql
+      - name: Grant CI scratch DB privileges
+        # tests/test_swap_db_v2132.py membuat/menghapus DB bpf_test_swap_<hex>
+        # lewat koneksi master. User aplikasi default hanya punya akses ke
+        # bpf_asset_system.*, jadi beri izin pada pola DB scratch CI.
+        run: |
+          mariadb --skip-ssl --protocol=TCP \
+            -h 127.0.0.1 -u root -pci_root_pass_x9 \
+            -e "GRANT ALL PRIVILEGES ON \`bpf_test_swap_%\`.* TO 'bpf_user'@'%'; FLUSH PRIVILEGES;"
       - name: Run tests (unit, DB service tersedia)
         run: python -m pytest tests/ -q
       - name: Check schema drift
