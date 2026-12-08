@@ -4,11 +4,15 @@ Safe to run at every startup (CREATE IF NOT EXISTS + guarded ALTERs)
 so existing databases get upgraded without dropping any data.
 """
 from modules.config import get_db_connection
+from modules.route_corridors import DEFAULT_CORRIDORS
 
 
-def _run(sql, cursor, label):
+def _run(sql, cursor, label, params=None):
     try:
-        cursor.execute(sql)
+        if params is None:
+            cursor.execute(sql)
+        else:
+            cursor.execute(sql, params)
         return True
     except Exception as e:
         print(f"[appointments-schema] {label}: {e}")
@@ -491,8 +495,41 @@ def ensure_appointments_schema(conn=None):
         except Exception as e:
             print(f"[appointments-schema] geocode schema error: {e}")
 
+        # --- route_corridors / aliases (APP 2.0) ---
+        # Master jalur kanonik per cabang + alias untuk varian data lama
+        # (`PERAK`, `Perak`, `perak` -> satu koridor).
+        _run("""
+            CREATE TABLE IF NOT EXISTS route_corridors (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                branch_code VARCHAR(20) NOT NULL DEFAULT 'SBY',
+                name VARCHAR(100) NOT NULL,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_corridor_branch_name (branch_code, name)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """, cursor, "route_corridors")
+        _run("""
+            CREATE TABLE IF NOT EXISTS route_corridor_aliases (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                corridor_id INT NOT NULL,
+                alias VARCHAR(100) NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_corridor_alias (corridor_id, alias),
+                INDEX idx_alias (alias)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """, cursor, "route_corridor_aliases")
+        # Seed 32 koridor default (idempoten). Cakupan rilis pertama: SBY.
+        for _name in DEFAULT_CORRIDORS:
+            _run(
+                "INSERT IGNORE INTO route_corridors (branch_code, name) VALUES ('SBY', %s)",
+                cursor, f"route_corridors seed {_name}", (_name,))
+        try:
+            conn.commit()
+        except Exception as e:
+            print(f"[appointments-schema] commit corridor seed: {e}")
+
         cursor.close()
-        print("✔ Appointment & Air Minum schema ready")
         return True
     except Exception as e:
         print(f"[appointments-schema] error: {e}")
