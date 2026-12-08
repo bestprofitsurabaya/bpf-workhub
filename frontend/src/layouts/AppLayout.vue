@@ -124,6 +124,7 @@ const MENU_GROUPS = [
     items: [
       { label: 'Agenda', path: '/agenda', icon: '📅', roles: AGENDA_ROLES, keywords: 'agenda kalender kegiatan rapat libur event pengumuman' },
       { label: 'Log Perjalanan', path: '/trips', icon: '🗺️', roles: ['ga', 'admin'] },
+      { label: 'Peta Rute', path: '/ops-map', icon: '📍', roles: ['chief_driver', 'ga', 'admin'], keywords: 'peta rute maps gps kunjungan driver kendaraan' },
       { label: 'BBM, Kasbon & SPBU', path: '/cash', icon: '⛽', roles: ['ga', 'finance', 'admin'], badge: 'cash_pending', keywords: 'kasbon klaim bbm spbu otp subsiditepat' },
       { label: 'Air Minum', path: '/water', icon: '🚰', roles: ['ob', 'finance', 'admin'], badge: 'water_pending' },
       { label: 'Aset & Pemeliharaan', path: '/assets', icon: '🔧', roles: ['ga', 'admin'] },
