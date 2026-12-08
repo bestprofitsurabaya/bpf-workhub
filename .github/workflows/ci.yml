@@ -1,14 +1,23 @@
 name: CI
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
   pull_request:
+  workflow_dispatch:
 
 jobs:
   frontend:
     name: Frontend (Vue SPA build + unit test)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
@@ -31,6 +40,7 @@ jobs:
   backend:
     name: Backend (pytest)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       mariadb:
         image: mariadb:10.11
@@ -69,6 +79,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
       - name: Install dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y poppler-utils mariadb-client
@@ -90,7 +102,13 @@ jobs:
       # Service MariaDB CI start dengan DB kosong — seed dari init.sql supaya
       # pytest & schema drift check melihat skema yang sama dengan deploy fresh.
       - name: Seed master DB from init.sql
-        run: mariadb -h 127.0.0.1 -u bpf_user -pci_app_pass_x9 bpf_asset_system < init.sql
+        # Klien mariadb di runner dapat memaksa TLS; service CI tidak
+        # menyediakan SSL → ERROR 2026. Fallback bila --skip-ssl ditolak:
+        # ganti dengan --ssl-mode=DISABLED.
+        run: |
+          mariadb --skip-ssl --protocol=TCP \
+            -h 127.0.0.1 -u root -pci_root_pass_x9 \
+            bpf_asset_system < init.sql
       - name: Run tests (unit, DB service tersedia)
         run: python -m pytest tests/ -q
       - name: Check schema drift
@@ -101,6 +119,7 @@ jobs:
   e2e:
     name: E2E (Playwright alur kritis)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       mariadb:
         image: mariadb:10.11
@@ -139,6 +158,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -158,6 +179,7 @@ jobs:
   image-scan:
     name: Image security scan (Trivy)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Build image
