@@ -21,6 +21,7 @@ from modules.helpers import (role_required, log_activity_async,
 from modules.realtime import emit_event
 from modules.geocode import geocode_address
 from modules.route_optimizer import plan_routes
+from modules.route_corridors import resolve_corridor
 
 # Titik awal perjalanan (kantor) untuk optimasi rute — default: PT Bestprofit
 # Futures Cab. Surabaya, Graha Bukopin Lantai 11, Jl. Panglima Sudirman No. 10-18
@@ -101,6 +102,39 @@ def _user_team_name(username):
     except Exception as e:
         print(f"[appointments] user team error: {e}")
         return ''
+
+
+def _resolve_corridor_input(conn, item):
+    """Resolve `corridor_id` eksplisit atau `corridor` (nama/alias).
+
+    Return (corridor_id|None, error|None). Tanpa input jalur -> (None, None).
+    """
+    raw_id = item.get('corridor_id')
+    name = str(item.get('corridor') or '').strip()
+    branch = (session.get('branch_code') or 'SBY').strip() or 'SBY'
+
+    if raw_id in (None, '', 0, '0'):
+        if not name:
+            return None, None
+        from modules.routes_corridors import _load_corridors
+        found = resolve_corridor(name, _load_corridors(conn))
+        if not found:
+            return None, 'Jalur tidak valid'
+        return found['id'], None
+
+    try:
+        corridor_id = int(raw_id)
+    except (TypeError, ValueError):
+        return None, 'Jalur tidak valid'
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        "SELECT id FROM route_corridors WHERE id=%s AND branch_code=%s",
+        (corridor_id, branch))
+    row = cursor.fetchone()
+    cursor.close()
+    if not row:
+        return None, 'Jalur tidak valid'
+    return corridor_id, None
 
 
 def _finalize_appointment_complete(appt_id, row, audit_action, actor_role, actor_name,
@@ -528,6 +562,11 @@ def register_appointment_routes(app):
                     errs['_index'] = idx
                     errors.append(errs)
                     continue
+                corridor_id, corridor_err = _resolve_corridor_input(conn, item)
+                if corridor_err:
+                    conn.rollback()
+                    cursor.close(); conn.close()
+                    return jsonify({'status': 'error', 'msg': corridor_err}), 400
                 area = detect_area(norm['alamat'])
                 # Geocoding best-effort: tanpa koordinat appointment tetap tersimpan
                 # (tapi tidak akan ikut dioptimasi rute sampai alamat di-resolve).
@@ -537,12 +576,12 @@ def register_appointment_routes(app):
                 cursor.execute(
                     """INSERT INTO appointments
                        (display_id, marketing_username, marketing_name, marketing_member,
-                        team_name, nasabah_name, nasabah_phone, alamat, area, visit_time,
+                        team_name, nasabah_name, nasabah_phone, alamat, area, corridor_id, visit_time,
                         lat, lng, appointment_date, sesi, status, notes)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'scheduled',%s)""",
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'scheduled',%s)""",
                     (display_id, user['username'], user['full_name'], norm['marketing_member'],
                      team_name, norm['nasabah_name'], norm['nasabah_phone'], norm['alamat'], area,
-                     norm['visit_time'], lat, lng,
+                     corridor_id, norm['visit_time'], lat, lng,
                      norm['appointment_date'], norm['sesi'], norm['notes']))
                 created.append({
                     'id': cursor.lastrowid,
@@ -620,6 +659,13 @@ def register_appointment_routes(app):
 
                 fields = []
                 params = []
+                if 'corridor_id' in data:
+                    corridor_id, corridor_err = _resolve_corridor_input(conn, data)
+                    if corridor_err:
+                        cursor.close(); conn.close()
+                        return jsonify({'status': 'error', 'msg': corridor_err}), 400
+                    fields.append("corridor_id = %s")
+                    params.append(corridor_id)
                 for field in ('nasabah_name', 'nasabah_phone', 'alamat', 'sesi', 'visit_time',
                               'appointment_date', 'notes', 'marketing_member'):
                     if field in data:
