@@ -48,7 +48,7 @@ describe('MarketingDashboard', () => {
     await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('/api/appointments', {
       method: 'POST',
-      body: expect.arrayContaining([expect.objectContaining({ nasabah_name: 'Nasabah Baru', marketing_member: 'Yusie' })]),
+      body: { appointments: expect.arrayContaining([expect.objectContaining({ nasabah_name: 'Nasabah Baru', marketing_member: 'Yusie' })]) },
     })
   })
 
@@ -126,6 +126,6 @@ describe('MarketingDashboard', () => {
     await w.find('form').trigger('submit.prevent')
     await flushPromises()
     const body = apiMock.mock.calls.find((c) => c[0] === '/api/appointments' && c[1]?.method === 'POST')[1].body
-    expect(body[0]).toEqual(expect.objectContaining({ corridor_id: 3 }))
+    expect(body.appointments[0]).toEqual(expect.objectContaining({ corridor_id: 3 }))
   })
 })

@@ -4,7 +4,12 @@ Mengelompokkan appointment per (driver, nopol), menempelkan check-in per
 appointment, dan trip harian (trip_masters/trip_details) per pasangan yang
 sama. Titik tanpa koordinat tetap disertakan (lat/lng None) agar daftar stop
 lengkap walau geocode gagal.
+
+MariaDB mengembalikan kolom TIME sebagai `datetime.timedelta`. Semua nilai
+waktu dinormalisasi ke 'HH:MM' di batas payload agar `jsonify` aman dan
+urutan stop memakai menit, bukan teks.
 """
+from datetime import timedelta
 
 
 def _upper(value):
@@ -24,10 +29,38 @@ def _as_text(value):
     return None if value is None else str(value)
 
 
+def _time_text(value):
+    """TIME DB (timedelta / '9:00:00' / '09:00') -> 'HH:MM' atau None."""
+    if value is None:
+        return None
+    if isinstance(value, timedelta):
+        total = int(value.total_seconds())
+        return f'{total // 3600:02d}:{(total % 3600) // 60:02d}'
+    parts = str(value).strip().split(':')
+    if len(parts) >= 2:
+        try:
+            return f'{int(parts[0]):02d}:{int(parts[1]):02d}'
+        except (TypeError, ValueError):
+            pass
+    text = str(value).strip()
+    return text or None
+
+
+def _time_minutes(value):
+    text = _time_text(value)
+    if not text or ':' not in text:
+        return -1
+    hours, minutes = text.split(':', 1)
+    try:
+        return int(hours) * 60 + int(minutes[:2])
+    except ValueError:
+        return -1
+
+
 def _sort_key(row):
     return (
         _as_text(row.get('sesi')) or '',
-        _as_text(row.get('visit_time')) or '',
+        _time_minutes(row.get('visit_time')),
         row.get('route_order') if row.get('route_order') is not None else 0,
         row.get('id') if row.get('id') is not None else 0,
     )
@@ -35,10 +68,18 @@ def _sort_key(row):
 
 def _stop(appointment, checkins_by_appt):
     row = dict(appointment)
+    row['visit_time'] = _time_text(row.get('visit_time'))
     row['lat'] = _as_float(row.get('lat'))
     row['lng'] = _as_float(row.get('lng'))
     row['checkins'] = dict(checkins_by_appt.get(row.get('id'), {}))
     return row
+
+
+def _leg(row):
+    leg = dict(row)
+    leg['pukul_berangkat'] = _time_text(leg.get('pukul_berangkat'))
+    leg['pukul_tujuan'] = _time_text(leg.get('pukul_tujuan'))
+    return leg
 
 
 def _checkin_summary(row):
@@ -55,8 +96,8 @@ def _trip_summary(row):
     return {
         'id': row.get('id'),
         'display_id': row.get('display_id') or '',
-        'jam_keberangkatan': _as_text(row.get('jam_keberangkatan')),
-        'jam_tiba': _as_text(row.get('jam_tiba')),
+        'jam_keberangkatan': _time_text(row.get('jam_keberangkatan')),
+        'jam_tiba': _time_text(row.get('jam_tiba')),
         'km_awal': row.get('km_awal'),
         'km_akhir': row.get('km_akhir'),
         'status': row.get('status') or '',
@@ -95,6 +136,8 @@ def build_map_payload(date, appointments, checkins, trips, trip_details,
     unassigned = []
     for appointment in appointments or []:
         row = dict(appointment)
+        if str(row.get('status') or '').strip().lower() == 'cancelled':
+            continue
         if (str(row.get('status') or '').strip().lower() == 'scheduled'
                 or not _upper(row.get('driver_name'))):
             unassigned.append(row)
@@ -110,8 +153,9 @@ def build_map_payload(date, appointments, checkins, trips, trip_details,
     for (driver_key, nopol_key), rows in groups.items():
         trip = trips_by_key.get((driver_key, nopol_key))
         trip_id = trip.get('id') if trip else None
-        legs = sorted(legs_by_trip.get(trip_id, []),
-                      key=lambda x: x.get('no_urut') or 0)
+        legs = [_leg(x) for x in sorted(
+            legs_by_trip.get(trip_id, []),
+            key=lambda x: x.get('no_urut') or 0)]
         stops = [_stop(row, checkins_by_appt)
                  for row in sorted(rows, key=_sort_key)]
         routes.append({

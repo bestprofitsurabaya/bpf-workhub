@@ -93,7 +93,7 @@ async function submit() {
   saving.value = true
   try {
     const payload = { ...form.value, corridor_id: form.value.corridor_id ? Number(form.value.corridor_id) : null }
-    const d = await api('/api/appointments', { method: 'POST', body: [payload] })
+    const d = await api('/api/appointments', { method: 'POST', body: { appointments: [payload] } })
     msg.value = '✅ ' + (d.message || d.msg || 'Appointment tersimpan')
     form.value = { appointment_date: today, sesi: '1', visit_time: '', nasabah_name: '', nasabah_phone: '', alamat: '', marketing_member: '', notes: '', corridor_id: '' }
     areaPreview.value = ''

@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import OpsMapView from './OpsMapView.vue'
 
-const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
+const { apiMock, leafletCalls } = vi.hoisted(() => ({
+  apiMock: vi.fn(), leafletCalls: { popups: [] },
+}))
 vi.mock('../api', () => ({ api: apiMock }))
 
 // Leaflet butuh DOM layout nyata; di happy-dom cukup di-mock untuk memastikan
@@ -13,7 +15,7 @@ vi.mock('leaflet', () => {
       addTo() { return obj },
       addLayer() { return obj },
       clearLayers() { return obj },
-      bindPopup() { return obj },
+      bindPopup(content) { leafletCalls.popups.push(content); return obj },
       setView() { return obj },
       fitBounds() { return obj },
       invalidateSize() { return obj },
@@ -67,7 +69,10 @@ function mockApi(payload = PAYLOAD) {
 }
 
 describe('OpsMapView', () => {
-  beforeEach(() => { vi.clearAllMocks() })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    leafletCalls.popups.length = 0
+  })
 
   it('memuat peta harian dan menampilkan rute, stop, serta status check-in', async () => {
     mockApi()
@@ -145,6 +150,23 @@ describe('OpsMapView', () => {
     expect(w.text()).toContain('120 km')
     expect(w.text()).toContain('BUDI')
     expect(w.text()).toContain('TRIP-7')
+    w.unmount()
+  })
+
+  it('popup marker tidak mengeksekusi HTML dari nama nasabah', async () => {
+    const payload = JSON.parse(JSON.stringify(PAYLOAD))
+    payload.routes[0].stops[0].display_id = ''
+    payload.routes[0].stops[0].nasabah_name = '<img src=x onerror=alert(1)>'
+    mockApi(payload)
+    const w = mount(OpsMapView)
+    await flushPromises()
+    await flushPromises()
+
+    const el = leafletCalls.popups.find(
+      (c) => c && c.textContent && c.textContent.includes('onerror'))
+    expect(el).toBeTruthy()
+    expect(el.textContent).toContain('<img src=x onerror=alert(1)>')
+    expect(el.innerHTML).not.toContain('<img')
     w.unmount()
   })
 })

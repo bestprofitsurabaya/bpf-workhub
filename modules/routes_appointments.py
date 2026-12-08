@@ -558,7 +558,11 @@ def register_appointment_routes(app):
     def api_create_appointments():
         try:
             data = request.get_json(silent=True) or {}
-            items = data.get('appointments') if isinstance(data.get('appointments'), list) else [data]
+            if isinstance(data, list):
+                items = data                 # kontrak lama: array polos
+            else:
+                appts = data.get('appointments')
+                items = appts if isinstance(appts, list) else [data]
             if not items:
                 return jsonify({'status': 'error', 'msg': 'Tidak ada data appointment'}), 400
             if len(items) > 20:
@@ -796,6 +800,7 @@ def register_appointment_routes(app):
         try:
             data = request.get_json(silent=True) or {}
             driver_name = str(data.get('driver_name', '') or '').strip().upper()
+            nopol_supplied = 'nopol' in data
             nopol = str(data.get('nopol', '') or '').strip().upper()
             driver_note = str(data.get('driver_note', '') or '').strip()[:255]
             if not driver_name:
@@ -826,6 +831,11 @@ def register_appointment_routes(app):
                 cursor.close(); conn.close()
                 return jsonify({'status': 'error', 'msg': 'Appointment sudah selesai/dibatalkan'}), 409
 
+            # Ganti driver tanpa menyertakan nopol tidak boleh menghapus kendaraan
+            # yang sudah terpasang (mis. tombol "Ganti ke…" hanya mengirim driver).
+            effective_nopol = (nopol if nopol_supplied
+                               else str(row.get('nopol') or '').strip().upper())
+
             # Cek bentrok driver/kendaraan pada tanggal yang sama (buffer 15 menit).
             cursor.execute(
                 """SELECT id, display_id, appointment_date, sesi, visit_time,
@@ -840,7 +850,7 @@ def register_appointment_routes(app):
                 'sesi': row.get('sesi'),
                 'visit_time': row.get('visit_time'),
                 'driver_name': driver_name,
-                'nopol': nopol,
+                'nopol': effective_nopol,
                 'status': row.get('status'),
             }, day_rows)
             if conflict:
@@ -852,14 +862,20 @@ def register_appointment_routes(app):
                 return jsonify({'status': 'error',
                                 'msg': f'Bentrok dengan {label}'}), 409
 
-            cursor.execute(
-                "UPDATE appointments SET driver_name=%s, nopol=%s, driver_note=%s, "
-                "status='assigned', assigned_at=NOW(), updated_at=NOW() WHERE id=%s",
-                (driver_name, nopol or None, driver_note, appt_id))
+            if nopol_supplied:
+                cursor.execute(
+                    "UPDATE appointments SET driver_name=%s, nopol=%s, driver_note=%s, "
+                    "status='assigned', assigned_at=NOW(), updated_at=NOW() WHERE id=%s",
+                    (driver_name, nopol or None, driver_note, appt_id))
+            else:
+                cursor.execute(
+                    "UPDATE appointments SET driver_name=%s, driver_note=%s, "
+                    "status='assigned', assigned_at=NOW(), updated_at=NOW() WHERE id=%s",
+                    (driver_name, driver_note, appt_id))
             conn.commit()
             user = _current_user()
             log_activity_async(appt_id, 'appointment_assign', 'chief_driver', user['full_name'],
-                               new_data={'driver': driver_name, 'nopol': nopol},
+                               new_data={'driver': driver_name, 'nopol': effective_nopol},
                                ip=request.remote_addr)
             cursor.close(); conn.close()
 

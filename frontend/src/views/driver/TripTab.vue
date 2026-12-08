@@ -155,7 +155,18 @@ async function submitVisit() {
     fd.append('driver', store.driverName)
     fd.append('result', visitForm.value.result)
     fd.append('note', visitForm.value.note)
-    const gps = store.gps || {}
+    let gps = store.gps || {}
+    // Bukti GPS untuk check-in 'done': ambil posisi bila driver belum
+    // menekan "Isi Lokasi" (mis. alur cepat Tiba → Kirim Hasil).
+    if (gps.lat == null || gps.lon == null) {
+      try {
+        const pos = await locateWithAddress()
+        if (pos) {
+          gps = { ...gps, lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy, addr: pos.addr || gps.addr }
+          store.gps = gps
+        }
+      } catch { /* tanpa GPS kunjungan tetap boleh diselesaikan */ }
+    }
     if (gps.lat != null && gps.lon != null) {
       fd.append('gps_lat', gps.lat)
       fd.append('gps_lon', gps.lon)
