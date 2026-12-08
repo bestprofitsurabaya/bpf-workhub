@@ -40,3 +40,9 @@ def test_user_ci_punya_izin_db_scratch():
     # memakai koneksi master; user aplikasi butuh izin pada pola itu.
     assert 'bpf_test_swap_%' in CI
     assert 'GRANT ALL PRIVILEGES' in CI
+
+
+def test_user_ci_bisa_baca_db_cabang():
+    # check_schema_drift.py membaca information_schema tiap DB cabang dengan
+    # koneksi bpf_user; MariaDB hanya menampilkan DB yang user punya izin.
+    assert 'bpf_branch_%' in CI
