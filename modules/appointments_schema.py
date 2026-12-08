@@ -152,6 +152,24 @@ def ensure_appointments_schema(conn=None):
             ALTER TABLE appointments ADD COLUMN route_order INT NULL
         """, cursor, "appointments.route_order")
 
+        # --- appointments: APP 2.0 (jalur kanonik, kendaraan, impor legacy) ---
+        _run("""
+            ALTER TABLE appointments ADD COLUMN corridor_id INT NULL
+        """, cursor, "appointments.corridor_id")
+        _run("""
+            ALTER TABLE appointments ADD COLUMN nopol VARCHAR(20) NULL
+        """, cursor, "appointments.nopol")
+        _run("""
+            ALTER TABLE appointments ADD COLUMN assigned_at DATETIME NULL
+        """, cursor, "appointments.assigned_at")
+        # 64 char: fingerprint impor legacy = sha256 hex (lihat Task 13).
+        _run("""
+            ALTER TABLE appointments ADD COLUMN legacy_ref VARCHAR(64) NULL
+        """, cursor, "appointments.legacy_ref")
+        _run("""
+            CREATE UNIQUE INDEX uq_appointments_legacy_ref ON appointments (legacy_ref)
+        """, cursor, "appointments.legacy_ref unique")
+
         # --- trip_masters: display_id (gap init.sql lama; upgrade DB lama) ---
         _run("""
             ALTER TABLE trip_masters ADD COLUMN display_id VARCHAR(30) DEFAULT NULL
