@@ -7,6 +7,23 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.144.0 — 8 Desember 2026 (APP 2.0: kunjungan, kendaraan, peta)
+
+- **Master jalur per cabang** — `route_corridors` + alias untuk menyeragamkan
+  data lama (`PERAK`, `Perak`, `perak` → satu koridor); marketing memilih
+  jalur saat membuat appointment.
+- **Penugasan driver + kendaraan** — chief driver memilih nopol per baris;
+  bentrok jadwal driver/kendaraan ditolak `409` dengan menyebut appointment
+  yang bertabrakan.
+- **Check-in tiba/selesai driver** — `appointment_checkins` menyimpan bukti
+  tiba dan selesai beserta GPS; retry bersifat idempoten, check-in driver lain
+  ditolak `403`.
+- **Peta rute harian (L1)** — peta Leaflet rencana vs aktual per driver/nopol,
+  tetap menampilkan titik tanpa koordinat, plus riwayat rute per kendaraan.
+- **Arsip APP legacy** — `legacy_app_visits` menyimpan seluruh baris lama apa
+  adanya; `scripts/import_legacy_app.py` melakukan dry-run, arsip, lalu impor
+  bertahap ke `appointments` dengan `legacy_ref` sebagai kunci idempoten.
+
 ## v2.143.0 — 8 Desember 2026 (Fase 2: lint baseline)
 
 - **Python** — `ruff` dengan aturan `E9,F63,F7,F82` dijalankan di CI;
