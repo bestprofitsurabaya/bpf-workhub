@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDriverStore, newSubmitId } from '../../stores/driverStore'
 import { api } from '../../api'
 import { saveTripDraft, loadTripDraft, deleteTripDraft } from '../../utils/idb'
+import { locateWithAddress } from '../../utils/gps'
 
 const store = useDriverStore()
 const emit = defineEmits(['toast'])
@@ -129,6 +130,23 @@ function openVisit(a) {
   visitForm.value = { result: '', note: '' }
 }
 
+async function checkinArrive(a) {
+  let pos = null
+  try { pos = await locateWithAddress() } catch { pos = null }
+  const gps = store.gps || {}
+  const lat = pos?.lat ?? gps.lat
+  const lng = pos?.lon ?? gps.lon
+  const accuracy = pos?.accuracy ?? gps.accuracy
+  try {
+    const r = await api(`/api/appointments/${a.id}/checkin`, {
+      method: 'POST',
+      body: { kind: 'arrive', lat, lng, accuracy },
+    })
+    emit('toast', '📍 ' + (r.msg || 'Tiba dicatat'), 'success')
+    loadAppointments()
+  } catch (e) { emit('toast', '❌ ' + e.message, 'error') }
+}
+
 async function submitVisit() {
   if (!visitForm.value.result) { emit('toast', '⚠️ Pilih hasil kunjungan terlebih dahulu', 'error'); return }
   savingVisit.value = true
@@ -137,6 +155,12 @@ async function submitVisit() {
     fd.append('driver', store.driverName)
     fd.append('result', visitForm.value.result)
     fd.append('note', visitForm.value.note)
+    const gps = store.gps || {}
+    if (gps.lat != null && gps.lon != null) {
+      fd.append('gps_lat', gps.lat)
+      fd.append('gps_lon', gps.lon)
+      if (gps.accuracy != null) fd.append('gps_accuracy', gps.accuracy)
+    }
     const csrf = localStorage.getItem('bpf_csrf') || sessionStorage.getItem('bpf_csrf')
     const r = await fetch(`/api/appointments/driver-complete/${visitAppt.value.id}`, {
       method: 'POST', body: fd,
@@ -239,6 +263,8 @@ function visitBadge(a) { return a.visit_result ? (VISIT_LABELS[a.visit_result] |
 
 onMounted(async () => {
   addRow()
+  // Profil driver mungkin sudah tersedia saat mount (mis. dari sesi tersimpan)
+  if (store.driverName) await loadAppointments()
   // Load draft jika ada
   const hasDraft = await loadDraft()
   if (hasDraft) emit('toast', '📥 Draft lokal dimuat', 'info')
@@ -291,6 +317,7 @@ onUnmounted(() => { if (saveTimer) clearTimeout(saveTimer) })
           <div class="row" style="gap:6px;margin-top:6px;">
             <a v-if="a.nasabah_phone" class="btn btn-sm" :href="'tel:' + a.nasabah_phone">📞</a>
             <a class="btn btn-sm" target="_blank" rel="noopener" :href="'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a.alamat || '')">🌍</a>
+            <button v-if="a.status === 'assigned'" class="btn btn-sm" @click="checkinArrive(a)">📍 Tiba</button>
             <button v-if="a.status === 'assigned'" class="btn btn-sm btn-primary" @click="openVisit(a)">🏁 Selesai Dikunjungi</button>
           </div>
         </div>
