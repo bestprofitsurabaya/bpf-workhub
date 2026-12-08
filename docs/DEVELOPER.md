@@ -2,7 +2,7 @@
 
 Dokumen untuk yang memelihara dan mengembangkan sistem ini. Semua angka, nama, dan alur di sini **dikroscek langsung ke kode dan server yang berjalan** (container `bpf-workhub-*`, MariaDB di `bpf-workhub-db`, dan crontab host) — bukan salinan dari dokumen lama.
 
-Tanggal disusun ulang: 3 November 2026 (era v2.77.0).
+Tanggal disusun ulang: 7 Desember 2026 (era v2.142.0).
 
 ---
 
@@ -99,9 +99,9 @@ docker exec bpf-workhub-db mariadb -uroot -p"$PW" bpf_branch_mlg -e "SHOW TABLES
 | `apk/` | Proyek APK Android BPF Agenda (Cordova): `mobile/`, plugin native `bpfBridge-src/`, `scripts/build-android.sh` (debug/release). Tidak ikut image Docker |
 | `nginx/` | Konfigurasi bridge 8444 read-only untuk APK Agenda (`agenda-bridge.conf`), termasuk `/api/app/*` untuk update APK |
 | `agent/subsiditepat/` | Playwright/Chrome di host: `login.mjs`, `pull.mjs`, `push.mjs`, `verify.mjs`, `scripts/otp_supervisor.mjs`, `artifacts/` (screenshot & log) |
-| `scripts/` | CLI ops & migrasi: `backup-db.sh`, `restore-test.sh`, `run-tests.sh`, `release.sh`, `check_version_stamps.py`, `check_branch_db_map.py`, `auto_scrape.py`, `gas_bridge_*.gs` (Apps Script untuk overtime & receptionist) |
+| `scripts/` | CLI ops & migrasi: `backup-db.sh`, `restore-test.sh`, `run-tests.sh`, `release.sh`, `bump_version.py`, `check_version_stamps.py`, `check_branch_db_map.py`, `auto_scrape.py`, `gas_bridge_*.gs` (Apps Script untuk overtime & receptionist) |
 | `init.sql` | Seed lengkap: schema, branch 12, akun demo, config awal |
-| `tests/` | 75 file pytest (1022 test), termasuk hasil audit: `test_pentest_hardening_v274.py`, `test_finance_ui_audit_v275.py` |
+| `tests/` | 162 file pytest, termasuk hasil audit: `test_pentest_hardening_v274.py`, `test_finance_ui_audit_v275.py` |
 | Data hidup | Volume `bpf-workhub_db_data` / `_redis_data` / `_backups` + bind `/srv/bpf-workhub/{uploads,data/transcoder,data/subsidy_attest}` |
 
 ---
@@ -132,7 +132,17 @@ Tiga aktor: **agen di host** (punya Chrome + Xvfb), **container web** (tanpa bro
 
 ## 6. Stamp versi — 7 titik yang wajib
 
-Setiap rilis mengganti versi di 7 titik ini (di-cek CI dan manual):
+Bump satu perintah (setelah entri CHANGELOG `## vX.Y.Z` ditulis):
+
+```bash
+python3 scripts/bump_version.py v2.142.0 --date YYYYMMDD
+python3 scripts/check_version_stamps.py
+```
+
+`CHANGELOG.md` sengaja tidak ditulis otomatis — isi rilis butuh manusia.
+Script berhenti tanpa menulis apa pun bila entri CHANGELOG belum ada.
+
+Setiap rilis mengganti versi di 7 titik ini (di-cek CI):
 
 1. `modules/company_identity.py` → `'system_version': 'vX.Y.Z'`
 2. `modules/pdf_generator.py` → `SYSTEM_VERSION = 'BPF WorkHub vX.Y.Z'`
@@ -159,7 +169,7 @@ Stamp di DB (`system_config` master + `branches.system_version`) disinkron otoma
 ```bash
 cd /home/it-ef/bpf-workhub
 git pull origin main
-# rilis baru: bump 7 stamp → commit → build
+# rilis baru: bump via scripts/bump_version.py → commit → build
 docker compose build web          # SPA ikut ter-build di image (stage frontend-build)
 docker compose up -d web          # hanya web restart; db/redis/backup dibiarkan
 sleep 15
@@ -168,6 +178,10 @@ docker exec bpf-workhub-web python3 /app/scripts/check_version_stamps.py
 ```
 
 Health yang sehat: `checks.database = ok`, `checks.redis = ok`, dan semua pool cabang `ready`.
+
+Di repo pengembangan, remote GitHub bernama `github` (bukan `origin`; `origin`
+adalah bundle backup). Push branch kerja dan buka PR ke `main`. Merge memakai
+fast-forward push setelah CI hijau dan persetujuan eksplisit — tanpa force-push.
 
 > **Guard deploy (v2.98.0):** container me-mount `./CHANGELOG.md` read-only dan
 > menolak request non-health dengan **503** bila versi image lebih lama dari
@@ -214,10 +228,13 @@ Log: `docker exec bpf-workhub-backup tail -20 /var/log/backup.log`.
 
 | Jalur | Cara |
 |---|---|
-| Backend (75 file, 1022 test) | `./scripts/run-tests.sh` — skip 2 file butuh DB (default aman); `--db` untuk lengkap |
+| Backend (162 file pytest) | `./scripts/run-tests.sh` — skip 2 file butuh DB (default aman); `--db` untuk lengkap |
 | Di dalam container | `docker exec bpf-workhub-web python3 -m pytest /app/tests -q` |
 | SPA | `cd frontend && npx vitest run` (+ `npm run build`) |
-| CI (`.github/workflows/ci.yml`) | 3 job: (1) build SPA + vitest + `npm audit`, (2) pytest + `pip-audit` + cek stamp versi + cek peta cabang→DB, (3) **Trivy** image scan — HIGH/CRITICAL gagal build |
+| CI (`.github/workflows/ci.yml`) | 4 job: (1) build SPA + vitest + `npm audit`, (2) pytest + `pip-audit` + cek stamp versi + cek peta cabang→DB, (3) **E2E** Playwright alur kritis, (4) **Trivy** image scan — HIGH/CRITICAL gagal build |
+
+CI berjalan pada `push` ke `main` dan `feat/**`, semua PR, dan manual dispatch.
+Kontrak seed/trigger dijaga `tests/test_ci_workflow.py`.
 
 ---
 
@@ -230,4 +247,4 @@ Log: `docker exec bpf-workhub-backup tail -20 /var/log/backup.log`.
 
 ---
 
-*Terakhir diverifikasi 3 Nov 2026 melawan server live · era v2.77.0.*
+*Terakhir diverifikasi 7 Des 2026 · era v2.142.0.*
