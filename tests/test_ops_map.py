@@ -80,6 +80,15 @@ def test_appointment_scheduled_masuk_unassigned():
     assert [a['display_id'] for a in payload['unassigned']] == ['APP-3']
 
 
+def test_completed_tanpa_driver_tidak_masuk_unassigned():
+    rows = APPOINTMENTS + [_appt(id=4, display_id='APP-4', status='completed',
+                                 driver_name=None, nopol=None)]
+    payload = build_map_payload('2026-12-08', rows, CHECKINS, TRIPS, LEGS)
+    assert [a['display_id'] for a in payload['unassigned']] == ['APP-3']
+    assert all(s['display_id'] != 'APP-4'
+               for route in payload['routes'] for s in route['stops'])
+
+
 def test_stop_diurutkan_berdasarkan_sesi_dan_jam():
     rows = [
         _appt(id=5, display_id='APP-5', sesi='2', visit_time='14:30',

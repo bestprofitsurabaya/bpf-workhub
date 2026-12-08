@@ -136,11 +136,17 @@ def build_map_payload(date, appointments, checkins, trips, trip_details,
     unassigned = []
     for appointment in appointments or []:
         row = dict(appointment)
-        if str(row.get('status') or '').strip().lower() == 'cancelled':
+        status = str(row.get('status') or '').strip().lower()
+        if status == 'cancelled':
             continue
-        if (str(row.get('status') or '').strip().lower() == 'scheduled'
-                or not _upper(row.get('driver_name'))):
+        if status == 'scheduled':
             unassigned.append(row)
+            continue
+        if not _upper(row.get('driver_name')):
+            # Kunjungan `completed` tanpa driver (mis. hasil impor APP lama)
+            # bukan tugas terbuka: jangan tampil sebagai "belum ditugaskan".
+            if status in ('', 'assigned'):
+                unassigned.append(row)
             continue
         key = (_upper(row.get('driver_name')), _upper(row.get('nopol')))
         if want_driver and key[0] != want_driver:
