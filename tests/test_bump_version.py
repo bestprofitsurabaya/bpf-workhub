@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from scripts.bump_version import BumpError, bump, validate_version  # noqa: E402
+from scripts.bump_version import BumpError, bump, stamp_version, validate_version  # noqa: E402
 from modules.version_stamp import check_all  # noqa: E402
 
 FIXTURES = {
@@ -43,6 +43,12 @@ def _tree(root: Path, changelog: str | None = None, sw: str | None = None) -> No
 def test_validate_version_rejects_bad_format(bad):
     with pytest.raises(BumpError):
         validate_version(bad)
+
+
+def test_stamp_version_mengabaikan_versi_di_komentar():
+    text = "# catatan lama v2.19.2\nIDENTITY_DEFAULTS = {\n    'system_version': 'v2.141.0',\n}\n"
+    assert stamp_version('modules/company_identity.py', text) == 'v2.141.0'
+    assert stamp_version('modules/company_identity.py', 'tidak ada stamp') is None
 
 
 def test_bump_updates_six_points_and_passes_checker(tmp_path):

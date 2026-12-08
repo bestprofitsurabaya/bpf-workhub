@@ -115,7 +115,26 @@ WRITERS = {
     'guides/USER_GUIDE.md': _write_user_guide,
 }
 
+# Pembaca stamp untuk laporan --dry-run. Sengaja memakai pola yang sama
+# dengan writer agar tidak tertipu versi lama di komentar.
+READERS = {
+    'modules/company_identity.py': re.compile(r"'system_version':\s*'(v\d+\.\d+\.\d+)'"),
+    'modules/pdf_generator.py': re.compile(r"SYSTEM_VERSION\s*=\s*'BPF WorkHub (v\d+\.\d+\.\d+)'"),
+    'frontend/src/stores/identity.js': re.compile(r"\bsystem_version:\s*'(v\d+\.\d+\.\d+)'"),
+    'frontend/public/sw.js': re.compile(r"const CACHE\s*=\s*'bpf-spa-\d{8}-(v\d+\.\d+\.\d+)'"),
+    'docs/internal/USER_LIST.md': FIRST_VERSION_RE,
+    'guides/USER_GUIDE.md': FIRST_VERSION_RE,
+}
+
 ALL_FILES = ('CHANGELOG.md', *WRITERS)
+
+
+def stamp_version(relpath: str, text: str) -> str | None:
+    """Versi stamp yang sebenarnya di sebuah file (bukan versi di komentar)."""
+    match = READERS[relpath].search(text)
+    if not match:
+        return None
+    return match.group(1) if match.groups() else match.group(0)
 
 
 def _read_files(root: Path) -> dict[str, str]:
@@ -204,14 +223,14 @@ def main(argv: list[str] | None = None) -> int:
             raise BumpError('versi wajib diisi (contoh: v2.142.0) atau pakai --check')
 
         date = args.date or _dt.date.today().strftime('%Y%m%d')
-        before = {rel: FIRST_VERSION_RE.search(text) for rel, text in _read_files(root).items()}
+        texts = _read_files(root)
+        before = {rel: stamp_version(rel, texts[rel]) for rel in WRITERS}
         changed = bump(root, args.version, date, dry_run=args.dry_run)
         if not changed:
             print(f'Tidak ada perubahan — stamp sudah {args.version}.')
             return 0
         for rel in changed:
-            old = before.get(rel)
-            old_version = old.group(0) if old else '?'
+            old_version = before.get(rel) or '?'
             prefix = 'DRY-RUN' if args.dry_run else 'UBAH'
             print(f'{prefix} {rel}: {old_version} -> {args.version}')
         return 0
