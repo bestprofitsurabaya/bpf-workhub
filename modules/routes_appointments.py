@@ -17,12 +17,13 @@ from modules.helpers import (role_required, log_activity_async,
                              validate_appointment_input, detect_area,
                              get_or_create_team, register_marketing_member,
                              get_team_members,
-                             resolve_driver_scope)
+                             resolve_driver_scope, session_driver_name)
 from modules.realtime import emit_event
 from modules.geocode import geocode_address
 from modules.route_optimizer import plan_routes
 from modules.route_corridors import resolve_corridor
 from modules.appointment_conflicts import find_assignment_conflict
+from modules.appointment_checkins import record_checkin
 
 # Titik awal perjalanan (kantor) untuk optimasi rute — default: PT Bestprofit
 # Futures Cab. Surabaya, Graha Bukopin Lantai 11, Jl. Panglima Sudirman No. 10-18
@@ -138,9 +139,27 @@ def _resolve_corridor_input(conn, item):
     return corridor_id, None
 
 
+def _opt_float(value):
+    if value in (None, ''):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _opt_int(value):
+    if value in (None, ''):
+        return None
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
 def _finalize_appointment_complete(appt_id, row, audit_action, actor_role, actor_name,
                                    notif_msg, driver_for_event=None,
-                                   visit_result=None, visit_note=''):
+                                   visit_result=None, visit_note='', checkin=None):
     """Shared finalisasi appointment -> completed: UPDATE + audit + realtime + notif marketing.
 
     Dipakai oleh alur Chief Driver (tombol ✅) dan PWA driver (🏁 Selesai Dikunjungi)
@@ -158,6 +177,14 @@ def _finalize_appointment_complete(appt_id, row, audit_action, actor_role, actor
             "visit_result=%s, visit_note=%s "
             "WHERE id=%s AND status='assigned'",
             (visit_result, (visit_note or '')[:255], appt_id))
+        if checkin:
+            record_checkin(
+                cursor, appt_id,
+                checkin.get('driver_name') or row.get('driver_name') or '',
+                'done',
+                lat=checkin.get('lat'), lng=checkin.get('lng'),
+                accuracy=checkin.get('accuracy'),
+                note=checkin.get('note') or '')
         conn.commit()
         log_activity_async(appt_id, audit_action, actor_role, actor_name,
                            new_data={'driver': row.get('driver_name')}, ip=request.remote_addr)
@@ -942,6 +969,63 @@ def register_appointment_routes(app):
             return jsonify({'status': 'error', 'msg': str(e)}), 500
 
     # ================================================================
+    # CHECK-IN TIBA (PWA driver) — APP 2.0
+    # Satu baris per (appointment, kind); kiriman ulang = update.
+    # ================================================================
+    @app.route('/api/appointments/<int:appt_id>/checkin', methods=['POST'])
+    def api_appointment_checkin(appt_id):
+        try:
+            driver = session_driver_name()
+            if not driver:
+                return jsonify({'status': 'error', 'msg': 'Login driver wajib'}), 401
+            data = request.get_json(silent=True) or {}
+            kind = str(data.get('kind') or 'arrive').strip().lower()
+            if kind != 'arrive':
+                return jsonify({'status': 'error',
+                                'msg': 'Jenis check-in tidak didukung di endpoint ini'}), 400
+            lat = _opt_float(data.get('lat'))
+            lng = _opt_float(data.get('lng'))
+            accuracy = _opt_int(data.get('accuracy'))
+            note = str(data.get('note') or '').strip()[:255]
+
+            conn = get_db_connection()
+            if not conn:
+                return jsonify({'status': 'error', 'msg': 'DB error'}), 500
+            cursor = conn.cursor(dictionary=True)
+            cursor.execute("SELECT * FROM appointments WHERE id=%s", (appt_id,))
+            row = cursor.fetchone()
+            if not row:
+                cursor.close(); conn.close()
+                return jsonify({'status': 'error', 'msg': 'Appointment tidak ditemukan'}), 404
+            if (row.get('driver_name') or '').upper() != driver:
+                cursor.close(); conn.close()
+                return jsonify({'status': 'error', 'msg': 'Appointment ini bukan milik Anda'}), 403
+            if row.get('status') != 'assigned':
+                cursor.close(); conn.close()
+                return jsonify({'status': 'error',
+                                'msg': 'Appointment belum ditugaskan atau sudah selesai'}), 409
+
+            record_checkin(cursor, appt_id, driver, 'arrive',
+                           lat=lat, lng=lng, accuracy=accuracy, note=note)
+            conn.commit()
+            cursor.close(); conn.close()
+
+            log_activity_async(appt_id, 'appointment_checkin_arrive', 'driver', driver,
+                               new_data={'lat': lat, 'lng': lng, 'accuracy': accuracy},
+                               ip=request.remote_addr)
+            emit_event('appointment_update',
+                       {'action': 'checked_in', 'id': appt_id,
+                        'display_id': row.get('display_id'),
+                        'driver': driver, 'date': str(row.get('appointment_date'))},
+                       room='appointments_board')
+            return jsonify({'status': 'success',
+                            'msg': f'Tiba di {row.get("nasabah_name") or "titik kunjungan"}',
+                            'checkin': {'kind': 'arrive', 'lat': lat, 'lng': lng,
+                                        'accuracy': accuracy, 'note': note}})
+        except Exception as e:
+            return jsonify({'status': 'error', 'msg': str(e)}), 500
+
+    # ================================================================
     # DRIVER CONFIRM VISIT (PWA driver tanpa session) — '🏁 Selesai Dikunjungi'
     # Konfirmasi manual dari driver tanpa harus submit log perjalanan.
     # ================================================================
@@ -977,13 +1061,21 @@ def register_appointment_routes(app):
                 return jsonify({'status': 'error', 'msg': 'Appointment ini bukan milik Anda'}), 403
 
             cursor.close(); conn.close()
+            checkin = {
+                'driver_name': driver,
+                'lat': _opt_float(request.form.get('gps_lat') or request.args.get('gps_lat')),
+                'lng': _opt_float(request.form.get('gps_lon') or request.args.get('gps_lon')),
+                'accuracy': _opt_int(request.form.get('gps_accuracy') or request.args.get('gps_accuracy')),
+                'note': visit_note,
+            }
             _finalize_appointment_complete(
                 appt_id, row, 'appointment_driver_complete', 'driver', driver,
                 f'Driver {driver} selesai mengunjungi {row["nasabah_name"]} '
                 f'({row["display_id"]})'
                 + (f' — {_visit_result_label(visit_result)}' if visit_result else ''),
                 driver_for_event=driver,
-                visit_result=visit_result or None, visit_note=visit_note)
+                visit_result=visit_result or None, visit_note=visit_note,
+                checkin=checkin)
             return jsonify({'status': 'success',
                             'msg': f'{row["display_id"]} ditandai selesai dikunjungi'})
         except Exception as e:
