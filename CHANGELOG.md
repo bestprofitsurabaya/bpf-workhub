@@ -7,6 +7,17 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.142.0 — 7 Desember 2026 (Fase 1: CI hijau & tooling rilis)
+
+- **CI** — seed DB memakai `--skip-ssl` dan user root service; workflow
+  berjalan pada branch `feat/**`, dengan permission read-only, concurrency,
+  timeout per job, dan cache pip.
+- **Rilis** — `scripts/bump_version.py` menyinkronkan 6 titik stamp mekanis
+  dengan satu perintah; isi CHANGELOG tetap ditulis manusia lalu diverifikasi.
+- **Sinkron GitHub** — branch kerja dikirim ke GitHub dan PR dibuka; `main`
+  disamakan lewat fast-forward tanpa rewrite history.
+- **Tes**: tes bump versi dan kontrak workflow CI.
+
 ## v2.141.0 — 7 Desember 2026 (Fase 4: Bukti Enterprise)
 
 - **Matriks Akses** (`/access-matrix`, HO) — halaman bukti dokumentasi
