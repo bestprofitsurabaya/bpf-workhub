@@ -513,6 +513,25 @@ def ensure_appointments_schema(conn=None):
         except Exception as e:
             print(f"[appointments-schema] geocode schema error: {e}")
 
+        # --- appointment_checkins (APP 2.0): bukti tiba/selesai per titik ---
+        _run("""
+            CREATE TABLE IF NOT EXISTS appointment_checkins (
+                id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                appointment_id INT NOT NULL,
+                driver_name VARCHAR(100) NOT NULL,
+                kind ENUM('arrive','done') NOT NULL,
+                recorded_at DATETIME NOT NULL,
+                lat DOUBLE NULL,
+                lng DOUBLE NULL,
+                accuracy INT NULL,
+                note VARCHAR(255) DEFAULT '',
+                photo_path VARCHAR(255) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_appt_kind (appointment_id, kind),
+                INDEX idx_driver_time (driver_name, recorded_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """, cursor, "appointment_checkins")
+
         # --- route_corridors / aliases (APP 2.0) ---
         # Master jalur kanonik per cabang + alias untuk varian data lama
         # (`PERAK`, `Perak`, `perak` -> satu koridor).
