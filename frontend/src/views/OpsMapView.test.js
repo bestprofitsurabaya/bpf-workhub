@@ -1,0 +1,120 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import OpsMapView from './OpsMapView.vue'
+
+const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
+vi.mock('../api', () => ({ api: apiMock }))
+
+// Leaflet butuh DOM layout nyata; di happy-dom cukup di-mock untuk memastikan
+// view tidak menyentuh API browser dan daftar stop tetap bisa diuji.
+vi.mock('leaflet', () => {
+  const chain = () => {
+    const obj = {
+      addTo() { return obj },
+      addLayer() { return obj },
+      clearLayers() { return obj },
+      bindPopup() { return obj },
+      setView() { return obj },
+      fitBounds() { return obj },
+      invalidateSize() { return obj },
+      remove() { return obj },
+    }
+    return obj
+  }
+  const L = {
+    map: () => chain(),
+    tileLayer: () => chain(),
+    layerGroup: () => chain(),
+    marker: () => chain(),
+    polyline: () => chain(),
+    divIcon: () => ({}),
+    latLngBounds: () => ({ isValid: () => true, pad: () => ({}) }),
+  }
+  return { default: L }
+})
+
+const PAYLOAD = {
+  date: '2026-12-08',
+  routes: [
+    {
+      driver_name: 'BUDI',
+      nopol: 'B 1 X',
+      trip: { display_id: 'TRIP-7', km_awal: 100, km_akhir: 220 },
+      legs: [],
+      stops: [
+        {
+          id: 1, display_id: 'APP-1', nasabah_name: 'Nasabah A',
+          alamat: 'Jl. Darmo 10', sesi: '1', visit_time: '09:00',
+          status: 'assigned', lat: -7.25, lng: 112.75,
+          checkins: { arrive: { lat: -7.25, lng: 112.75, accuracy: 12 } },
+        },
+        {
+          id: 2, display_id: 'APP-2', nasabah_name: 'Nasabah B',
+          alamat: 'Jl. Raya 20', sesi: '1', visit_time: '10:30',
+          status: 'assigned', lat: null, lng: null, checkins: {},
+        },
+      ],
+    },
+  ],
+  unassigned: [{ id: 3, display_id: 'APP-3', status: 'scheduled' }],
+}
+
+function mockApi(payload = PAYLOAD) {
+  apiMock.mockImplementation((path) => {
+    if (path === '/api/ops/map') return Promise.resolve(payload)
+    return Promise.resolve({})
+  })
+}
+
+describe('OpsMapView', () => {
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('memuat peta harian dan menampilkan rute, stop, serta status check-in', async () => {
+    mockApi()
+    const w = mount(OpsMapView)
+    await flushPromises()
+    await flushPromises()
+
+    expect(apiMock).toHaveBeenCalledWith('/api/ops/map', expect.objectContaining({
+      params: expect.objectContaining({ date: expect.any(String) }),
+    }))
+    expect(w.text()).toContain('BUDI')
+    expect(w.text()).toContain('B 1 X')
+    expect(w.text()).toContain('APP-1')
+    expect(w.text()).toContain('APP-2')
+    expect(w.text()).toContain('Tiba')
+    // Stop tanpa koordinat tetap tampil di daftar, dengan penanda.
+    expect(w.text()).toContain('Tanpa koordinat')
+    w.unmount()
+  })
+
+  it('filter tanggal/driver/nopol dikirim ke API', async () => {
+    mockApi()
+    const w = mount(OpsMapView)
+    await flushPromises()
+
+    const dateInput = w.find('input[type="date"]')
+    await dateInput.setValue('2026-12-09')
+    const driverInput = w.find('input[data-field="driver"]')
+    await driverInput.setValue('ANI')
+    const nopolInput = w.find('input[data-field="nopol"]')
+    await nopolInput.setValue('B 2 Y')
+    const btn = w.findAll('button').find((b) => b.text().includes('Tampilkan'))
+    await btn.trigger('click')
+    await flushPromises()
+
+    const last = apiMock.mock.calls.filter(([p]) => p === '/api/ops/map').pop()
+    expect(last[1].params).toEqual({
+      date: '2026-12-09', driver: 'ANI', nopol: 'B 2 Y',
+    })
+    w.unmount()
+  })
+
+  it('menampilkan keadaan kosong saat tidak ada rute', async () => {
+    mockApi({ date: '2026-12-08', routes: [], unassigned: [] })
+    const w = mount(OpsMapView)
+    await flushPromises()
+    expect(w.text()).toContain('Belum ada rute')
+    w.unmount()
+  })
+})

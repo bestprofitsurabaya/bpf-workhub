@@ -53,6 +53,7 @@ const routes = [
       { path: 'ga', name: 'ga', component: () => import('../views/dashboard/GaDashboard.vue'), meta: { roles: ['ga', 'admin'] } },
       { path: 'marketing', name: 'marketing', component: () => import('../views/dashboard/MarketingDashboard.vue'), meta: { roles: ['marketing'] } },
       { path: 'chief-driver', name: 'chief-driver', component: () => import('../views/dashboard/ChiefDriverDashboard.vue'), meta: { roles: ['chief_driver', 'ga', 'admin'] } },
+      { path: 'ops-map', name: 'ops-map', component: () => import('../views/OpsMapView.vue'), meta: { roles: ['chief_driver', 'ga', 'admin'], title: 'Peta Rute' } },
       { path: 'trips', name: 'trips', component: () => import('../views/TripsView.vue'), meta: { roles: ['ga', 'admin'] } },
       { path: 'assignments', name: 'assignments', component: () => import('../views/AssignmentsView.vue'), meta: { roles: ['ga', 'admin'] } },
       // v2.100.0 — laporan pindah ke meja kerja /cash (Fase 1). Rute lama tetap
