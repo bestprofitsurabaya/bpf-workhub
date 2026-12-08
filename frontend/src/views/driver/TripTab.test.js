@@ -4,8 +4,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import TripTab from './TripTab.vue'
 import { useDriverStore } from '../../stores/driverStore'
 
-const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
+const { apiMock, gpsMock } = vi.hoisted(() => ({ apiMock: vi.fn(), gpsMock: vi.fn() }))
 vi.mock('../../api', () => ({ api: apiMock }))
+vi.mock('../../utils/gps', () => ({ locateWithAddress: gpsMock }))
 
 const idb = vi.hoisted(() => ({
   addToQueue: vi.fn(() => Promise.resolve(1)),
@@ -62,5 +63,71 @@ describe('TripTab', () => {
     expect(item.data.gps_accuracy).toBe(18)
     expect(item.state).toBe('pending')
     expect(w.emitted('toast')?.[0]?.[0]).toContain('Offline')
+  })
+
+  it('menekan Tiba mengirim checkin arrive dengan GPS', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useDriverStore()
+    store.profile = { name: 'AHMAD', nopol: 'B 2628 SRP', last_odo_km: 81650 }
+    store.online = true
+    gpsMock.mockResolvedValue({ lat: -7.25, lon: 112.75, accuracy: 12, addr: 'Jl. Raya' })
+    apiMock.mockImplementation((path) => {
+      if (path === '/api/appointments/driver-today') {
+        return Promise.resolve([
+          { id: 1, display_id: 'APP-1', nasabah_name: 'Nasabah A', alamat: 'Jl. Darmo 10', sesi: '1', status: 'assigned' },
+        ])
+      }
+      if (path === '/api/appointments/1/checkin') return Promise.resolve({ status: 'success', msg: 'Tiba' })
+      return Promise.resolve([])
+    })
+
+    const w = mount(TripTab, { global: { plugins: [pinia] } })
+    await flushPromises()
+    const tiba = w.findAll('button').find((b) => b.text().includes('Tiba'))
+    expect(tiba).toBeTruthy()
+    await tiba.trigger('click')
+    await flushPromises()
+
+    expect(apiMock).toHaveBeenCalledWith('/api/appointments/1/checkin', {
+      method: 'POST',
+      body: expect.objectContaining({ kind: 'arrive', lat: -7.25, lng: 112.75 }),
+    })
+  })
+
+  it('menyelesaikan kunjungan mengirim gps pada driver-complete', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useDriverStore()
+    store.profile = { name: 'AHMAD', nopol: 'B 2628 SRP', last_odo_km: 81650 }
+    store.gps = { lat: -7.25, lon: 112.75, accuracy: 15, addr: 'Jl. Raya' }
+    apiMock.mockImplementation((path) => {
+      if (path === '/api/appointments/driver-today') {
+        return Promise.resolve([
+          { id: 1, display_id: 'APP-1', nasabah_name: 'Nasabah A', alamat: 'Jl. Darmo 10', sesi: '1', status: 'assigned' },
+        ])
+      }
+      return Promise.resolve([])
+    })
+    const fetchMock = vi.fn(() => Promise.resolve({
+      ok: true, json: () => Promise.resolve({ status: 'success', msg: 'Selesai' }),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const w = mount(TripTab, { global: { plugins: [pinia] } })
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text().includes('Selesai Dikunjungi')).trigger('click')
+    await flushPromises()
+    const modalSelect = w.find('.modal-box select')
+    await modalSelect.setValue('ditemui')
+    await w.findAll('button').find((b) => b.text().includes('Kirim Hasil')).trigger('click')
+    await flushPromises()
+
+    expect(fetchMock).toHaveBeenCalled()
+    const body = fetchMock.mock.calls[0][1].body
+    expect(body.get('gps_lat')).toBe('-7.25')
+    expect(body.get('gps_lon')).toBe('112.75')
+    expect(body.get('gps_accuracy')).toBe('15')
+    vi.unstubAllGlobals()
   })
 })
