@@ -24,6 +24,8 @@ const sesiFilter = ref('all')
 const loading = ref(true)
 const err = ref('')
 const selDriver = ref({}) // select assign per baris "Belum Ditugaskan"
+const selNopol = ref({}) // pilihan kendaraan per baris "Belum Ditugaskan" (APP 2.0)
+const vehicles = ref([]) // kendaraan aktif untuk penugasan
 const selGanti = ref({}) // select ganti driver per baris "Tugas Per Driver"
 const busy = ref(false)
 const msg = ref('')
@@ -53,6 +55,7 @@ async function load() {
     stats.value = d.stats || null
   } catch (e) { err.value = e.message }
   try { drivers.value = await api('/api/drivers') } catch { drivers.value = [] }
+  try { vehicles.value = await api('/api/vehicles/assignable') } catch { vehicles.value = [] }
   try { sug.value = await api('/api/appointments/suggestions', { params: { date: date.value } }) } catch { sug.value = {} }
   try {
     const m = await api('/api/marketing/members')
@@ -93,9 +96,12 @@ async function doAssign(a) {
   if (!driver) return
   busy.value = true; msg.value = ''
   try {
-    const r = await api(`/api/appointments/${a.id}/assign`, { method: 'POST', body: { driver_name: driver } })
+    const body = { driver_name: driver }
+    if (selNopol.value[a.id]) body.nopol = selNopol.value[a.id]
+    const r = await api(`/api/appointments/${a.id}/assign`, { method: 'POST', body })
     msg.value = '✅ ' + (r.message || r.msg || 'Ditugaskan')
     selDriver.value[a.id] = ''
+    selNopol.value[a.id] = ''
     load()
   } catch (e) { msg.value = '❌ ' + e.message }
   finally { busy.value = false }
@@ -361,6 +367,10 @@ onMounted(load)
                   <select class="select assign-select" v-model="selDriver[a.id]" style="min-width:150px;">
                     <option value="">Pilih driver…</option>
                     <option v-for="dr in drivers.filter((x) => x.is_active)" :key="dr.name" :value="dr.name">{{ dr.name }}</option>
+                  </select>
+                  <select class="select assign-nopol" v-model="selNopol[a.id]" style="min-width:140px;margin-top:4px;">
+                    <option value="">Tanpa kendaraan</option>
+                    <option v-for="v in vehicles" :key="v.nopol" :value="v.nopol">{{ v.nopol }} · {{ v.vehicle_type }}</option>
                   </select>
                   <div v-if="suggestFor(a)" class="muted" style="font-size:11px;">💡 Saran: {{ suggestFor(a) }}</div>
                 </td>

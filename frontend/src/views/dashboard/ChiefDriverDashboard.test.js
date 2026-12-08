@@ -145,4 +145,45 @@ describe('ChiefDriverDashboard', () => {
     // tombol 🎯 Hasil tersedia untuk edit hasil kunjungan appointment selesai
     expect(row.text()).toContain('🎯 Hasil')
   })
+
+  it('memuat kendaraan dan mengirim nopol saat assign', async () => {
+    apiMock.mockImplementation((path) => {
+      if (path === '/api/vehicles/assignable') return Promise.resolve([{ nopol: 'B 1 X', vehicle_type: 'AVANZA' }])
+      if (path === '/api/appointments') return Promise.resolve({ data: APPS, stats: { total: 4, scheduled: 2, assigned: 1, completed: 1, cancelled: 0 } })
+      if (path === '/api/drivers') return Promise.resolve(DRIVERS)
+      if (path === '/api/appointments/suggestions') return Promise.resolve({ '1': 'RIVAN', '2': 'BUDI' })
+      if (path === '/api/marketing/members') return Promise.resolve(MEMBERS)
+      if (path === '/api/appointments/member-summary') return Promise.resolve(SUMMARY)
+      return Promise.resolve({ status: 'success', msg: 'ok' })
+    })
+    const w = mount(ChiefDriverDashboard)
+    await flushPromises()
+    expect(w.text()).toContain('B 1 X')
+    const nopolSelect = w.findAll('select.assign-nopol')[0]
+    expect(nopolSelect.exists()).toBe(true)
+    await nopolSelect.setValue('B 1 X')
+    const tugaskan = w.findAll('button').filter((b) => b.text() === 'Tugaskan')
+    await tugaskan[0].trigger('click')
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledWith('/api/appointments/1/assign', {
+      method: 'POST', body: { driver_name: 'RIVAN', nopol: 'B 1 X' },
+    })
+  })
+
+  it('menampilkan pesan bentrok 409 saat assign ditolak', async () => {
+    apiMock.mockImplementation((path) => {
+      if (path === '/api/appointments') return Promise.resolve({ data: APPS, stats: { total: 4, scheduled: 2, assigned: 1, completed: 1, cancelled: 0 } })
+      if (path === '/api/drivers') return Promise.resolve(DRIVERS)
+      if (path === '/api/appointments/suggestions') return Promise.resolve({ '1': 'RIVAN', '2': 'BUDI' })
+      if (path === '/api/marketing/members') return Promise.resolve(MEMBERS)
+      if (path === '/api/appointments/member-summary') return Promise.resolve(SUMMARY)
+      if (path === '/api/appointments/1/assign') return Promise.reject(new Error('Bentrok dengan APP-1 (driver BUDI, nopol B 1 X)'))
+      return Promise.resolve({ status: 'success', msg: 'ok' })
+    })
+    const w = mount(ChiefDriverDashboard)
+    await flushPromises()
+    await w.findAll('button').filter((b) => b.text() === 'Tugaskan')[0].trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('Bentrok dengan APP-1')
+  })
 })
