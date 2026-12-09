@@ -168,14 +168,31 @@ describe('OpsMapView', () => {
     await flushPromises()
 
     const dateInput = w.find('input[type="date"]')
-    await dateInput.setValue('2026-12-09')
+    await dateInput.setValue('2026-12-20')
     const btn = w.findAll('button').find((b) => b.text().includes('Tampilkan'))
     await btn.trigger('click')
     await flushPromises()
 
     const last = apiMock.mock.calls.filter(([p]) => p === '/api/ops/map').pop()
-    expect(last[1].params.history_to).toBe('2026-12-09')
-    expect(last[1].params.history_from).toBe('2026-12-03')
+    expect(last[1].params.history_to).toBe('2026-12-20')
+    expect(last[1].params.history_from).toBe('2026-12-14')
+    w.unmount()
+  })
+
+  it('tidak menimpa rentang riwayat yang sudah diubah pengguna', async () => {
+    mockApi()
+    const w = mount(OpsMapView)
+    await flushPromises()
+
+    await w.find('input[data-field="hist-from"]').setValue('2026-12-01')
+    const dateInput = w.find('input[type="date"]')
+    await dateInput.setValue('2026-12-20')
+    const btn = w.findAll('button').find((b) => b.text().includes('Tampilkan'))
+    await btn.trigger('click')
+    await flushPromises()
+
+    const last = apiMock.mock.calls.filter(([p]) => p === '/api/ops/map').pop()
+    expect(last[1].params.history_from).toBe('2026-12-01')
     w.unmount()
   })
 

@@ -48,7 +48,6 @@ let map = null
 let markerLayer = null
 let lineLayer = null
 
-
 function ensureMap() {
   if (map || !mapEl.value) return
   map = L.map(mapEl.value).setView([-7.2575, 112.7521], 11)
@@ -301,12 +300,12 @@ onUnmounted(() => {
             Tampilkan riwayat kunjungan
           </label>
           <div class="field" style="margin:0;"><label>Dari</label>
-            <input class="input" type="date" v-model="histFrom"
-              @change="histAutoRange = false" />
+            <input class="input" type="date" data-field="hist-from"
+              v-model="histFrom" @change="histAutoRange = false" />
           </div>
           <div class="field" style="margin:0;"><label>Sampai</label>
-            <input class="input" type="date" v-model="histTo"
-              @change="histAutoRange = false" />
+            <input class="input" type="date" data-field="hist-to"
+              v-model="histTo" @change="histAutoRange = false" />
           </div>
           <div class="field" style="margin:0;"><label>Marketing</label>
             <input class="input" data-field="hist-marketing" v-model="histMarketing"
