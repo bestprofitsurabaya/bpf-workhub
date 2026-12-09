@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { api } from '../api'
@@ -29,8 +29,19 @@ const showHistory = ref(true)
 const histMarketing = ref('')
 const histResult = ref('')
 const histQ = ref('')
+// Rentang riwayat mengikuti tanggal peta selama pengguna belum mengubahnya.
+const histAutoRange = ref(true)
 const vehicleFilterActive = computed(
   () => !!(driver.value.trim() || nopol.value.trim()))
+
+watch(date, (value) => {
+  if (!histAutoRange.value) return
+  const base = new Date(`${value}T00:00:00Z`)
+  if (Number.isNaN(base.getTime())) return
+  histTo.value = value
+  base.setUTCDate(base.getUTCDate() - 6)
+  histFrom.value = base.toISOString().slice(0, 10)
+})
 
 const mapEl = ref(null)
 let map = null
@@ -290,10 +301,12 @@ onUnmounted(() => {
             Tampilkan riwayat kunjungan
           </label>
           <div class="field" style="margin:0;"><label>Dari</label>
-            <input class="input" type="date" v-model="histFrom" />
+            <input class="input" type="date" v-model="histFrom"
+              @change="histAutoRange = false" />
           </div>
           <div class="field" style="margin:0;"><label>Sampai</label>
-            <input class="input" type="date" v-model="histTo" />
+            <input class="input" type="date" v-model="histTo"
+              @change="histAutoRange = false" />
           </div>
           <div class="field" style="margin:0;"><label>Marketing</label>
             <input class="input" data-field="hist-marketing" v-model="histMarketing"
