@@ -59,6 +59,20 @@ const PAYLOAD = {
     },
   ],
   unassigned: [{ id: 3, display_id: 'APP-3', status: 'scheduled' }],
+  history: [
+    {
+      id: 275, display_id: 'APP-275', nasabah_name: 'Vivi',
+      alamat: 'Pakuwon', appointment_date: '2026-12-08',
+      visit_time: '09:00', sesi: '1', status: 'completed',
+      marketing_name: 'YUSIE', driver_name: '', nopol: '',
+      visit_result: 'gagal', visit_note: 'Tidak ketemu',
+      lat: -7.27, lng: 112.81, checkins: {},
+      legacy: { hasil: 'TIDAK KETEMU', catatan: '-', jalur: 'Pakuwon' },
+    },
+  ],
+  history_meta: {
+    from: '2026-12-02', to: '2026-12-08', count: 1, hidden: '',
+  },
 }
 
 function mockApi(payload = PAYLOAD) {
@@ -111,6 +125,8 @@ describe('OpsMapView', () => {
     const last = apiMock.mock.calls.filter(([p]) => p === '/api/ops/map').pop()
     expect(last[1].params).toEqual({
       date: '2026-12-09', driver: 'ANI', nopol: 'B 2 Y',
+      history_from: expect.any(String), history_to: expect.any(String),
+      history_marketing: '', history_result: '', history_q: '',
     })
     w.unmount()
   })
@@ -120,6 +136,68 @@ describe('OpsMapView', () => {
     const w = mount(OpsMapView)
     await flushPromises()
     expect(w.text()).toContain('Belum ada rute')
+    w.unmount()
+  })
+
+  it('mengirim filter riwayat dan menampilkan jumlahnya', async () => {
+    mockApi()
+    const w = mount(OpsMapView)
+    await flushPromises()
+
+    await w.find('input[data-field="hist-marketing"]').setValue('Yusie')
+    await w.find('select[data-field="hist-result"]').setValue('gagal')
+    await w.find('input[data-field="hist-q"]').setValue('Pakuwon')
+    const btn = w.findAll('button').find((b) => b.text().includes('Tampilkan'))
+    await btn.trigger('click')
+    await flushPromises()
+
+    const last = apiMock.mock.calls.filter(([p]) => p === '/api/ops/map').pop()
+    expect(last[1].params).toEqual(expect.objectContaining({
+      history_marketing: 'Yusie',
+      history_result: 'gagal',
+      history_q: 'Pakuwon',
+    }))
+    expect(w.text()).toContain('1 riwayat')
+    expect(w.find('input[data-field="show-history"]').element.checked).toBe(true)
+    w.unmount()
+  })
+
+  it('popup riwayat menampilkan hasil, catatan, dan data legacy', async () => {
+    mockApi()
+    const w = mount(OpsMapView)
+    await flushPromises()
+    await flushPromises()
+
+    const popup = leafletCalls.popups.find(
+      (el) => el && el.textContent && el.textContent.includes('TIDAK KETEMU'))
+    expect(popup).toBeTruthy()
+    expect(popup.textContent).toContain('Selesai')
+    expect(popup.textContent).toContain('Gagal')
+    expect(popup.textContent).toContain('Tidak ketemu')
+    expect(popup.textContent).toContain('Pakuwon')
+    w.unmount()
+  })
+
+  it('memberi catatan saat riwayat disembunyikan oleh filter kendaraan', async () => {
+    mockApi({
+      ...PAYLOAD,
+      routes: [],
+      history: [],
+      history_meta: {
+        from: '2026-12-02', to: '2026-12-08', count: 0,
+        hidden: 'filter_kendaraan',
+      },
+    })
+    const w = mount(OpsMapView)
+    await flushPromises()
+
+    await w.find('input[data-field="driver"]').setValue('BUDI')
+    const btn = w.findAll('button').find((b) => b.text().includes('Tampilkan'))
+    await btn.trigger('click')
+    await flushPromises()
+
+    expect(w.text()).toContain('Riwayat disembunyikan')
+    expect(w.find('input[data-field="show-history"]').element.disabled).toBe(true)
     w.unmount()
   })
 
