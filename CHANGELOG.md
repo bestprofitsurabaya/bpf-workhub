@@ -7,6 +7,18 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.145.0 — 9 Desember 2026 (Peta: layer riwayat kunjungan & filter)
+
+- **Layer riwayat kunjungan** — peta menampilkan kunjungan selesai berkoordinat
+  sebagai layer abu-abu yang bisa dinyalakan/dimatikan; rute aktif tetap per
+  tanggal.
+- **Rentang & filter riwayat** — rentang maks. 31 hari, filter marketing,
+  hasil kunjungan, dan pencarian nasabah/alamat/ID; layer disembunyikan saat
+  filter driver/nopol aktif.
+- **Detail klik informatif** — popup marker menampilkan jadwal, marketing,
+  status/hasil, catatan, driver/nopol, check-in tiba/selesai, dan data mentah
+  legacy (HASIL/CATAT/JALUR).
+
 ## v2.144.0 — 8 Desember 2026 (APP 2.0: kunjungan, kendaraan, peta)
 
 - **Master jalur per cabang** — `route_corridors` + alias untuk menyeragamkan
