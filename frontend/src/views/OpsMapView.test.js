@@ -162,6 +162,23 @@ describe('OpsMapView', () => {
     w.unmount()
   })
 
+  it('menggeser rentang riwayat mengikuti tanggal peta', async () => {
+    mockApi()
+    const w = mount(OpsMapView)
+    await flushPromises()
+
+    const dateInput = w.find('input[type="date"]')
+    await dateInput.setValue('2026-12-09')
+    const btn = w.findAll('button').find((b) => b.text().includes('Tampilkan'))
+    await btn.trigger('click')
+    await flushPromises()
+
+    const last = apiMock.mock.calls.filter(([p]) => p === '/api/ops/map').pop()
+    expect(last[1].params.history_to).toBe('2026-12-09')
+    expect(last[1].params.history_from).toBe('2026-12-03')
+    w.unmount()
+  })
+
   it('popup riwayat menampilkan hasil, catatan, dan data legacy', async () => {
     mockApi()
     const w = mount(OpsMapView)
