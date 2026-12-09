@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildMapModel } from './opsMap'
+import { buildMapModel, resultLabel } from './opsMap'
 
 const PAYLOAD = {
   date: '2026-12-08',
@@ -59,6 +59,13 @@ describe('buildMapModel', () => {
       { lat: -7.25, lng: 112.75 },
       { lat: -7.26, lng: 112.76 },
     ])
+
+    const planned = model.markers.find((m) => m.kind === 'planned')
+    expect(planned.detail.alamat).toBe('Jl. Darmo 10')
+
+    const actual = model.markers.find((m) => m.kind === 'actual')
+    expect(actual.detail.checkin_kind).toBe('arrive')
+    expect(actual.detail.checkin_accuracy).toBe(12)
   })
 
   it('mengabaikan titik tanpa koordinat', () => {
@@ -71,5 +78,75 @@ describe('buildMapModel', () => {
   it('menandai stop tanpa koordinat agar daftar tetap lengkap', () => {
     const model = buildMapModel(PAYLOAD_TANPA_KOORDINAT)
     expect(model.stopsTanpaKoordinat).toBe(1)
+  })
+})
+
+const PAYLOAD_RIWAYAT = {
+  date: '2026-12-08',
+  routes: [],
+  unassigned: [],
+  history: [
+    {
+      id: 275, display_id: 'APP-275', nasabah_name: 'Vivi',
+      alamat: 'Pakuwon', appointment_date: '2026-12-08',
+      visit_time: '09:00', sesi: '1', status: 'completed',
+      marketing_name: 'YUSIE', marketing_username: 'marketing_yusie_sby',
+      driver_name: '', nopol: '', visit_result: 'gagal',
+      visit_note: 'Tidak ketemu', lat: -7.27, lng: 112.81,
+      checkins: {},
+      legacy: { hasil: 'TIDAK KETEMU', catatan: '-', jalur: 'Pakuwon' },
+    },
+  ],
+  history_meta: {
+    from: '2026-12-02', to: '2026-12-08', count: 1, hidden: '',
+  },
+}
+
+describe('riwayat kunjungan', () => {
+  it('menyusun marker riwayat beserta detail legacy', () => {
+    const model = buildMapModel(PAYLOAD_RIWAYAT)
+    const marker = model.markers.find((m) => m.kind === 'history')
+    expect(marker).toBeTruthy()
+    expect(marker.detail.visit_result).toBe('gagal')
+    expect(marker.detail.legacy.hasil).toBe('TIDAK KETEMU')
+    expect(model.summary.history).toBe(1)
+  })
+
+  it('menyembunyikan marker riwayat tanpa mengubah hitungan', () => {
+    const model = buildMapModel(PAYLOAD_RIWAYAT, { includeHistory: false })
+    expect(model.markers.filter((m) => m.kind === 'history')).toHaveLength(0)
+    expect(model.summary.history).toBe(1)
+  })
+
+  it('melewati riwayat tanpa koordinat valid', () => {
+    const payload = JSON.parse(JSON.stringify(PAYLOAD_RIWAYAT))
+    payload.history[0].lat = null
+    const model = buildMapModel(payload)
+    expect(model.markers.filter((m) => m.kind === 'history')).toHaveLength(0)
+    expect(model.summary.history).toBe(0)
+  })
+
+  it('menganggap koordinat 0,0 tidak valid', () => {
+    const payload = JSON.parse(JSON.stringify(PAYLOAD_RIWAYAT))
+    payload.history[0].lat = 0
+    payload.history[0].lng = 0
+    const model = buildMapModel(payload)
+    expect(model.markers.filter((m) => m.kind === 'history')).toHaveLength(0)
+    expect(model.summary.history).toBe(0)
+  })
+
+  it('detail riwayat tanpa legacy tetap aman', () => {
+    const payload = JSON.parse(JSON.stringify(PAYLOAD_RIWAYAT))
+    payload.history[0].legacy = null
+    payload.history[0].visit_result = null
+    const marker = buildMapModel(payload).markers.find((m) => m.kind === 'history')
+    expect(marker.detail.legacy).toBeNull()
+    expect(resultLabel(marker.detail.visit_result)).toBe('Belum ada hasil')
+  })
+
+  it('memberi label hasil kunjungan', () => {
+    expect(resultLabel('ditemui')).toBe('Ditemui')
+    expect(resultLabel('gagal')).toBe('Gagal')
+    expect(resultLabel(null)).toBe('Belum ada hasil')
   })
 })
