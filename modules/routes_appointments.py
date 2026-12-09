@@ -24,7 +24,10 @@ from modules.route_optimizer import plan_routes
 from modules.route_corridors import resolve_corridor
 from modules.appointment_conflicts import find_assignment_conflict
 from modules.appointment_checkins import record_checkin
-from modules.ops_map import build_map_payload, build_route_history
+from modules.ops_map import (
+    HISTORY_RESULTS, build_history_items, build_map_payload,
+    build_route_history, resolve_history_range,
+)
 
 # Titik awal perjalanan (kantor) untuk optimasi rute — default: PT Bestprofit
 # Futures Cab. Surabaya, Graha Bukopin Lantai 11, Jl. Panglima Sudirman No. 10-18
@@ -1000,6 +1003,25 @@ def register_appointment_routes(app):
             driver = str(request.args.get('driver') or '').strip()
             nopol = str(request.args.get('nopol') or '').strip()
 
+            history_marketing = str(
+                request.args.get('history_marketing') or '').strip()[:100]
+            history_result = str(
+                request.args.get('history_result') or '').strip().lower()
+            history_q = str(
+                request.args.get('history_q') or '').strip()[:100]
+
+            if history_result and history_result not in HISTORY_RESULTS:
+                return jsonify({'status': 'error',
+                                'msg': 'Hasil riwayat tidak valid'}), 400
+            try:
+                history_from, history_to = resolve_history_range(
+                    date,
+                    str(request.args.get('history_from') or '').strip(),
+                    str(request.args.get('history_to') or '').strip(),
+                )
+            except ValueError as exc:
+                return jsonify({'status': 'error', 'msg': str(exc)}), 400
+
             conn = get_db_connection()
             if not conn:
                 return jsonify({'status': 'error', 'msg': 'DB error'}), 500
@@ -1022,11 +1044,78 @@ def register_appointment_routes(app):
                    WHERE tm.trip_date=%s ORDER BY td.trip_master_id, td.no_urut""",
                 (date,))
             trip_details = cursor.fetchall()
+
+            history = []
+            history_hidden = ''
+            if not driver and not nopol:
+                history_sql = """
+                    SELECT a.*,
+                           l.raw_hasil, l.raw_catat, l.raw_driver, l.raw_plat,
+                           l.raw_jalur, l.raw_tujuan
+                    FROM appointments a
+                    LEFT JOIN legacy_app_visits l
+                        ON l.fingerprint = a.legacy_ref
+                    WHERE a.appointment_date BETWEEN %s AND %s
+                      AND a.status = 'completed'
+                      AND a.lat IS NOT NULL AND a.lng IS NOT NULL
+                      AND NOT (a.lat = 0 AND a.lng = 0)
+                      AND NOT (a.appointment_date = %s AND TRIM(COALESCE(a.driver_name, '')) <> '')
+                """
+                history_params = [
+                    history_from.isoformat(), history_to.isoformat(), date,
+                ]
+                if history_marketing:
+                    history_sql += """
+                      AND LOCATE(LOWER(%s), LOWER(CONCAT_WS(' ',
+                          a.marketing_name, a.marketing_username,
+                          a.marketing_member))) > 0
+                    """
+                    history_params.append(history_marketing.lower())
+                if history_result == 'none':
+                    history_sql += "\n                      AND a.visit_result IS NULL"
+                elif history_result:
+                    history_sql += "\n                      AND a.visit_result = %s"
+                    history_params.append(history_result)
+                if history_q:
+                    history_sql += """
+                      AND LOCATE(LOWER(%s), LOWER(CONCAT_WS(' ',
+                          a.display_id, a.nasabah_name, a.alamat))) > 0
+                    """
+                    history_params.append(history_q.lower())
+                history_sql += (
+                    "\n                    ORDER BY a.appointment_date, "
+                    "a.visit_time, a.id")
+
+                cursor.execute(history_sql, tuple(history_params))
+                history_rows = cursor.fetchall()
+
+                history_checkins = []
+                history_ids = [row.get('id') for row in history_rows
+                               if row.get('id') is not None]
+                if history_ids:
+                    placeholders = ','.join(['%s'] * len(history_ids))
+                    cursor.execute(
+                        f"SELECT * FROM appointment_checkins "
+                        f"WHERE appointment_id IN ({placeholders})",
+                        tuple(history_ids))
+                    history_checkins = cursor.fetchall()
+
+                history = build_history_items(history_rows, history_checkins)
+            else:
+                history_hidden = 'filter_kendaraan'
+
             cursor.close(); conn.close()
 
             payload = build_map_payload(
                 date, appointments, checkins, trips, trip_details,
                 driver=driver, nopol=nopol)
+            payload['history'] = history
+            payload['history_meta'] = {
+                'from': history_from.isoformat(),
+                'to': history_to.isoformat(),
+                'count': len(history),
+                'hidden': history_hidden,
+            }
             return jsonify(payload)
         except Exception as e:
             return jsonify({'status': 'error', 'msg': str(e)}), 500
