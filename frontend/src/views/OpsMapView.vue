@@ -1,9 +1,9 @@
 <script setup>
-import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { api } from '../api'
-import { buildMapModel } from '../utils/opsMap'
+import { buildMapModel, resultLabel } from '../utils/opsMap'
 import PageHeader from '../components/PageHeader.vue'
 import LoadingState from '../components/LoadingState.vue'
 import ErrorState from '../components/ErrorState.vue'
@@ -24,10 +24,19 @@ const histNopol = ref('')
 const histTo = ref(today)
 const histFrom = ref(new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10))
 
+// Filter lapisan riwayat kunjungan pada peta (terpisah dari tab Riwayat rute).
+const showHistory = ref(true)
+const histMarketing = ref('')
+const histResult = ref('')
+const histQ = ref('')
+const vehicleFilterActive = computed(
+  () => !!(driver.value.trim() || nopol.value.trim()))
+
 const mapEl = ref(null)
 let map = null
 let markerLayer = null
 let lineLayer = null
+
 
 function ensureMap() {
   if (map || !mapEl.value) return
@@ -47,12 +56,15 @@ function renderMap() {
   markerLayer.clearLayers()
   lineLayer.clearLayers()
 
-  const model = buildMapModel(payload.value)
+  const model = buildMapModel(payload.value, {
+    includeHistory: showHistory.value,
+  })
   for (const line of model.lines) {
     L.polyline(line, { color: '#2563eb', weight: 4, opacity: 0.7 }).addTo(lineLayer)
   }
 
   const bounds = []
+  const historyBounds = []
   let plannedNo = 0
   for (const m of model.markers) {
     if (m.kind === 'planned') plannedNo += 1
@@ -63,34 +75,128 @@ function renderMap() {
       iconSize: [26, 26],
       iconAnchor: [13, 13],
     })
-    // Bangun popup lewat DOM + textContent: nama nasabah berasal dari input
+    // Popup dibangun lewat DOM + textContent: nama nasabah berasal dari input
     // marketing, jangan sampai HTML-nya dieksekusi di browser chief/GA/admin.
-    const popup = document.createElement('div')
-    const title = document.createElement('strong')
-    title.textContent = m.label
-    const coords = document.createElement('div')
-    coords.style.fontSize = '11px'
-    coords.textContent = `${m.lat.toFixed(5)}, ${m.lng.toFixed(5)}`
-    popup.append(title, coords)
     L.marker([m.lat, m.lng], { icon })
-      .bindPopup(popup)
+      .bindPopup(buildPopup(m))
       .addTo(markerLayer)
     if (m.kind === 'planned') bounds.push([m.lat, m.lng])
+    if (m.kind === 'history') historyBounds.push([m.lat, m.lng])
   }
 
-  if (bounds.length) {
-    const box = L.latLngBounds(bounds)
+  const focus = bounds.length ? bounds : historyBounds
+  if (focus.length) {
+    const box = L.latLngBounds(focus)
     if (box.isValid()) map.fitBounds(box.pad(0.2))
   }
   map.invalidateSize()
 }
+
+function addRow(parent, label, value) {
+  if (value === null || value === undefined || value === '') return
+  const row = document.createElement('div')
+  row.style.fontSize = '12px'
+  const strong = document.createElement('strong')
+  strong.textContent = `${label}: `
+  const span = document.createElement('span')
+  span.textContent = String(value)
+  row.append(strong, span)
+  parent.append(row)
+}
+
+function clockText(value) {
+  if (!value) return ''
+  const text = String(value)
+  return text.length >= 16 ? text.slice(11, 16) : text.slice(0, 5)
+}
+
+function fmtCheckins(checkins) {
+  const parts = []
+  for (const kind of ['arrive', 'done']) {
+    const c = (checkins || {})[kind]
+    if (!c) continue
+    let part = `${kind === 'done' ? 'Selesai' : 'Tiba'} ${clockText(c.recorded_at)}`.trim()
+    if (c.accuracy !== null && c.accuracy !== undefined && c.accuracy !== '') {
+      part += ` (${c.accuracy} m)`
+    }
+    if (c.note) part += ` — ${c.note}`
+    parts.push(part)
+  }
+  return parts.join(' · ')
+}
+
+function fmtLegacy(legacy) {
+  if (!legacy) return ''
+  const parts = []
+  if (legacy.hasil) parts.push(`HASIL ${legacy.hasil}`)
+  if (legacy.catatan) parts.push(`CATAT ${legacy.catatan}`)
+  if (legacy.jalur) parts.push(`JALUR ${legacy.jalur}`)
+  return parts.join(' · ')
+}
+
+function statusLabel(value) {
+  if (value === 'completed') return 'Selesai'
+  if (value === 'assigned') return 'Ditugaskan'
+  if (value === 'scheduled') return 'Terjadwal'
+  if (value === 'cancelled') return 'Dibatalkan'
+  return value || ''
+}
+
+function buildPopup(m) {
+  const d = m.detail || {}
+  const popup = document.createElement('div')
+  const title = document.createElement('strong')
+  if (m.kind === 'actual') {
+    const prefix = d.checkin_kind === 'done' ? 'Selesai' : 'Tiba'
+    title.textContent = `${prefix} ${d.display_id || m.label || ''}`.trim()
+  } else {
+    title.textContent = d.nasabah_name || d.display_id || m.label || ''
+  }
+  popup.append(title)
+
+  if (m.kind === 'history') addRow(popup, 'Riwayat', 'Kunjungan selesai')
+  addRow(popup, 'ID', d.display_id)
+  const schedule = [
+    d.appointment_date,
+    d.visit_time,
+    d.sesi ? `Sesi ${d.sesi}` : '',
+  ].filter(Boolean).join(' · ')
+  addRow(popup, 'Jadwal', schedule)
+  addRow(popup, 'Alamat', d.alamat)
+  addRow(popup, 'Marketing',
+    d.marketing_name || d.marketing_username || d.marketing_member)
+  addRow(popup, 'Driver', [d.driver_name, d.nopol].filter(Boolean).join(' · '))
+  addRow(popup, 'Status', statusLabel(d.status))
+  addRow(popup, 'Hasil', resultLabel(d.visit_result))
+  addRow(popup, 'Catatan', d.visit_note)
+  if (m.kind === 'actual') {
+    const actual = [
+      clockText(d.checkin_recorded_at),
+      (d.checkin_accuracy !== null && d.checkin_accuracy !== undefined
+        && d.checkin_accuracy !== '') ? `Akurasi ${d.checkin_accuracy} m` : '',
+      d.checkin_note,
+    ].filter(Boolean).join(' · ')
+    addRow(popup, 'Aktual', actual)
+  }
+  addRow(popup, 'Check-in', fmtCheckins(d.checkins))
+  addRow(popup, 'Data lama', fmtLegacy(d.legacy))
+  addRow(popup, 'Koordinat', `${m.lat.toFixed(5)}, ${m.lng.toFixed(5)}`)
+  return popup
+}
+
 
 async function load() {
   loading.value = true
   err.value = ''
   try {
     payload.value = await api('/api/ops/map', {
-      params: { date: date.value, driver: driver.value, nopol: nopol.value },
+      params: {
+        date: date.value, driver: driver.value, nopol: nopol.value,
+        history_from: histFrom.value, history_to: histTo.value,
+        history_marketing: histMarketing.value,
+        history_result: histResult.value,
+        history_q: histQ.value,
+      },
     })
   } catch (e) {
     err.value = e.message
@@ -175,6 +281,46 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <div class="card card-pad" style="margin-bottom:16px;">
+        <div class="row" style="align-items:flex-end;">
+          <label class="muted" style="display:flex;gap:6px;align-items:center;">
+            <input type="checkbox" data-field="show-history"
+              v-model="showHistory" :disabled="vehicleFilterActive"
+              @change="renderMap" />
+            Tampilkan riwayat kunjungan
+          </label>
+          <div class="field" style="margin:0;"><label>Dari</label>
+            <input class="input" type="date" v-model="histFrom" />
+          </div>
+          <div class="field" style="margin:0;"><label>Sampai</label>
+            <input class="input" type="date" v-model="histTo" />
+          </div>
+          <div class="field" style="margin:0;"><label>Marketing</label>
+            <input class="input" data-field="hist-marketing" v-model="histMarketing"
+              placeholder="Semua marketing" />
+          </div>
+          <div class="field" style="margin:0;"><label>Hasil</label>
+            <select class="input" data-field="hist-result" v-model="histResult">
+              <option value="">Semua hasil</option>
+              <option value="ditemui">Ditemui</option>
+              <option value="prospek">Prospek</option>
+              <option value="gagal">Gagal</option>
+              <option value="none">Belum ada hasil</option>
+            </select>
+          </div>
+          <div class="field" style="margin:0;"><label>Cari</label>
+            <input class="input" data-field="hist-q" v-model="histQ"
+              placeholder="Nasabah / alamat / ID" />
+          </div>
+        </div>
+        <div class="muted" style="font-size:11px;margin-top:8px;">
+          Maks. 31 hari · hanya kunjungan selesai berkoordinat.
+          <span v-if="vehicleFilterActive">
+            Riwayat disembunyikan saat filter driver/nopol aktif.
+          </span>
+        </div>
+      </div>
+
       <LoadingState v-if="loading" />
       <ErrorState v-else-if="err" :message="err" @retry="load" />
       <template v-else>
@@ -183,6 +329,7 @@ onUnmounted(() => {
           <span>📍 {{ (payload.routes || []).reduce((n, r) => n + (r.stops || []).length, 0) }} stop</span>
           <span>✅ {{ (payload.routes || []).reduce((n, r) => n + (r.stops || []).filter((s) => checkinBadge(s)).length, 0) }} check-in</span>
           <span>🕓 {{ (payload.unassigned || []).length }} belum ditugaskan</span>
+          <span>🕘 {{ (payload.history || []).length }} riwayat</span>
         </div>
 
         <div class="ops-layout">
@@ -333,4 +480,5 @@ onUnmounted(() => {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 .ops-pin-actual { background: #16a34a; }
+.ops-pin-history { background: #6b7280; }
 </style>
