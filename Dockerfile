@@ -58,7 +58,9 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && pip uninstall -y pip setuptools wheel jaraco.context 2>/dev/null || true
 COPY . .
 # v2.136.0: model Tiny YOLOv3 diunduh saat build + checksum (tidak di-commit).
-RUN sh modules/cctv/models/fetch.sh
+# v2.145.1: best-effort — bila jaringan build gagal, model dipakai dari
+# volume data/cctv/models lewat CCTV_MODEL_PATH (tidak menggagalkan image).
+RUN sh modules/cctv/models/fetch.sh || echo "[cctv] model tidak diunduh saat build; pakai CCTV_MODEL_PATH"
 COPY static/ /app/static/
 
 # Fonts untuk PDF generator (DejaVuSans)
