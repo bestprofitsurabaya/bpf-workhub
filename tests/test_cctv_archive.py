@@ -52,6 +52,35 @@ def test_gap_is_reported():
                                  datetime(2026, 11, 27, 19, 15),
                                  now=datetime(2026, 11, 28, 12))
     assert plan.gaps == (120.0,)
+    # 0..10 + 12..15 = 13 menit konten, bukan 15 menit dinding.
+    assert plan.duration == 780
+
+
+def test_gap_is_excluded_from_duration_and_offset():
+    items = [f('/idea0/2026-11-27/020/19.00.00-19.05.00[R][1].h264',
+               '2026-11-27 19:00:00', '2026-11-27 19:05:00'),
+             f('/idea0/2026-11-27/020/19.10.00-19.20.00[R][2].h264',
+               '2026-11-27 19:10:00', '2026-11-27 19:20:00')]
+    plan = archive.plan_download(items, datetime(2026, 11, 27, 19, 3),
+                                 datetime(2026, 11, 27, 19, 15),
+                                 now=datetime(2026, 11, 28, 12))
+    # 19:03..19:05 (120 dtk) + 19:10..19:15 (300 dtk); celah 5 menit dibuang.
+    assert plan.offset == 180
+    assert plan.duration == 420
+    assert plan.gaps == (300.0,)
+
+
+def test_begin_inside_gap_starts_at_next_file():
+    items = [f('/idea0/2026-11-27/020/19.00.00-19.05.00[R][1].h264',
+               '2026-11-27 19:00:00', '2026-11-27 19:05:00'),
+             f('/idea0/2026-11-27/020/19.10.00-19.20.00[R][2].h264',
+               '2026-11-27 19:10:00', '2026-11-27 19:20:00')]
+    plan = archive.plan_download(items, datetime(2026, 11, 27, 19, 6),
+                                 datetime(2026, 11, 27, 19, 15),
+                                 now=datetime(2026, 11, 28, 12))
+    assert [f.name for f in plan.files] == [items[1]['FileName']]
+    assert plan.offset == 0
+    assert plan.duration == 300
 
 
 def test_no_files():

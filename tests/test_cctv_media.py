@@ -70,3 +70,20 @@ def test_rtsp_url_encodes_password():
     rec = type('R', (), {'host': 'h', 'user': 'u', 'password': 'p@ss'})()
     url = media.rtsp_url(rec, 20)
     assert 'p%40ss' in url and 'channel=20' in url
+
+
+def test_probe_runs_off_the_gevent_hub(monkeypatch):
+    """ffprobe tidak boleh memblokir satu-satunya worker gevent."""
+    calls = []
+
+    def fake_blocking(fn, *args, **kwargs):
+        calls.append(getattr(fn, '__name__', 'fn'))
+        return fn(*args, **kwargs)
+
+    class Done:
+        stdout = '3.5\n'
+
+    monkeypatch.setattr(media.runtime, 'run_blocking', fake_blocking)
+    monkeypatch.setattr(media.subprocess, 'run', lambda *a, **k: Done())
+    assert media.probe_duration('apa-saja.mp4') == 3.5
+    assert len(calls) == 1

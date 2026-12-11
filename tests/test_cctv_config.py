@@ -38,6 +38,12 @@ def test_password_not_in_repr():
     assert 'p1' not in repr(cfg.recorders[0])
 
 
+def test_min_free_disk_default_and_override():
+    assert config.load_config(FULL).min_free_bytes == 8 * 1024 ** 3
+    env = dict(FULL, CCTV_MIN_FREE_GB='12')
+    assert config.load_config(env).min_free_bytes == 12 * 1024 ** 3
+
+
 def test_access_matrix():
     app = Flask(__name__)
     app.secret_key = 'x'

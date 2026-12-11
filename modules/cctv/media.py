@@ -11,6 +11,8 @@ import numpy as np
 from modules.transcoder._proc import (DEFAULT_PROC_TIMEOUT, cancel_timeout,
                                       drain_stderr, setup_timeout)
 
+from . import runtime
+
 SOURCE_FPS = 16.0
 
 
@@ -54,9 +56,10 @@ def _ffmpeg(*args, timeout=None, stop_event=None):
 
 
 def _ffprobe(*args, timeout=60):
-    return subprocess.run(['ffprobe', *args], check=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          text=True, timeout=timeout)
+    return runtime.run_blocking(
+        subprocess.run, ['ffprobe', *args], check=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, timeout=timeout)
 
 
 def probe_frames(path: str) -> int:
@@ -85,6 +88,11 @@ def _concat_bytes(paths, dest):
                 shutil.copyfileobj(src, fh, 1024 * 1024)
 
 
+def _concat_bytes_off_hub(paths, dest):
+    """Gabungan file besar (ratusan MB) tidak boleh menyandera hub gevent."""
+    runtime.run_blocking(_concat_bytes, paths, dest)
+
+
 def _fallback_concat(paths, out_mp4, fps, stop_event=None):
     with tempfile.TemporaryDirectory(dir=os.path.dirname(out_mp4) or None) as td:
         list_path = os.path.join(td, 'list.txt')
@@ -109,7 +117,7 @@ def mux_annexb(paths: list[str], out_mp4: str, fps: float = SOURCE_FPS,
     fd, tmp = tempfile.mkstemp(suffix='.h264', dir=out_dir)
     os.close(fd)
     try:
-        _concat_bytes(paths, tmp)
+        _concat_bytes_off_hub(paths, tmp)
         try:
             _ffmpeg('-y', '-v', 'error', '-framerate', str(fps), '-i', tmp,
                     '-c:v', 'copy', '-movflags', '+faststart', out_mp4,
@@ -175,7 +183,8 @@ def snapshot_jpeg(recorder, channel_number: int, out: str, timeout=20) -> bool:
     """Ambil satu frame JPEG. Gagal = False, tidak pernah raise."""
     try:
         os.makedirs(os.path.dirname(out) or '.', exist_ok=True)
-        subprocess.run(
+        runtime.run_blocking(
+            subprocess.run,
             ['ffmpeg', '-y', '-v', 'error', '-rtsp_transport', 'tcp',
              '-i', rtsp_url(recorder, channel_number),
              '-frames:v', '1', '-q:v', '2', out],
@@ -212,7 +221,7 @@ def iter_frames(mp4: str, fps: float, size: int, crop: tuple | None):
     frame_bytes = int(size) * int(size) * 3
     try:
         while True:
-            chunk = proc.stdout.read(frame_bytes)
+            chunk = runtime.run_blocking(proc.stdout.read, frame_bytes)
             if not chunk:
                 break
             if len(chunk) < frame_bytes:

@@ -7,6 +7,26 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.145.1 — 11 Desember 2026 (CCTV: worker tidak membekukan web, model persisten)
+
+- **Perbaikan penting:** ffprobe, snapshot RTSP, pembacaan frame, dan
+  penggabungan berkas besar tidak lagi berjalan di greenlet hub. Dengan
+  gunicorn `gevent -w 1`, pekerjaan ini sebelumnya bisa menahan seluruh
+  WorkHub (termasuk `/api/health`) sampai puluhan detik/menit. Kini
+  dijalankan di thread pool gevent.
+- **Model ONNX persisten:** `CCTV_MODEL_PATH` default diarahkan ke
+  `/app/data/cctv/models/tiny-yolov3-11.onnx` (volume `data/cctv`), jadi
+  model tidak hilang saat image di-rebuild. Pesan galat jelas bila model
+  belum disalin.
+- **Timeline ekspor benar saat arsip bolong:** durasi output menghitung
+  konten yang benar-benar ada; celah antar segmen tidak lagi menggeser
+  isi video setelahnya.
+- **Batas disk dan retensi:** job ditolak bila sisa disk < 8 GB
+  (`CCTV_MIN_FREE_GB`); pembersihan retensi/audit berjalan berkala tiap
+  6 jam, bukan hanya saat job baru dibuat.
+- Snapshot dan potongan momen ditulis atomik agar dua permintaan paralel
+  tidak menyajikan berkas separuh.
+
 ## v2.145.0 — 9 Desember 2026 (Peta: layer riwayat kunjungan & filter)
 
 - **Layer riwayat kunjungan** — peta menampilkan kunjungan selesai berkoordinat

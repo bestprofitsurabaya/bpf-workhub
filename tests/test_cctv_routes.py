@@ -13,6 +13,7 @@ def _client(monkeypatch, enabled=True, tmp_path=None):
     cfg = config.load_config({
         'CCTV_ENABLED': '1' if enabled else '0',
         'CCTV_DVR1_HOST': 'h', 'CCTV_DVR1_USER': 'u', 'CCTV_DVR1_PASS': 'p',
+        'CCTV_MIN_FREE_GB': '0',
     })
     monkeypatch.setattr(config, 'load_config', lambda env=None: cfg)
     app = Flask(__name__)

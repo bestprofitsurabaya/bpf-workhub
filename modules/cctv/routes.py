@@ -2,6 +2,7 @@
 
 import os
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote
 
@@ -213,8 +214,14 @@ def cctv_snapshot():
             return send_file(path, mimetype='image/jpeg', max_age=0)
     except OSError:
         pass
-    if not media.snapshot_jpeg(rec, channel, path):
+    tmp = f'{path}.{uuid.uuid4().hex}.jpg'
+    if not media.snapshot_jpeg(rec, channel, tmp):
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
         return _err('Snapshot tidak tersedia.', 502)
+    os.replace(tmp, path)
     _audit('cctv.snapshot', recorder=rec.key, channel=channel)
     return send_file(path, mimetype='image/jpeg', max_age=0)
 
@@ -473,12 +480,21 @@ def cctv_job_moment(job_id, index):
         end = float(moment.get('end', start)) + 5.0
         keyframe = media.keyframe_at_or_before(output, start)
         duration = max(0.5, end - keyframe)
+        tmp = os.path.join(job_dir, f'moment_{index}.{uuid.uuid4().hex}.mp4')
         try:
-            media.trim_copy(output, path, keyframe, duration)
-            if media.probe_duration(path) < 0.5:
-                raise RuntimeError('kosong')
-        except Exception:
-            media.trim_reencode(output, path, keyframe, duration)
+            try:
+                media.trim_copy(output, tmp, keyframe, duration)
+                if media.probe_duration(tmp) < 0.5:
+                    raise RuntimeError('kosong')
+            except Exception:
+                media.trim_reencode(output, tmp, keyframe, duration)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
     return send_file(path, as_attachment=False,
                      download_name=f'momen-{index + 1}.mp4',
                      mimetype='video/mp4')

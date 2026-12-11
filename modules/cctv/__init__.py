@@ -24,5 +24,6 @@ def register_cctv_routes(app) -> None:
     app.config['CCTV_DIR'] = base
     jobs.rehydrate(base)
     jobs.cleanup(base)
+    jobs.start_maintenance(base)
     app.register_blueprint(cctv_bp)
     print('[cctv] blueprint terpasang — dir:', base)

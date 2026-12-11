@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -18,6 +19,7 @@ _threads: dict[str, threading.Thread] = {}
 _lock = threading.RLock()
 _sem = threading.BoundedSemaphore(MAX_CONCURRENT)
 _default_runner = None
+_maintenance = None
 _base: str | None = None
 
 
@@ -114,9 +116,13 @@ def create_job(base, *, user, role, recorder, channel, channel_title,
         if active >= MAX_JOBS:
             raise JobRejected('Antrean job CCTV sedang penuh.')
     from .config import load_config
-    limit = load_config().quota_bytes
-    if not quota_ok(base, limit):
+    settings = load_config()
+    if not quota_ok(base, settings.quota_bytes):
         raise JobRejected('Kuota penyimpanan CCTV penuh; hapus job lama.')
+    if not disk_free_ok(base, settings.min_free_bytes):
+        need = settings.min_free_bytes / 1024 ** 3
+        raise JobRejected(
+            f'Ruang disk server kurang dari {need:.0f} GB; job ditolak.')
 
     channel_number = int(channel)
     now = _now()
@@ -170,15 +176,15 @@ def _run(base, job, runner) -> None:
     job_id = job['id']
     _sem.acquire()
     try:
-        with _lock:
-            if job.get('status') == 'dibatalkan':
-                return
-            job['status'] = 'jalan'
-            job['stage'] = 'antre'
-            job['message'] = 'Job berjalan.'
-            job['updated_at'] = _iso(_now())
-            _write_meta(base, job)
         try:
+            with _lock:
+                if job.get('status') == 'dibatalkan':
+                    return
+                job['status'] = 'jalan'
+                job['stage'] = 'antre'
+                job['message'] = 'Job berjalan.'
+                job['updated_at'] = _iso(_now())
+                _write_meta(base, job)
             runner(job)
         except Exception as exc:  # noqa: BLE001 - pesan disanitasi runner
             with _lock:
@@ -187,7 +193,10 @@ def _run(base, job, runner) -> None:
                     job['stage'] = 'gagal'
                     job['message'] = str(exc)[:300] or 'Job gagal.'
                     job['updated_at'] = _iso(_now())
-                    _write_meta(base, job)
+                    try:
+                        _write_meta(base, job)
+                    except OSError:
+                        pass
             return
         with _lock:
             if job.get('status') not in ('dibatalkan', 'gagal'):
@@ -393,3 +402,37 @@ def dir_size(path: str) -> int:
 
 def quota_ok(base, limit_bytes) -> bool:
     return dir_size(base) < int(limit_bytes)
+
+
+def disk_free_ok(base, min_free_bytes) -> bool:
+    """Tolak job bila sisa disk host di bawah ambang aman."""
+    try:
+        free = shutil.disk_usage(os.path.abspath(base)).free
+    except OSError:
+        return True   # statistik disk tidak tersedia: jangan blokir pengguna
+    return free >= int(min_free_bytes)
+
+
+def start_maintenance(base, interval=6 * 3600) -> None:
+    """Bersihkan retensi dan audit secara berkala di latar belakang."""
+    global _maintenance
+    base = os.path.abspath(base)
+    with _lock:
+        if _maintenance is not None:
+            return
+        if str(os.environ.get('CCTV_MAINTENANCE_DISABLED') or '') == '1':
+            return
+
+        def loop():
+            while True:
+                time.sleep(interval)
+                try:
+                    from . import runtime
+                    runtime.run_blocking(cleanup, base)
+                except Exception:
+                    pass
+
+        thread = threading.Thread(target=loop, daemon=True,
+                                  name='cctv-maintenance')
+        _maintenance = thread
+        thread.start()

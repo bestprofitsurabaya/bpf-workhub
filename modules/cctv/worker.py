@@ -75,6 +75,17 @@ def _trim(full: str, output: str, start: float, duration: float,
                         stop_event=stop_event)
 
 
+def _model_path() -> str:
+    """Lokasi model ONNX; pesan jelas bila hilang setelah rebuild image."""
+    path = os.environ.get('CCTV_MODEL_PATH') or analysis.DEFAULT_MODEL
+    if not os.path.isfile(path):
+        raise RuntimeError(
+            'Model deteksi CCTV tidak ditemukan. Salin '
+            'tiny-yolov3-11.onnx ke data/cctv/models atau jalankan '
+            'modules/cctv/models/fetch.sh.')
+    return path
+
+
 def run_job(base: str, job: dict) -> None:
     base = os.path.abspath(base)
     cfg = config.load_config()
@@ -148,8 +159,7 @@ def run_job(base: str, job: dict) -> None:
         _stop(job)
         _save(base, job, stage='analisis', progress=60,
               message='Menganalisis objek...')
-        model = os.environ.get('CCTV_MODEL_PATH') or analysis.DEFAULT_MODEL
-        detector = analysis.Detector(model, size=cfg.detect_size)
+        detector = analysis.Detector(_model_path(), size=cfg.detect_size)
         metrics = {}
         moments = analysis.analyze_video(
             output, zones=job.get('zones') or [],

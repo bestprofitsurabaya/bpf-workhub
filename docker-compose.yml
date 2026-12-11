@@ -133,6 +133,10 @@ services:
       - CCTV_MAX_WINDOW_MIN=${CCTV_MAX_WINDOW_MIN:-60}
       - CCTV_RETENTION_DAYS=${CCTV_RETENTION_DAYS:-7}
       - CCTV_QUOTA_GB=${CCTV_QUOTA_GB:-50}
+      - CCTV_MIN_FREE_GB=${CCTV_MIN_FREE_GB:-8}
+      # v2.145.1: model ONNX dipersistenkan di volume data/cctv/models agar
+      # tidak hilang saat image di-rebuild.
+      - CCTV_MODEL_PATH=${CCTV_MODEL_PATH:-/app/data/cctv/models/tiny-yolov3-11.onnx}
       - CCTV_FETCH_IDLE_SECONDS=${CCTV_FETCH_IDLE_SECONDS:-15}
       - CCTV_FETCH_MAX_SECONDS=${CCTV_FETCH_MAX_SECONDS:-900}
       - CCTV_MAX_ZONES=${CCTV_MAX_ZONES:-3}

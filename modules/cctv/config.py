@@ -27,6 +27,7 @@ class Config:
     max_window_min: int = 60
     retention_days: int = 7
     quota_bytes: int = 50 * 1024 ** 3
+    min_free_bytes: int = 8 * 1024 ** 3
     fetch_idle_seconds: float = 15.0
     fetch_max_seconds: float = 900.0
     max_zones: int = 3
@@ -79,12 +80,14 @@ def load_config(env=None) -> Config:
             'Fitur CCTV dinonaktifkan (CCTV_ENABLED != 1).'
         )
     quota_gb = _number(env, 'CCTV_QUOTA_GB', 50, float)
+    free_gb = _number(env, 'CCTV_MIN_FREE_GB', 8, float)
     return Config(
         enabled=enabled,
         recorders=recorders,
         max_window_min=_number(env, 'CCTV_MAX_WINDOW_MIN', 60),
         retention_days=_number(env, 'CCTV_RETENTION_DAYS', 7),
         quota_bytes=int(quota_gb * 1024 ** 3),
+        min_free_bytes=int(free_gb * 1024 ** 3),
         fetch_idle_seconds=_number(env, 'CCTV_FETCH_IDLE_SECONDS', 15.0, float),
         fetch_max_seconds=_number(env, 'CCTV_FETCH_MAX_SECONDS', 900.0, float),
         max_zones=_number(env, 'CCTV_MAX_ZONES', 3),

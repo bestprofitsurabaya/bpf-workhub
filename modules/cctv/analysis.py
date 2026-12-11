@@ -191,7 +191,8 @@ def merge_moments(items, *, gap=5.0) -> list[dict]:
 
 
 def _probe_size(path: str) -> tuple[int, int]:
-    out = subprocess.run(
+    out = runtime.run_blocking(
+        subprocess.run,
         ['ffprobe', '-v', 'error', '-select_streams', 'v:0',
          '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', path],
         check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

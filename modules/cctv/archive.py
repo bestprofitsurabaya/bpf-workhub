@@ -91,14 +91,23 @@ def plan_download(items, begin: datetime, end: datetime, *,
     if not files:
         raise NoArchive('tidak ada rekaman pada rentang tersebut')
     first = files[0]
+    # Offset dihitung pada aliran hasil gabungan: celah antar file tidak ikut
+    # menjadi durasi output, jadi potongan harus memakai durasi konten nyata.
     offset = max(0.0, (begin - first.begin).total_seconds())
+    duration = 0.0
     gaps = []
-    for prev, nxt in zip(files, files[1:]):
-        if nxt.begin > prev.end:
-            gaps.append((nxt.begin - prev.end).total_seconds())
+    for index, item in enumerate(files):
+        overlap_start = max(begin, item.begin)
+        overlap_end = min(end, item.end)
+        if overlap_end > overlap_start:
+            duration += (overlap_end - overlap_start).total_seconds()
+        if index + 1 < len(files):
+            nxt = files[index + 1]
+            if nxt.begin > item.end:
+                gaps.append((nxt.begin - item.end).total_seconds())
     return DownloadPlan(
         files=files,
         offset=offset,
-        duration=(end - begin).total_seconds(),
+        duration=duration,
         gaps=tuple(gaps),
     )
