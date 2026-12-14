@@ -1,0 +1,174 @@
+# UI Redesign BPF WorkHub — Rencana Kerja
+
+Status: **disetujui**, pilot CCTV sedang dikerjakan
+Tanggal: 14 Desember 2026
+Pemilik: tim IT (it_sby / HO admin)
+
+## 1. Tujuan
+
+1. Menyamakan seluruh halaman pada satu bahasa visual yang sudah ada
+   (`frontend/src/styles/main.css`), bukan 44 halaman yang masing-masing
+   mendeklarasikan ulang `.card`, `.btn`, dan `.badge`.
+2. Menghilangkan friksi nyata pada alur kerja: alur yang tidak jelas,
+   kontrol yang tidak perlu, status yang tidak informatif, dan aksesibilitas.
+3. Memberi setiap halaman satu elemen khas yang mengikuti subjeknya —
+   bukan kartu SaaS generik yang sama di semua tempat.
+
+**Bukan tujuan:** mengubah API, logika bisnis, izin akses, atau data.
+Redesign hanya menyentuh `frontend/src/` (view, komponen, CSS).
+
+## 2. Peran Stitch
+
+Stitch adalah generator desain visual, **bukan auditor**. Audit heuristik
+dikerjakan dari kode + tangkapan layar; Stitch membuat alternatif visual;
+pemilihan arah oleh pengguna; porting ke Vue dan verifikasi oleh implementer.
+
+Design system Stitch: `assets/8241255816511172669` (WorkHub Operations),
+project `projects/15257528390691883594`.
+
+## 3. Bahasa visual
+
+### 3.1 Token
+
+Dipakai apa adanya dari `main.css`: primary `#2563eb` (dark `#3b82f6`),
+surface `#ffffff`, bg `#f1f5f9`, border `#e2e8f0`, text `#0f172a`,
+text-2 `#475569`, text-3 `#64748b`, success `#059669`, warning `#d97706`,
+danger `#dc2626`, info `#0891b2`; radius 12/10/8; spacing 4/8/12/16/24.
+
+Tambahan hanya di dalam monitor media:
+
+| Token | Nilai | Pakai |
+|---|---|---|
+| `--footage-bg` | `#0b1220` | latar monitor & timeline |
+| `--footage-grid` | `#1e293b` | garis/jam timeline |
+| `--footage-seg` | `#38bdf8` | segmen rekaman |
+| `--footage-gap` | `#f59e0b` | celah rekaman (hatch) |
+| `--footage-now` | `#fb7185` | penanda "sekarang" |
+
+### 3.2 Tipografi
+
+Satu keluarga: **Inter** (sudah di-host lokal). Tidak menambah font baru
+dan tidak memakai monospace untuk label. Angka waktu memakai
+`font-variant-numeric: tabular-nums`. Skala: 11 / 12.5 / 13.5 / 15 / 20 / 28.
+
+### 3.3 Ritme halaman
+
+```
+PageHeader (judul, subjudul, aksi utama)
+  └─ Workspace      : satu area kerja utama
+  └─ Detail / Job   : hasil, progres, atau panel konteks
+  └─ Riwayat        : tabel ringkas, bisa difilter
+```
+
+Aturan keras:
+
+- Tidak ada definisi lokal `.card` / `.btn` / `.badge`.
+- Satu aksi primer per layar; aksi destruktif berlabel teks + konfirmasi.
+- Semua tombol ikon punya `aria-label` dan `title`.
+- Setiap kontrol punya label terlihat.
+- Fokus keyboard terlihat; urutan tab masuk akal.
+- Dark mode diuji.
+- Gerak hanya sebagai jawaban aksi; `prefers-reduced-motion` dihormati.
+
+### 3.4 Elemen khas per domain
+
+| Domain | Elemen khas |
+|---|---|
+| CCTV | Timeline jendela rekaman dengan segmen, celah terarsir, penanda waktu |
+| Inventaris IT | Tabel padat + panel aset; status sebagai pita warna |
+| Rekrutmen | Papan pipeline bertahap |
+| Lembur / HR | Kalender beban + ringkasan angka |
+| Keuangan / kas | Buku besar dua kolom dengan saldo berjalan |
+| Peta operasional | Kontrol layer di atas peta |
+| Admin / akses | Matriks izin yang benar-benar berbentuk matriks |
+
+## 4. Pilot: CCTV Surabaya
+
+Arah terpilih: **A — Konsol** (`docs/internal/ui/DECISION.md`).
+
+### 4.1 Tata letak
+
+```
+┌ CCTV Surabaya ─────────────────── [2 DVR aktif] [Retensi 7 hari] ┐
+├──────────────────────────────┬────────────────────────────────────┤
+│ MONITOR (gelap)              │ KONTROL                            │
+│  ┌────────────────────────┐  │  DVR / Kanal                       │
+│  │ snapshot 16:9 + zona   │  │  Tanggal, jam mulai/selesai        │
+│  └────────────────────────┘  │  Preset 5/15/30/60 mnt             │
+│  timeline jendela terpilih   │  Tab mode: Unduh | Cari objek      │
+│  legenda rekaman/celah/now   │  Zona + filter (hanya mode cari)   │
+│  ringkasan segmen & celah    │  Ringkasan + satu CTA primer       │
+├──────────────────────────────┴────────────────────────────────────┤
+│ Job aktif: tahap, progress, ETA, [Batalkan job]                   │
+├───────────────────────────────────────────────────────────────────┤
+│ Riwayat job: filter status, tabel, aksi berlabel                  │
+└───────────────────────────────────────────────────────────────────┘
+```
+
+Mobile: monitor lebih dulu, kontrol di bawahnya, timeline tetap dapat
+digeser; daftar zona menjadi sheet di bawah gambar.
+
+### 4.2 Perilaku
+
+1. **Timeline jendela terpilih** (maks. `CCTV_MAX_WINDOW_MIN`, default 60
+   menit) memakai data `POST /api/cctv/search` yang sama — tanpa permintaan
+   tambahan dan tanpa perubahan API. Segmen proporsional, celah terarsir,
+   klik segmen mengisi jam mulai, drag memilih rentang.
+2. **Ringkasan sebelum eksekusi**: "2 segmen · 120 dtk · 1 celah".
+3. **Mode mengubah kontrol**: unduh menyembunyikan zona; cari objek
+   menampilkan zona + filter. Tidak ada kontrol mati.
+4. **Snapshot punya state** memuat/gagal/coba lagi.
+5. **Job**: ETA dari laju progress, tahap berjalan, satu tombol batal.
+6. **Riwayat**: filter status, aksi berlabel, konfirmasi hapus.
+7. Tanggal di luar retensi 7 hari diberi peringatan sebelum submit.
+
+### 4.3 Komponen baru
+
+- `ArchiveTimeline.vue` — segmen, celah, penanda sekarang, pemilihan rentang.
+- `JobProgress.vue` — tahap, bar, ETA, aksi.
+
+## 5. Rollout seluruh halaman
+
+44 view di `frontend/src/views/`. Dikerjakan bertahap; setiap batch berhenti
+untuk persetujuan.
+
+| Batch | Halaman | Fokus |
+|---|---|---|
+| 0 (pilot) | `CctvView` | Timeline, job, konsistensi token |
+| 1 | `AppLayout`, `HomeView`, `LoginView`, `ProfileView`, `SettingsView`, `UsersView`, `AccessMatrixView`, `LogsView` | Kerangka aplikasi + halaman tersibuk |
+| 2 | `ItEfView`, `ItInventoryView`, `ItAssetDetailView`, `ItScanView`, `OpsMapView`, `TranscoderView` | Aset & operasi |
+| 3 | `RecruitmentHubView`, `RecruitmentCasesView`, `RecruitmentLinksView`, `RecruitmentPortalView`, `CvOnlineView`, `CvOnlineFormView`, `ApplyView`, `TrainingFormView`, `FirstWorkView`, `FirstWorkFormView`, `AgendaView` | Pipeline rekrutmen |
+| 4 | `OvertimeMeView`, `OvertimeFormView`, `TripsView`, `WaterView`, `AssignmentsView`, `ApprovalsView`, `AnalyticsView`, `RekapView` | HR & persetujuan |
+| 5 | `CashView`, `ExpensesView`, `PdfKitView`, `TkdView`, `TkdBankPanel`, `TkdResultsPanel`, `TkdSettingsPanel`, `MfaView`, `AccessReviewView`, `ForbiddenView`, `NotFoundView` | Keuangan, admin, status |
+
+Setiap halaman: audit → brief Stitch → 2 alternatif → pilih → port →
+screenshot 1440/768/390 + dark → tes → deploy.
+
+## 6. Verifikasi
+
+- **Visual**: vite dev + Playwright mencegat `**/api/**` dengan fixture.
+  Tidak perlu login produksi dan tidak menyentuh data asli. Tangkapan
+  1440/768/390 serta dark disimpan di `docs/internal/ui/`.
+- **Fungsi**: `npm run test` hijau; tes komponen baru untuk timeline.
+- **Regresi**: `python3 -m pytest tests/test_cctv_*.py`.
+- **Produksi**: bump versi, build image, `/api/health` `stale:false`,
+  smoke manual, rollback image tersedia.
+
+## 7. Risiko
+
+| Risiko | Mitigasi |
+|---|---|
+| Interpretasi Stitch melenceng dari design system | Brief menyertakan token & larangan; port manual |
+| Tampilan memutus alur biasa | Semua handler/endpoint dipertahankan |
+| 44 halaman terlalu luas | Batch dengan gate persetujuan |
+| Screenshot tidak mewakili data asli | Fixture dari bentuk respons produksi |
+| Waktu deploy panjang | Satu batch = satu rilis; rollback per rilis |
+
+## 8. Definisi selesai (per halaman)
+
+1. Tidak ada deklarasi lokal `.card` / `.btn` / `.badge`.
+2. Semua tombol ikon ber-`aria-label`; fokus keyboard terlihat.
+3. Layout utuh pada 1440, 768, 390 px; dark mode utuh.
+4. State kosong, memuat, gagal, berhasil semuanya punya tampilan.
+5. `npm run test` hijau; tidak ada perubahan perilaku API.
+6. Tangkapan layar sebelum/sesudah dilampirkan.
