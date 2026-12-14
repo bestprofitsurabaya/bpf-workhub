@@ -7,6 +7,27 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.146.0 — 14 Desember 2026 (CCTV: konsol dua kolom, timeline rekaman)
+
+- **Tampilan CCTV dirombak** menjadi konsol dua kolom: monitor gelap di kiri
+  dengan snapshot berstatus dan timeline jendela terpilih, kontrol rekaman di
+  kanan dengan preset 5/15/30/60 menit, tab mode, dan satu aksi primer.
+- **Timeline rekaman** menggambarkan segmen dan celah pada jendela yang
+  dicari (maks. 60 menit, sesuai batas backend). Klik segmen mengisi rentang
+  tepat segmen itu; seret pada pita untuk memilih rentang lain. Legenda
+  membedakan rekaman, celah, dan penanda "sekarang".
+- **Ringkasan sebelum eksekusi**: jumlah segmen, durasi konten, dan jumlah
+  celah muncul di monitor dan di blok siap unduh.
+- **Panel job** menampilkan tahap berbahasa Indonesia, bar progres, dan ETA
+  yang dihitung dari laju progres; tombol batal hanya muncul saat job
+  berjalan. Riwayat job menjadi tabel dengan filter status dan aksi berlabel.
+- **Mode mengubah kontrol**: zona dan filter objek hanya tampil di mode
+  "Cari objek"; mode unduh menyembunyikan kontrol yang tidak berlaku.
+- Snapshot kini punya keadaan memuat, gagal, dan coba lagi; jam default
+  mengikuti 15 menit terakhir, bukan jam statis.
+- Semua deklarasi lokal `.card/.btn/.badge` di halaman CCTV dihapus; tampilan
+  memakai komponen global dan token `main.css`. Tidak ada perubahan API.
+
 ## v2.145.1 — 11 Desember 2026 (CCTV: worker tidak membekukan web, model persisten)
 
 - **Perbaikan penting:** ffprobe, snapshot RTSP, pembacaan frame, dan
