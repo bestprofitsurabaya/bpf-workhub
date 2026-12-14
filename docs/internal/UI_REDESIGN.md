@@ -164,7 +164,36 @@ screenshot 1440/768/390 + dark → tes → deploy.
 | Screenshot tidak mewakili data asli | Fixture dari bentuk respons produksi |
 | Waktu deploy panjang | Satu batch = satu rilis; rollback per rilis |
 
-## 8. Definisi selesai (per halaman)
+## 8. Hasil pilot CCTV (14 Desember 2026)
+
+- **Rilis produksi:** v2.146.0. Build terakhir termasuk perbaikan
+  `ab909f8f` (klik segmen timeline). `/api/health` → `running_version
+  v2.146.0`, `repo_version v2.146.0`, `stale:false`, `database:ok`.
+- **Stamp versi:** 9/9 konsisten, termasuk DB master dan
+  `branches.system_version` (`python3 scripts/check_version_stamps.py
+  --with-db` di container).
+- **Rollback:** image `bpf-workhub-web:pre-v2.146.0` tersimpan di NAS.
+- **Artefak visual** (`docs/internal/ui/`): `before-*` dan `after-*` untuk
+  1440/768/390 serta mode gelap; `after-cctv-search-1440/390.png`,
+  `after-cctv-analyze-1440.png`, `after-cctv-finished-1440.png`,
+  `after-cctv-empty-390.png`.
+- **Verifikasi:** `npm run lint` bersih; 680 tes Vitest lulus; 64 tes
+  pytest CCTV lulus (9 dilewati sesuai konfigurasi); 7 tes Playwright
+  (screenshot + perilaku) lulus, termasuk tidak ada gulir horizontal di
+  390 px dan ring fokus keyboard.
+- **Belum tercakup:** sidebar/topbar masih memakai emoji sebagai ikon
+  (Batch 1), dan uji login langsung ke produksi tidak dilakukan dari mesin
+  ini — verifikasi produksi memakai health, stamp versi, dan aset hasil
+  build.
+- **Temuan yang diperbaiki saat pilot:** klik segmen timeline tidak pernah
+  terpicu karena pointer capture memindahkan target klik ke track; pilihan
+  yang jatuh di luar jendela arsip (mis. jam 00:00 hari berikutnya) kini
+  ditolak dengan pesan.
+- **Batch berikutnya:** Batch 1 (kerangka aplikasi + halaman tersibuk)
+  menunggu persetujuan; rencana dipecah menjadi dokumen terpisah sebelum
+  eksekusi.
+
+## 9. Definisi selesai (per halaman)
 
 1. Tidak ada deklarasi lokal `.card` / `.btn` / `.badge`.
 2. Semua tombol ikon ber-`aria-label`; fokus keyboard terlihat.
