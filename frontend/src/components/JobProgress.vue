@@ -202,6 +202,10 @@ const statusText = computed(() => STATUS_LABEL[props.job?.status] || 'Tidak dike
   background: color-mix(in srgb, var(--danger) 10%, transparent);
   box-shadow: none;
 }
+html.dark .jobp-cancel.btn-danger {
+  color: #f87171;
+  border-color: #f87171;
+}
 
 .muted {
   color: var(--text-3);

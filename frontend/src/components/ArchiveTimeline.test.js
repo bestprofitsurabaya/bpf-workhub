@@ -1,3 +1,4 @@
+import { expect, test } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ArchiveTimeline, { segmentsInWindow, windowLabel } from './ArchiveTimeline.vue'
 
