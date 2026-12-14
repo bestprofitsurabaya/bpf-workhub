@@ -186,7 +186,20 @@ function onPointerUp(event) {
   const moved = Math.abs(event.clientX - x) > 3
   const at = Number.isFinite(secondsAt(event.clientX)) ? secondsAt(event.clientX) : drag.value.current
   drag.value = null
-  if (moved) emitRange(anchor, at)
+  if (moved) {
+    emitRange(anchor, at)
+    return
+  }
+  // Klik tanpa geser: pointer capture membuat target klik menjadi track,
+  // jadi segmen dicari dari waktu di bawah kursor.
+  const span = we.value - ws.value
+  if (!(span > 0) || !Number.isFinite(at)) return
+  const hit = mapped.value.find((seg) => {
+    const begin = ws.value + (seg.left / 100) * span
+    const finish = begin + (seg.width / 100) * span
+    return at >= Math.floor(begin) && at <= Math.ceil(finish)
+  })
+  if (hit) emit('update:modelValue', { start: hit.start, end: hit.end })
 }
 
 function onPointerCancel() {

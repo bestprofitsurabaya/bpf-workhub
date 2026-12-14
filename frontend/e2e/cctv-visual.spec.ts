@@ -87,6 +87,12 @@ test('timeline jendela dengan segmen dan celah', async ({ page }) => {
     document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(1)
   await shot(page, 'cctv-search-390')
+
+  // Klik segmen mengisi rentang tepat segmen itu tanpa galat.
+  await page.locator('[data-testid=cctv-timeline] [data-seg="0"]').click()
+  await expect(page.locator('#cctv-start')).toHaveValue('13:20')
+  await expect(page.locator('#cctv-end')).toHaveValue('13:21')
+  await expect(page.locator('.alert-error')).toHaveCount(0)
 })
 
 test('mode cari objek menampilkan zona dan filter', async ({ page }) => {

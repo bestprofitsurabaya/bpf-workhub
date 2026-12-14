@@ -273,10 +273,22 @@ function applySelection(sel) {
   start.value = sel.start
   end.value = sel.end
   const span = windowMinutes()
-  if (span === null || span <= 0 || span > maxWindowMin.value) {
+  let candidate = null
+  try { candidate = range() } catch { candidate = null }
+  // Jendela yang menyeberang tengah malam: jam "00:00" dari segmen hari
+  // berikutnya akan terbaca sebagai hari yang sama. Tolak pilihan yang jatuh
+  // di luar jendela arsip yang sudah diperiksa.
+  const outside = searchedWindow.value && candidate
+    && (candidate.begin < searchedWindow.value.begin
+      || candidate.end > searchedWindow.value.end)
+  if (span === null || span <= 0) {
     start.value = prev.start
     end.value = prev.end
-    err.value = 'Pilihan melewati tengah malam. Atur jam mulai dan selesai secara manual.'
+    err.value = 'Segmen terlalu pendek untuk dipilih. Atur jam mulai dan selesai secara manual.'
+  } else if (span > maxWindowMin.value || outside) {
+    start.value = prev.start
+    end.value = prev.end
+    err.value = 'Pilihan tidak muat dalam jendela arsip. Atur jam mulai dan selesai secara manual.'
   }
 }
 
