@@ -193,6 +193,15 @@ const statusText = computed(() => STATUS_LABEL[props.job?.status] || 'Tidak dike
 .jobp-cancel {
   margin-left: auto;
 }
+/* Aksi destruktif tetap terbaca tenang: garis tepi, bukan blok merah penuh. */
+.jobp-cancel.btn-danger {
+  background: transparent;
+  color: var(--danger);
+}
+.jobp-cancel.btn-danger:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  box-shadow: none;
+}
 
 .muted {
   color: var(--text-3);

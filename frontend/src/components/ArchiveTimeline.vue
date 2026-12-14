@@ -129,6 +129,12 @@ const playhead = computed(() => {
   return ((at - ws.value) / span) * 100
 })
 
+const axisMid = computed(() => {
+  const span = we.value - ws.value
+  if (!Number.isFinite(span) || span <= 0) return ''
+  return hhmm(ws.value + span / 2)
+})
+
 const totalSeconds = computed(() => mapped.value.reduce((sum, seg) => sum + seg.seconds, 0))
 const gapCount = computed(() => holes.value.length)
 
@@ -239,6 +245,7 @@ const live = computed(() => {
 
     <div class="tl-axis" aria-hidden="true">
       <span>{{ windowLabel(windowStart, windowEnd).split('–')[0] }}</span>
+      <span class="tl-axis-mid">{{ axisMid }}</span>
       <span>{{ windowLabel(windowStart, windowEnd).split('–')[1] }}</span>
     </div>
 
@@ -298,13 +305,15 @@ const live = computed(() => {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: repeating-linear-gradient(
-    45deg,
-    rgba(245, 158, 11, 0.32) 0 6px,
-    transparent 6px 12px
-  );
-  border-left: 1px solid rgba(245, 158, 11, 0.45);
-  border-right: 1px solid rgba(245, 158, 11, 0.45);
+  background:
+    repeating-linear-gradient(
+      45deg,
+      rgba(245, 158, 11, 0.2) 0 7px,
+      transparent 7px 14px
+    ),
+    rgba(245, 158, 11, 0.08);
+  border-left: 1px solid rgba(245, 158, 11, 0.4);
+  border-right: 1px solid rgba(245, 158, 11, 0.4);
 }
 
 .tl-sel,
@@ -333,6 +342,10 @@ const live = computed(() => {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: #94a3b8;
+}
+
+.tl-axis-mid {
+  color: #64748b;
 }
 
 .tl-legend {

@@ -80,6 +80,31 @@ const JOB_RUNNING = {
 
 export const CCTV_FIXTURES = { SEGMENTS, JOB_DONE, JOB_RUNNING }
 
+/**
+ * Uji per-state boleh menimpa daftar job atau hasil pencarian tanpa memasang
+ * rute kedua: stub membaca objek ini saat permintaan datang.
+ */
+export const CCTV_STUB_OPTIONS: {
+  jobs?: unknown[]
+  search?: unknown
+} = {}
+
+/** Job berjalan dengan waktu relatif terhadap sekarang agar ETA terhitung. */
+function runningJob() {
+  return {
+    ...JOB_RUNNING,
+    created_at: new Date(Date.now() - 120_000).toISOString(),
+    updated_at: new Date(Date.now() - 5_000).toISOString(),
+  }
+}
+
+const SEARCH_RESULT = {
+  status: 'ok',
+  segments: SEGMENTS,
+  count: SEGMENTS.length,
+  plan: { offset: 0, duration: 120, gaps: [300] },
+}
+
 /** Semua endpoint yang dipanggil SPA saat membuka /app/cctv. */
 export async function installCctvStubs(page: Page): Promise<void> {
   await page.route('**/api/**', async (route) => {
@@ -133,18 +158,16 @@ export async function installCctvStubs(page: Page): Promise<void> {
       return route.fulfill(ok({ status: 'ok', zone: { id: 'z2', name: 'Zona', box: [0.4, 0.4, 0.1, 0.1] } }))
     }
     if (path === '/api/cctv/search') {
-      return route.fulfill(ok({
-        status: 'ok',
-        segments: SEGMENTS,
-        count: SEGMENTS.length,
-        plan: { offset: 0, duration: 120, gaps: [300] },
-      }))
+      return route.fulfill(ok(CCTV_STUB_OPTIONS.search ?? SEARCH_RESULT))
     }
     if (path === '/api/cctv/jobs' && method === 'GET') {
-      return route.fulfill(ok({ jobs: [JOB_RUNNING, JOB_DONE] }))
+      return route.fulfill(ok({ jobs: CCTV_STUB_OPTIONS.jobs ?? [runningJob(), JOB_DONE] }))
     }
     if (path === '/api/cctv/jobs' && method === 'POST') {
       return route.fulfill(ok({ status: 'ok', job: { ...JOB_RUNNING, status: 'antre', stage: 'antre', progress: 0 } }))
+    }
+    if (/\/api\/cctv\/jobs\/[^/]+\/thumb\/[^/]+\.jpg$/.test(path)) {
+      return route.fulfill({ status: 200, contentType: 'image/jpeg', body: SAMPLE_JPEG })
     }
     if (path.startsWith('/api/cctv/jobs/')) {
       return route.fulfill(ok({ status: 'ok', removed: true }))

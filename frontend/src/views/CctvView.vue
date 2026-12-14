@@ -1,14 +1,28 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
+import ArchiveTimeline from '../components/ArchiveTimeline.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import DataTable from '../components/DataTable.vue'
 import EmptyState from '../components/EmptyState.vue'
+import JobProgress from '../components/JobProgress.vue'
 import PageHeader from '../components/PageHeader.vue'
+import SectionCard from '../components/SectionCard.vue'
+import StatusBadge from '../components/StatusBadge.vue'
 
 const confirmRef = ref(null)
 const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
 
 const ACTIVE = ['antre', 'jalan']
+const PRESETS = [5, 15, 30, 60]
+const pad = (n) => String(n).padStart(2, '0')
+const clockOf = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
+
+function stamp(d) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} `
+    + `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 const disabled = ref(false)
 const err = ref('')
 const ok = ref('')
@@ -18,9 +32,14 @@ const recorders = ref([])
 const channels = ref([])
 const recorder = ref('')
 const channel = ref(null)
-const date = ref(new Date().toLocaleDateString('en-CA'))
-const start = ref('19:00')
-const end = ref('19:05')
+const maxWindowMin = ref(60)
+
+// Jendela default: 15 menit terakhir, bukan jam statis.
+const openedAt = new Date()
+const openedFrom = new Date(openedAt.getTime() - 15 * 60000)
+const date = ref(openedFrom.toLocaleDateString('en-CA'))
+const start = ref(clockOf(openedFrom))
+const end = ref(clockOf(openedAt))
 
 const mode = ref('export')
 const person = ref(true)
@@ -31,43 +50,42 @@ const zones = ref([])
 const maxZones = ref(3)
 const zonesBusy = ref(false)
 const snapTick = ref(0)
+const snapState = ref('idle')
 const draft = ref(null)
 
 const searchResult = ref(null)
+const searchedWindow = ref(null)
 const job = ref(null)
 const jobs = ref([])
+const historyFilter = ref('semua')
 const queryBusy = ref(false)
+const nowStamp = ref(stamp(new Date()))
 let pollTimer = null
+let clockTimer = null
 
 const currentChannel = computed(() =>
   channels.value.find((c) => c.number === channel.value) || null)
+const currentRecorder = computed(() =>
+  recorders.value.find((r) => r.key === recorder.value) || null)
 const snapshotUrl = computed(() => recorder.value && channel.value
   ? `/api/cctv/snapshot?recorder=${encodeURIComponent(recorder.value)}&channel=${channel.value}&t=${snapTick.value}`
   : '')
-const canSearch = computed(() => recorder.value && channel.value && date.value && start.value && end.value && !queryBusy.value)
-const canSubmit = computed(() => canSearch.value && !busy.value)
+const canSearch = computed(() => Boolean(
+  recorder.value && channel.value && date.value && start.value && end.value && !queryBusy.value))
 
 const STATUS = {
-  antre: { label: '⏳ Antrean', cls: 's-wait' },
-  jalan: { label: '⚙️ Berjalan', cls: 's-run' },
-  selesai: { label: '✅ Selesai', cls: 's-done' },
-  gagal: { label: '❌ Gagal', cls: 's-err' },
-  dibatalkan: { label: '🚫 Dibatalkan', cls: 's-off' },
-  terputus: { label: '🔌 Terputus', cls: 's-off' },
+  antre: { label: 'Antre', tone: 'neutral' },
+  jalan: { label: 'Berjalan', tone: 'info' },
+  selesai: { label: 'Selesai', tone: 'success' },
+  gagal: { label: 'Gagal', tone: 'danger' },
+  dibatalkan: { label: 'Dibatalkan', tone: 'neutral' },
+  terputus: { label: 'Terputus', tone: 'neutral' },
 }
-const STAGE = {
-  antre: 'Menunggu antrean', cari: 'Mencari arsip', unduh: 'Mengunduh rekaman',
-  susun: 'Menyusun MP4', analisis: 'Menganalisis objek', selesai: 'Selesai',
-  gagal: 'Gagal',
-}
-const statusOf = (j) => STATUS[j?.status] || { label: j?.status || '', cls: '' }
-const stageOf = (j) => STAGE[j?.stage] || j?.stage || ''
+const statusOf = (j) => STATUS[j?.status] || { label: j?.status || '', tone: 'neutral' }
 
 function fmtSeconds(value) {
   const total = Math.max(0, Math.round(Number(value) || 0))
-  const m = Math.floor(total / 60)
-  const s = total % 60
-  return `${m}:${String(s).padStart(2, '0')}`
+  return `${Math.floor(total / 60)}:${pad(total % 60)}`
 }
 function fmtScore(value) {
   return `${Math.round((Number(value) || 0) * 100)}%`
@@ -80,12 +98,19 @@ function fmtWhen(value) {
     day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
   })
 }
+function fmtGap(seconds) {
+  const total = Math.round(Number(seconds) || 0)
+  if (total < 60) return `${total} dtk`
+  return `${Math.round(total / 60)} mnt`
+}
 
+// ------------------------------------------------------------------ data
 async function loadStatus() {
   try {
     const data = await api('/api/cctv/status')
     recorders.value = data.recorders || []
     maxZones.value = Number(data.max_zones) || 3
+    maxWindowMin.value = Number(data.max_window_min) || 60
     recorder.value = (recorders.value.find((r) => r.key === 'dvr2')
       || recorders.value[0] || {}).key || ''
   } catch (e) {
@@ -125,12 +150,6 @@ function refreshSnapshot() {
   snapTick.value += 1
 }
 
-function stamp(d) {
-  const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} `
-    + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
-}
-
 function range() {
   if (!date.value || !start.value || !end.value) {
     throw new Error('Lengkapi tanggal dan jam.')
@@ -148,6 +167,86 @@ function range() {
   return { begin: stamp(beginAt), end: stamp(endAt) }
 }
 
+function windowMinutes() {
+  try {
+    const { begin, end: finish } = range()
+    const a = Date.parse(begin.replace(' ', 'T'))
+    const b = Date.parse(finish.replace(' ', 'T'))
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return null
+    return Math.round((b - a) / 60000)
+  } catch {
+    return null
+  }
+}
+
+const windowSpan = computed(() => windowMinutes())
+const windowTooLong = computed(() =>
+  windowSpan.value !== null && windowSpan.value > maxWindowMin.value)
+const activePreset = computed(() =>
+  PRESETS.includes(windowSpan.value) ? windowSpan.value : null)
+const canSubmit = computed(() => canSearch.value && !busy.value && !windowTooLong.value)
+
+const oldDate = computed(() => {
+  if (!date.value) return false
+  const d = new Date(`${date.value}T00:00`)
+  return Number.isFinite(d.getTime()) && Date.now() - d.getTime() > 7 * 86400000
+})
+
+function applyPreset(minutes) {
+  const base = new Date(`${date.value}T${start.value}`)
+  if (Number.isNaN(base.getTime())) return
+  end.value = clockOf(new Date(base.getTime() + minutes * 60000))
+}
+
+const timelineWindow = computed(() => searchedWindow.value)
+const timelineSelection = computed(() => ({ start: start.value, end: end.value }))
+
+const searchStale = computed(() => {
+  const w = searchedWindow.value
+  if (!w) return false
+  try {
+    const cur = range()
+    return cur.begin !== w.begin || cur.end !== w.end
+  } catch {
+    return true
+  }
+})
+
+const summary = computed(() => {
+  const r = searchResult.value
+  if (!r) return null
+  const segs = Number(r.count ?? r.segments?.length ?? 0)
+  const fallback = (r.segments || []).reduce((sum, s) => {
+    const a = Date.parse(String(s.begin).replace(' ', 'T'))
+    const b = Date.parse(String(s.end).replace(' ', 'T'))
+    return sum + (Number.isFinite(a) && Number.isFinite(b) ? Math.max(0, (b - a) / 1000) : 0)
+  }, 0)
+  const duration = Math.round(Number(r.plan?.duration) || fallback)
+  const gaps = r.plan?.gaps || []
+  return {
+    segs,
+    duration,
+    gaps: gaps.length,
+    gapSeconds: gaps.reduce((sum, g) => sum + (Number(g) || 0), 0),
+  }
+})
+
+const summaryText = computed(() => {
+  const s = summary.value
+  if (!s) return ''
+  if (!s.segs) return 'Tidak ada rekaman pada jendela ini.'
+  const gapText = s.gaps ? `${s.gaps} celah ${fmtGap(s.gapSeconds)}` : 'tanpa celah'
+  return `${s.segs} segmen · ${s.duration} dtk · ${gapText}`
+})
+
+const readySummary = computed(() => {
+  if (summary.value && summary.value.segs) {
+    return summaryText.value
+  }
+  if (windowSpan.value) return `Jendela ${windowSpan.value} menit terpilih.`
+  return 'Lengkapi tanggal dan jam.'
+})
+
 async function cekArsip() {
   err.value = ''; ok.value = ''; searchResult.value = null
   if (!canSearch.value) return
@@ -158,12 +257,26 @@ async function cekArsip() {
       method: 'POST',
       body: { recorder: recorder.value, channel: channel.value, begin, end: finish },
     })
+    searchedWindow.value = { begin, end: finish }
     if (!searchResult.value.count) err.value = 'Tidak ada rekaman pada rentang itu.'
     else ok.value = `${searchResult.value.count} segmen rekaman ditemukan.`
   } catch (e) {
     err.value = e.message
   } finally {
     queryBusy.value = false
+  }
+}
+
+function applySelection(sel) {
+  if (!sel?.start || !sel?.end) return
+  const prev = { start: start.value, end: end.value }
+  start.value = sel.start
+  end.value = sel.end
+  const span = windowMinutes()
+  if (span === null || span <= 0 || span > maxWindowMin.value) {
+    start.value = prev.start
+    end.value = prev.end
+    err.value = 'Pilihan melewati tengah malam. Atur jam mulai dan selesai secara manual.'
   }
 }
 
@@ -192,8 +305,8 @@ async function submitJob() {
     })
     job.value = data.job
     ok.value = mode.value === 'analyze'
-      ? 'Analisis diantrekan — progres muncul di bawah.'
-      : 'Unduhan diantrekan — progres muncul di bawah.'
+      ? 'Analisis diantrekan — progres muncul di panel job.'
+      : 'Unduhan diantrekan — progres muncul di panel job.'
     await refreshJobs()
     schedulePoll()
   } catch (e) {
@@ -210,6 +323,8 @@ async function refreshJobs() {
     if (job.value) {
       const fresh = jobs.value.find((j) => j.id === job.value.id)
       if (fresh) job.value = fresh
+    } else {
+      job.value = jobs.value.find((j) => ACTIVE.includes(j.status)) || null
     }
   } catch (e) {
     err.value = e.message
@@ -264,6 +379,23 @@ function thumbUrl(j, moment, side) {
   return `/api/cctv/jobs/${encodeURIComponent(j.id)}/thumb/${index}.jpg`
 }
 
+const historyColumns = [
+  { key: 'status', label: 'Status', width: '108px' },
+  { key: 'id', label: 'Job' },
+  { key: 'target', label: 'Rekaman' },
+  { key: 'when', label: 'Waktu' },
+  { key: 'actions', label: 'Aksi', align: 'right', width: '210px' },
+]
+const filteredJobs = computed(() => {
+  const list = jobs.value
+  switch (historyFilter.value) {
+    case 'aktif': return list.filter((j) => ACTIVE.includes(j.status))
+    case 'selesai': return list.filter((j) => j.status === 'selesai')
+    case 'gagal': return list.filter((j) => ['gagal', 'dibatalkan', 'terputus'].includes(j.status))
+    default: return list
+  }
+})
+
 // ---------------------------------------------------------------- zona
 function boxStyle(box) {
   const [x, y, w, h] = box || [0, 0, 0, 0]
@@ -287,8 +419,8 @@ function normPoint(ev) {
   }
 }
 function onPointerDown(ev) {
+  if (mode.value !== 'analyze' || !snapshotUrl.value || snapState.value !== 'ok') return
   if (ev.button !== undefined && ev.button !== 0) return
-  if (!snapshotUrl.value) return
   const p = normPoint(ev)
   draft.value = { x1: p.x, y1: p.y, x2: p.x, y2: p.y }
   ev.currentTarget.setPointerCapture?.(ev.pointerId)
@@ -343,6 +475,9 @@ async function removeZone(zone) {
   } catch (e) { err.value = e.message }
 }
 
+watch(snapshotUrl, (url) => {
+  snapState.value = url ? 'loading' : 'idle'
+})
 watch([recorder], async () => {
   refreshSnapshot()
   await loadChannels()
@@ -360,178 +495,233 @@ onMounted(async () => {
   await loadZones()
   await refreshJobs()
   schedulePoll()
+  clockTimer = setInterval(() => { nowStamp.value = stamp(new Date()) }, 60000)
 })
-onBeforeUnmount(() => clearTimeout(pollTimer))
+onBeforeUnmount(() => {
+  clearTimeout(pollTimer)
+  if (clockTimer) clearInterval(clockTimer)
+})
 </script>
 
 <template>
-  <div class="page">
-    <PageHeader icon="🎥" title="CCTV Surabaya"
-      subtitle="Cari rekaman DVR Surabaya, unduh MP4, atau cari objek di area tertentu." />
+  <div class="page cctv" data-testid="cctv-ready">
+    <PageHeader title="CCTV Surabaya"
+      subtitle="Cari rekaman DVR Surabaya, unduh MP4, atau cari objek di area tertentu.">
+      <span v-if="recorders.length" class="badge badge-blue">{{ recorders.length }} DVR aktif</span>
+      <span class="badge badge-gray">Jendela maks. {{ maxWindowMin }} mnt</span>
+    </PageHeader>
 
-    <div v-if="err" class="banner b-err">⚠️ {{ err }} <button class="x" @click="err=''">✕</button></div>
-    <div v-if="ok" class="banner b-ok">✅ {{ ok }} <button class="x" @click="ok=''">✕</button></div>
+    <div v-if="err" class="alert alert-error alert-row" role="alert">
+      <span>{{ err }}</span>
+      <button type="button" class="alert-x" aria-label="Tutup pesan galat" title="Tutup" @click="err = ''">×</button>
+    </div>
+    <div v-if="ok" class="alert alert-success alert-row" role="status">
+      <span>{{ ok }}</span>
+      <button type="button" class="alert-x" aria-label="Tutup pesan" title="Tutup" @click="ok = ''">×</button>
+    </div>
 
-    <EmptyState v-if="disabled" icon="🔒" message="Fitur CCTV belum aktif"
+    <EmptyState v-if="disabled" icon="" message="Fitur CCTV belum aktif"
       hint="Hubungi admin HO untuk melengkapi konfigurasi DVR." />
 
     <template v-else>
-      <section class="card">
-        <h2>1. Pilih rekaman</h2>
-        <div class="grid3">
-          <div>
-            <label class="lbl">DVR</label>
-            <select v-model="recorder" class="inp">
+      <div class="console">
+        <SectionCard title="Monitor" class="monitor-card" data-testid="cctv-monitor">
+          <template #actions>
+            <button type="button" class="btn btn-sm" :disabled="!snapshotUrl || snapState === 'loading'"
+              aria-label="Segarkan gambar kanal" title="Segarkan gambar" @click="refreshSnapshot">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-3-6.7" />
+                <path d="M21 4v5h-5" />
+              </svg>
+              Segarkan gambar
+            </button>
+          </template>
+
+          <div class="snap-wrap" :class="{ analyze: mode === 'analyze', 'has-img': snapState === 'ok' }"
+            @pointerdown.prevent="onPointerDown"
+            @pointermove.prevent="onPointerMove"
+            @pointerup.prevent="onPointerUp"
+            @pointercancel="draft = null">
+            <div v-if="!snapshotUrl" class="snap-state">
+              Pilih DVR dan kanal untuk melihat gambar.
+            </div>
+            <div v-else-if="snapState === 'error'" class="snap-state">
+              <span>Gambar kanal tidak dapat dimuat.</span>
+              <button type="button" class="btn btn-sm" @click="refreshSnapshot">Coba lagi</button>
+            </div>
+            <img v-else :key="snapTick" class="snap-img" :src="snapshotUrl" alt="Pratinjau kanal"
+              draggable="false" @load="snapState = 'ok'" @error="snapState = 'error'" />
+            <div v-if="snapState === 'loading'" class="snap-loading" role="status">
+              <span class="spinner" aria-hidden="true"></span> Memuat gambar…
+            </div>
+            <template v-if="mode === 'analyze'">
+              <div v-for="z in zones" :key="z.id" class="zone" :style="boxStyle(z.box)">
+                <span>{{ z.name }}</span>
+              </div>
+              <div v-if="draft" class="zone draft" :style="draftStyle()"></div>
+            </template>
+          </div>
+
+          <div class="monitor-meta muted">
+            <span v-if="currentRecorder">{{ currentRecorder.label }}</span>
+            <span v-if="currentChannel">Kanal {{ currentChannel.number }} — {{ currentChannel.title }}</span>
+            <span v-if="mode === 'analyze'" class="monitor-hint">
+              Seret di gambar dengan mouse untuk menambah zona.
+            </span>
+          </div>
+
+          <div class="timeline-block" data-testid="cctv-timeline">
+            <ArchiveTimeline v-if="timelineWindow" :segments="searchResult?.segments || []"
+              :window-start="timelineWindow.begin" :window-end="timelineWindow.end"
+              :model-value="timelineSelection" :gaps="searchResult?.plan?.gaps || []"
+              :now="nowStamp" @update:model-value="applySelection" />
+            <div v-else class="timeline-empty">
+              Jalankan <strong>Cek arsip</strong> untuk melihat segmen rekaman pada jendela ini.
+            </div>
+          </div>
+
+          <div class="summary-row" data-testid="cctv-summary">
+            <span v-if="summaryText" class="summary-text">{{ summaryText }}</span>
+            <span v-else-if="windowSpan" class="muted">Jendela {{ windowSpan }} menit belum diperiksa.</span>
+            <span v-if="searchStale" class="summary-stale">
+              Kontrol sudah diubah — jalankan Cek arsip lagi.
+            </span>
+          </div>
+        </SectionCard>
+
+        <SectionCard title="Kontrol rekaman" class="control-card">
+          <div class="field">
+            <label for="cctv-dvr">DVR</label>
+            <select id="cctv-dvr" v-model="recorder" class="select">
               <option v-for="r in recorders" :key="r.key" :value="r.key">{{ r.label }}</option>
             </select>
           </div>
-          <div>
-            <label class="lbl">Kanal</label>
-            <select v-model.number="channel" class="inp">
+          <div class="field">
+            <label for="cctv-channel">Kanal</label>
+            <select id="cctv-channel" v-model.number="channel" class="select">
               <option v-for="c in channels" :key="c.number" :value="c.number">
                 {{ c.number }} — {{ c.title }}
               </option>
             </select>
           </div>
-          <div>
-            <label class="lbl">Tanggal</label>
-            <input v-model="date" type="date" class="inp" />
+          <div class="field">
+            <label for="cctv-date">Tanggal</label>
+            <input id="cctv-date" v-model="date" type="date" class="input" />
           </div>
-          <div>
-            <label class="lbl">Jam mulai</label>
-            <input v-model="start" type="time" class="inp" />
+          <div class="field-pair">
+            <div class="field">
+              <label for="cctv-start">Jam mulai</label>
+              <input id="cctv-start" v-model="start" type="time" class="input" />
+            </div>
+            <div class="field">
+              <label for="cctv-end">Jam selesai</label>
+              <input id="cctv-end" v-model="end" type="time" class="input" />
+            </div>
           </div>
-          <div>
-            <label class="lbl">Jam selesai</label>
-            <input v-model="end" type="time" class="inp" />
-          </div>
-          <div class="align-end">
-            <button class="btn btn-ghost" :disabled="!canSearch" @click="cekArsip">
-              {{ queryBusy ? 'Mencari…' : '🔍 Cek arsip' }}
-            </button>
-          </div>
-        </div>
 
-        <div v-if="searchResult" class="search-box">
-          <strong>{{ searchResult.count }} segmen</strong>
-          <span class="muted" v-if="searchResult.plan">
-            · offset {{ Math.round(searchResult.plan.offset) }} dtk
-            · durasi {{ Math.round(searchResult.plan.duration) }} dtk
-          </span>
-          <div v-if="searchResult.plan?.gaps?.length" class="warn">
-            ⚠️ Ada celah rekaman {{ searchResult.plan.gaps.map((g) => Math.round(g) + ' dtk').join(', ') }}.
+          <div class="presets" role="group" aria-label="Preset durasi jendela">
+            <button v-for="p in PRESETS" :key="p" type="button" class="preset"
+              :class="{ on: activePreset === p }" :aria-pressed="activePreset === p"
+              @click="applyPreset(p)">{{ p }} mnt</button>
           </div>
-          <div class="segments">
-            <span v-for="(s, i) in searchResult.segments.slice(0, 8)" :key="i" class="seg">
-              {{ s.begin.slice(11, 16) }}–{{ s.end.slice(11, 16) }}
-              <small v-if="s.tag">[{{ s.tag }}]</small>
-            </span>
-            <span v-if="searchResult.segments.length > 8" class="muted small">
-              +{{ searchResult.segments.length - 8 }} lagi
-            </span>
-          </div>
-        </div>
-      </section>
 
-      <section class="card">
-        <div class="head-row">
-          <h2>2. Mode dan area</h2>
-          <button class="btn btn-ghost btn-xs" :disabled="!snapshotUrl" @click="refreshSnapshot">
-            🔄 Segarkan gambar
-          </button>
-        </div>
-        <div class="chips">
-          <button class="chip" :class="{ on: mode === 'export' }" @click="mode = 'export'">
-            ⬇️ Unduh cepat
-          </button>
-          <button class="chip" :class="{ on: mode === 'analyze' }" @click="mode = 'analyze'">
-            🔎 Cari objek
-          </button>
-        </div>
-
-        <template v-if="mode === 'analyze'">
-          <div class="chips" style="margin-top:12px">
-            <button class="chip" :class="{ on: person }" @click="person = !person">🧍 Orang</button>
-            <button class="chip" :class="{ on: vehicle }" @click="vehicle = !vehicle">🚗 Kendaraan</button>
-            <button class="chip" :class="{ on: regionChange }" @click="regionChange = !regionChange">
-              🔄 Barang hilang/bertambah
-            </button>
-          </div>
-          <p class="muted small" style="margin:8px 0 0">
-            Gambar area penting (maks. {{ maxZones }} zona) agar deteksi lebih akurat. Tanpa zona, seluruh bingkai dianalisis.
+          <p v-if="windowTooLong" class="hint hint-warn">
+            Jendela {{ windowSpan }} menit melebihi batas {{ maxWindowMin }} menit. Perkecil rentang.
           </p>
-        </template>
+          <p v-else-if="oldDate" class="hint hint-warn">
+            Tanggal lebih dari 7 hari lalu — DVR biasanya hanya menyimpan rekaman sekitar 7 hari.
+          </p>
 
-        <div class="snap-row">
-          <div class="snap-wrap" :class="{ drawing: !!draft }"
-            @pointerdown.prevent="onPointerDown"
-            @pointermove.prevent="onPointerMove"
-            @pointerup.prevent="onPointerUp"
-            @pointercancel="draft = null">
-            <img v-if="snapshotUrl" :key="snapTick" :src="snapshotUrl" alt="Pratinjau kanal"
-              class="snap" draggable="false" />
-            <div v-else class="snap placeholder">Pilih DVR dan kanal untuk melihat gambar.</div>
-            <div v-for="z in zones" :key="z.id" class="zone" :style="boxStyle(z.box)">
-              <span>{{ z.name }}</span>
-            </div>
-            <div v-if="draft" class="zone draft" :style="draftStyle()"></div>
-          </div>
-          <div class="zone-list">
-            <div class="muted small">Zona tersimpan ({{ zones.length }}/{{ maxZones }})</div>
-            <div v-for="z in zones" :key="z.id" class="zone-item">
-              <span>▭ {{ z.name }}</span>
-              <button class="btn btn-danger btn-xs" @click="removeZone(z)">Hapus</button>
-            </div>
-            <div v-if="!zones.length" class="muted small">Belum ada zona. Seret kotak di gambar.</div>
-            <div v-if="zonesBusy" class="muted small">Menyimpan zona…</div>
-          </div>
-        </div>
-      </section>
+          <button type="button" class="btn btn-block" :disabled="!canSearch" @click="cekArsip">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            {{ queryBusy ? 'Mencari arsip…' : 'Cek arsip' }}
+          </button>
 
-      <div class="submit-row">
-        <button class="btn btn-primary" :disabled="!canSubmit" @click="submitJob">
-          {{ busy ? 'Membuat job…' : (mode === 'analyze' ? '🔎 Mulai analisis' : '⬇️ Unduh MP4') }}
-        </button>
-        <span class="muted small">
-          MP4 resolusi sumber. Klip untuk WhatsApp sebaiknya ≤ 60 detik dan dikirim sebagai dokumen.
-        </span>
+          <div class="divider" aria-hidden="true"></div>
+
+          <div class="mode" role="group" aria-label="Mode job">
+            <button type="button" class="mode-btn" :class="{ on: mode === 'export' }"
+              :aria-pressed="mode === 'export'" @click="mode = 'export'">Unduh MP4</button>
+            <button type="button" class="mode-btn" :class="{ on: mode === 'analyze' }"
+              :aria-pressed="mode === 'analyze'" @click="mode = 'analyze'">Cari objek</button>
+          </div>
+
+          <template v-if="mode === 'analyze'">
+            <div class="filters" role="group" aria-label="Filter objek">
+              <button type="button" class="filter-chip" :class="{ on: person }"
+                :aria-pressed="person" @click="person = !person">Orang</button>
+              <button type="button" class="filter-chip" :class="{ on: vehicle }"
+                :aria-pressed="vehicle" @click="vehicle = !vehicle">Kendaraan</button>
+              <button type="button" class="filter-chip" :class="{ on: regionChange }"
+                :aria-pressed="regionChange" @click="regionChange = !regionChange">
+                Barang hilang/bertambah
+              </button>
+            </div>
+            <p class="hint">
+              Gambar area penting (maks. {{ maxZones }} zona) agar deteksi lebih akurat.
+              Tanpa zona, seluruh bingkai dianalisis.
+            </p>
+            <div class="zone-list">
+              <div class="zone-list-head">
+                <span>Zona tersimpan ({{ zones.length }}/{{ maxZones }})</span>
+                <span v-if="zonesBusy" class="muted">Menyimpan…</span>
+              </div>
+              <div v-for="z in zones" :key="z.id" class="zone-item">
+                <span>{{ z.name }}</span>
+                <button type="button" class="btn btn-sm" @click="removeZone(z)">Hapus</button>
+              </div>
+              <p v-if="!zones.length" class="muted hint">Belum ada zona. Seret kotak di gambar.</p>
+            </div>
+          </template>
+          <p v-else class="hint">
+            Mode unduh cepat: hanya memotong rekaman, tanpa analisis objek.
+          </p>
+
+          <div class="divider" aria-hidden="true"></div>
+
+          <div class="ready">
+            <div class="ready-label">{{ mode === 'analyze' ? 'Siap dianalisis' : 'Siap diunduh' }}</div>
+            <div class="ready-sum">{{ readySummary }}</div>
+            <button type="button" class="btn btn-primary btn-block" :disabled="!canSubmit" @click="submitJob">
+              {{ busy ? 'Membuat job…' : (mode === 'analyze' ? 'Mulai analisis' : 'Unduh MP4') }}
+            </button>
+            <p class="hint">MP4 resolusi sumber. Klip untuk WhatsApp sebaiknya ≤ 60 detik dan dikirim sebagai dokumen.</p>
+          </div>
+        </SectionCard>
       </div>
 
-      <section v-if="job" id="cctv-job" class="card">
-        <div class="head-row">
-          <h2>Job {{ job.id }}</h2>
-          <span class="badge" :class="statusOf(job).cls">{{ statusOf(job).label }}</span>
+      <SectionCard v-if="job" id="cctv-job" title="Job terpilih" data-testid="cctv-job">
+        <div class="job-meta muted">
+          <span>{{ job.recorder_label }} · {{ job.channel }} — {{ job.channel_title }}</span>
+          <span>{{ fmtWhen(job.begin) }} – {{ fmtWhen(job.end) }}</span>
         </div>
-        <div class="muted small">{{ job.recorder_label }} · {{ job.channel }} — {{ job.channel_title }}</div>
-        <div class="muted small">{{ fmtWhen(job.begin) }} – {{ fmtWhen(job.end) }}</div>
-        <div v-if="ACTIVE.includes(job.status)" class="progress-wrap">
-          <div class="bar"><div class="fill" :style="{ width: Math.max(job.progress || 0, 3) + '%' }"></div></div>
-          <span class="pct">{{ stageOf(job) }} · {{ job.progress || 0 }}%</span>
-        </div>
-        <div v-else class="muted small">{{ job.message || stageOf(job) }}</div>
-        <div v-if="job.lead_seconds > 0" class="warn">
-          ⚠️ Klip dimulai {{ Math.round(job.lead_seconds) }} detik lebih awal agar gambar dapat diputar.
-        </div>
-        <div v-if="job.coverage !== null && job.coverage < 0.98" class="warn">
-          ⚠️ Cakupan rekaman rendah ({{ Math.round((job.coverage || 0) * 100) }}%) — sebagian rentang mungkin tidak terekam.
-        </div>
-        <div class="actions">
-          <button v-if="ACTIVE.includes(job.status)" class="btn btn-danger btn-xs" @click="cancelJob(job)">
-            🚫 Batalkan
-          </button>
-          <a v-if="job.status === 'selesai'" class="btn btn-primary btn-xs"
-            :href="mainDownload(job)" download>⬇️ Unduh MP4</a>
-          <button v-if="!ACTIVE.includes(job.status)" class="btn btn-ghost btn-xs" @click="deleteJob(job)">
-            🗑 Hapus job
-          </button>
+
+        <JobProgress :job="job" @cancel="cancelJob" />
+
+        <p v-if="job.lead_seconds > 0" class="hint hint-warn">
+          Klip dimulai {{ Math.round(job.lead_seconds) }} detik lebih awal agar gambar dapat diputar.
+        </p>
+        <p v-if="job.coverage !== null && job.coverage < 0.98" class="hint hint-warn">
+          Cakupan rekaman rendah ({{ Math.round((job.coverage || 0) * 100) }}%) — sebagian rentang mungkin tidak terekam.
+        </p>
+
+        <div class="job-actions">
+          <a v-if="job.status === 'selesai'" class="btn btn-primary btn-sm"
+            :href="mainDownload(job)" download>Unduh hasil MP4</a>
+          <button v-if="!ACTIVE.includes(job.status)" type="button" class="btn btn-sm"
+            @click="deleteJob(job)">Hapus job</button>
         </div>
 
         <template v-if="job.status === 'selesai' && job.moments?.length">
           <h3>Momen ditemukan ({{ job.moments.length }})</h3>
           <div class="moments">
             <div v-for="(m, i) in job.moments" :key="i" class="moment">
-              <div v-if="thumbUrl(job, m, 'before') || thumbUrl(job, m, 'after')"
-                class="moment-thumbs">
+              <div v-if="thumbUrl(job, m, 'before') || thumbUrl(job, m, 'after')" class="moment-thumbs">
                 <img v-if="thumbUrl(job, m, 'before')" :src="thumbUrl(job, m, 'before')"
                   class="thumb" alt="Sebelum perubahan" loading="lazy" />
                 <img v-if="thumbUrl(job, m, 'after')" :src="thumbUrl(job, m, 'after')"
@@ -539,43 +729,63 @@ onBeforeUnmount(() => clearTimeout(pollTimer))
               </div>
               <div class="moment-main">
                 <strong>{{ fmtSeconds(m.start) }}–{{ fmtSeconds(m.end) }}</strong>
-                <span class="badge s-done">{{ m.label }}</span>
-                <span class="muted small">skor {{ fmtScore(m.score) }}</span>
-                <span class="muted small" v-if="m.zone_name">· {{ m.zone_name }}</span>
+                <StatusBadge tone="neutral" :label="m.label" />
+                <span class="muted">skor {{ fmtScore(m.score) }}</span>
+                <span v-if="m.zone_name" class="muted">· {{ m.zone_name }}</span>
               </div>
               <div class="moment-actions">
-                <a class="btn btn-ghost btn-xs" :href="momentUrl(job, i)" target="_blank" rel="noopener">▶ Putar</a>
-                <a class="btn btn-ghost btn-xs" :href="momentUrl(job, i)" download>⬇️ Unduh klip</a>
+                <a class="btn btn-sm" :href="momentUrl(job, i)" target="_blank" rel="noopener">Putar</a>
+                <a class="btn btn-sm" :href="momentUrl(job, i)" download>Unduh klip</a>
               </div>
             </div>
           </div>
         </template>
-        <div v-else-if="job.status === 'selesai' && job.mode !== 'export'" class="muted small">
+        <p v-else-if="job.status === 'selesai' && job.mode !== 'export'" class="muted hint">
           Tidak ada momen yang cocok dengan filter.
-        </div>
-      </section>
+        </p>
+      </SectionCard>
 
-      <section class="card">
-        <div class="head-row">
-          <h2>Riwayat job</h2>
-          <button class="btn btn-ghost btn-xs" @click="refreshJobs">🔄 Segarkan</button>
-        </div>
-        <EmptyState v-if="!jobs.length" icon="📥" message="Belum ada job"
-          hint="Pilih rentang waktu lalu unduh atau analisis." />
-        <div v-for="j in jobs" :key="j.id" class="job-row">
-          <div class="job-info">
-            <span class="badge" :class="statusOf(j).cls">{{ statusOf(j).label }}</span>
-            <strong>{{ j.id }}</strong>
-            <span class="muted small">{{ j.recorder_label }} · {{ j.channel }} · {{ fmtWhen(j.begin) }}</span>
+      <SectionCard title="Riwayat job">
+        <template #actions>
+          <div class="history-actions">
+            <label for="cctv-history-filter" class="history-filter-label">Status</label>
+            <select id="cctv-history-filter" v-model="historyFilter" class="select select-sm">
+              <option value="semua">Semua</option>
+              <option value="aktif">Berjalan</option>
+              <option value="selesai">Selesai</option>
+              <option value="gagal">Gagal/dibatalkan</option>
+            </select>
+            <button type="button" class="btn btn-sm" aria-label="Segarkan riwayat job"
+              title="Segarkan riwayat" @click="refreshJobs">Segarkan</button>
           </div>
-          <div class="job-actions">
-            <button class="btn btn-ghost btn-xs" @click="showJob(j)">Lihat</button>
-            <a v-if="j.status === 'selesai'" class="btn btn-ghost btn-xs" :href="mainDownload(j)" download>⬇️</a>
-            <button v-if="ACTIVE.includes(j.status)" class="btn btn-danger btn-xs" @click="cancelJob(j)">Batal</button>
-            <button v-if="!ACTIVE.includes(j.status)" class="btn btn-danger btn-xs" @click="deleteJob(j)">🗑</button>
-          </div>
-        </div>
-      </section>
+        </template>
+
+        <DataTable :columns="historyColumns" :rows="filteredJobs" row-key="id"
+          table-class="tbl cctv-tbl" caption="Riwayat job CCTV"
+          empty-text="Belum ada job. Pilih rentang lalu unduh atau analisis.">
+          <template #cell-status="{ row }">
+            <StatusBadge :tone="statusOf(row).tone" :label="statusOf(row).label" dot />
+          </template>
+          <template #cell-id="{ row }">
+            <span class="job-id">{{ row.id }}</span>
+          </template>
+          <template #cell-target="{ row }">
+            {{ row.recorder_label }} · {{ row.channel }}<template v-if="row.channel_title"> — {{ row.channel_title }}</template>
+          </template>
+          <template #cell-when="{ row }">
+            <span class="job-when">{{ fmtWhen(row.begin) }}</span>
+          </template>
+          <template #cell-actions="{ row }">
+            <div class="row-actions">
+              <button type="button" class="btn btn-sm" @click="showJob(row)">Lihat</button>
+              <a v-if="row.status === 'selesai'" class="btn btn-sm" :href="mainDownload(row)" download>Unduh</a>
+              <button v-if="ACTIVE.includes(row.status)" type="button" class="btn btn-sm"
+                @click="cancelJob(row)">Batalkan</button>
+              <button v-else type="button" class="btn btn-sm" @click="deleteJob(row)">Hapus</button>
+            </div>
+          </template>
+        </DataTable>
+      </SectionCard>
     </template>
   </div>
   <ConfirmDialog ref="confirmRef" />
@@ -583,67 +793,209 @@ onBeforeUnmount(() => clearTimeout(pollTimer))
 
 <style scoped>
 .page { display: flex; flex-direction: column; gap: 16px; }
-.card { background: var(--surface, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 14px; padding: 18px; }
-h2 { margin: 0; font-size: 15px; }
-h3 { margin: 16px 0 8px; font-size: 14px; }
-.banner { border-radius: 10px; padding: 10px 14px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
-.b-err { background: color-mix(in srgb, var(--danger, #dc2626) 10%, transparent); color: var(--danger, #b91c1c); }
-.b-ok { background: color-mix(in srgb, var(--success, #16a34a) 12%, transparent); color: var(--success, #15803d); }
-.x { margin-left: auto; background: none; border: 0; cursor: pointer; color: inherit; }
-.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 780px) { .grid3 { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 480px) { .grid3 { grid-template-columns: 1fr; } }
-.lbl { display: block; font-weight: 600; font-size: 12.5px; margin-bottom: 6px; }
-.inp { width: 100%; box-sizing: border-box; border: 1px solid var(--border, #cbd5e1); border-radius: 10px; padding: 9px 11px; font-size: 13.5px; background: var(--bg, #f8fafc); color: var(--text, #0f172a); }
-.inp:focus { outline: 2px solid var(--primary, #2563eb); border-color: transparent; }
-.align-end { display: flex; align-items: flex-end; }
-.muted { color: var(--text-2, #64748b); font-weight: 400; }
-.small { font-size: 12px; }
-.head-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.chip { border: 1.5px solid var(--border, #cbd5e1); background: var(--bg, #f8fafc); color: var(--text, #0f172a); border-radius: 999px; padding: 6px 13px; font-size: 13px; cursor: pointer; }
-.chip.on { background: var(--primary, #2563eb); border-color: var(--primary, #2563eb); color: #fff; }
-.search-box { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--bg, #f8fafc); font-size: 13px; }
-.segments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.seg { font-size: 11.5px; background: var(--surface, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 6px; padding: 2px 7px; }
-.seg small { color: var(--text-2, #64748b); }
-.warn { margin-top: 8px; font-size: 12px; color: #b45309; background: color-mix(in srgb, #f59e0b 12%, transparent); border-radius: 8px; padding: 7px 10px; }
-.snap-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(160px, 1fr); gap: 16px; margin-top: 14px; }
-@media (max-width: 720px) { .snap-row { grid-template-columns: 1fr; } }
-.snap-wrap { position: relative; border-radius: 12px; overflow: hidden; background: #0f172a; min-height: 180px; touch-action: none; cursor: crosshair; user-select: none; }
-.snap { display: block; width: 100%; height: auto; margin: 0 auto; }
-.snap.placeholder { min-height: 180px; display: flex; align-items: center; justify-content: center; color: #cbd5e1; font-size: 13px; }
-.zone { position: absolute; border: 2px solid #22d3ee; background: rgba(34, 211, 238, .16); border-radius: 4px; pointer-events: none; }
-.zone span { position: absolute; top: 2px; left: 2px; background: #0891b2; color: #fff; font-size: 10.5px; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
-.zone.draft { border-style: dashed; background: rgba(34, 211, 238, .08); }
-.zone-list { display: flex; flex-direction: column; gap: 8px; }
-.zone-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; padding: 6px 9px; }
-.submit-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.btn { border: 0; border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
-.btn:disabled { opacity: .45; cursor: not-allowed; }
-.btn-primary { background: var(--primary, #2563eb); color: #fff; }
-.btn-ghost { background: transparent; border: 1px solid var(--border, #cbd5e1); color: var(--text, #0f172a); }
-.btn-danger { background: transparent; border: 1px solid var(--danger, #fca5a5); color: var(--danger, #dc2626); }
-.btn-xs { padding: 5px 11px; font-size: 12.5px; border-radius: 8px; }
-.badge { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
-.s-wait { background: #f1f5f9; color: #475569; }
-.s-run { background: color-mix(in srgb, #f59e0b 15%, transparent); color: #b45309; }
-.s-done { background: color-mix(in srgb, #16a34a 14%, transparent); color: #15803d; }
-.s-err { background: color-mix(in srgb, #dc2626 12%, transparent); color: #b91c1c; }
-.s-off { background: #f1f5f9; color: #94a3b8; }
-.progress-wrap { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
-.bar { flex: 1; height: 9px; background: var(--bg, #e2e8f0); border-radius: 999px; overflow: hidden; }
-.fill { height: 100%; background: linear-gradient(90deg, var(--primary, #2563eb), #7c3aed); border-radius: 999px; transition: width .6s ease; }
-.pct { font-size: 12px; color: var(--text-2, #475569); white-space: nowrap; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.console {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1040px) {
+  .console { grid-template-columns: 1fr; }
+}
+.monitor-card,
+.control-card { margin-bottom: 0; }
+
+.alert-row { display: flex; align-items: center; gap: 10px; margin-bottom: 0; }
+.alert-x {
+  margin-left: auto; background: none; border: 0; cursor: pointer;
+  color: inherit; font-size: 18px; line-height: 1; padding: 0 2px;
+}
+
+/* ---------------- monitor ---------------- */
+.snap-wrap {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0b1220;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+}
+.snap-wrap.has-img { min-height: 0; }
+.snap-wrap.analyze { cursor: crosshair; }
+.snap-img { display: block; width: 100%; height: auto; }
+.snap-state {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 28px 16px; color: #cbd5e1; font-size: 13px; text-align: center;
+}
+.snap-loading {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  background: rgba(11, 18, 32, 0.55);
+  color: #e2e8f0; font-size: 12.5px;
+}
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid rgba(226, 232, 240, 0.35);
+  border-top-color: #e2e8f0;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}
+
+.zone {
+  position: absolute;
+  border: 2px solid #22d3ee;
+  background: rgba(34, 211, 238, 0.16);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.zone span {
+  position: absolute; top: 2px; left: 2px;
+  background: #0e7490; color: #fff;
+  font-size: 10.5px; padding: 1px 6px; border-radius: 4px; white-space: nowrap;
+}
+.zone.draft { border-style: dashed; background: rgba(34, 211, 238, 0.08); }
+
+.monitor-meta {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
+  margin-top: 10px; font-size: 12px;
+}
+.monitor-hint { margin-left: auto; }
+
+.timeline-block { margin-top: 12px; }
+.timeline-empty {
+  padding: 14px 16px; border-radius: 8px;
+  background: #0b1220; color: #cbd5e1; font-size: 12.5px;
+}
+.timeline-empty strong { color: #e2e8f0; }
+
+.summary-row {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  margin-top: 10px; font-size: 13px;
+}
+.summary-text { font-weight: 600; font-variant-numeric: tabular-nums; }
+.summary-stale { color: #b45309; font-size: 12px; }
+
+/* ---------------- control ---------------- */
+.field { margin-bottom: 10px; }
+.field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.select, .input { width: 100%; box-sizing: border-box; }
+
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.preset {
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--text-2); border-radius: 8px;
+  padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.preset:hover { background: var(--surface-2); }
+.preset.on {
+  background: var(--primary-soft, #eff6ff);
+  border-color: var(--primary);
+  color: var(--primary-dark, #1d4ed8);
+}
+
+.btn-block { width: 100%; justify-content: center; }
+.divider { height: 1px; background: var(--border); margin: 14px 0; }
+
+.mode {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  padding: 3px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.mode-btn {
+  border: 0; background: transparent; color: var(--text-2);
+  border-radius: 7px; padding: 8px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.mode-btn.on {
+  background: var(--surface); color: var(--text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.filter-chip {
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--text-2); border-radius: 999px;
+  padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.filter-chip:hover { background: var(--surface-2); }
+.filter-chip.on {
+  background: var(--primary-soft, #eff6ff);
+  border-color: var(--primary);
+  color: var(--primary-dark, #1d4ed8);
+}
+
+.hint { margin: 8px 0 0; font-size: 12px; color: var(--text-3); line-height: 1.5; }
+.hint-warn { color: #b45309; }
+
+.zone-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.zone-list-head {
+  display: flex; justify-content: space-between; gap: 8px;
+  font-size: 11.5px; color: var(--text-3);
+}
+.zone-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 9px; font-size: 12.5px;
+}
+
+.ready {
+  padding: 12px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.ready-label {
+  font-size: 11px; font-weight: 700; color: var(--text-3);
+  letter-spacing: 0; text-transform: none;
+}
+.ready-sum {
+  margin: 4px 0 10px; font-size: 13px; font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- job ---------------- */
+.job-meta {
+  display: flex; flex-wrap: wrap; gap: 4px 12px;
+  margin-bottom: 12px; font-size: 12px;
+}
+.job-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+h3 { margin: 16px 0 10px; }
 .moments { display: flex; flex-direction: column; gap: 8px; }
-.moment { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; padding: 8px 11px; }
+.moment {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+  border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px;
+}
 .moment-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 .moment-thumbs { display: flex; gap: 6px; }
-.thumb { width: 104px; height: 66px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border, #e2e8f0); }
+.thumb {
+  width: 104px; height: 66px; object-fit: cover;
+  border-radius: 6px; border: 1px solid var(--border);
+}
 .moment-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.job-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--border, #eef2f7); padding: 9px 0; }
-.job-row:last-child { border-bottom: 0; }
-.job-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
-.job-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ---------------- history ---------------- */
+.history-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.history-filter-label { font-size: 11.5px; color: var(--text-3); }
+.select-sm { width: auto; padding: 5px 8px; font-size: 12px; }
+.job-id { font-size: 12px; font-variant-numeric: tabular-nums; word-break: break-all; }
+.job-when { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+:deep(.cctv-tbl th) { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+@media (max-width: 640px) {
+  :deep(.cctv-tbl) { min-width: 0; }
+  :deep(.cctv-tbl th:nth-child(3)),
+  :deep(.cctv-tbl td:nth-child(3)),
+  :deep(.cctv-tbl th:nth-child(4)),
+  :deep(.cctv-tbl td:nth-child(4)) { display: none; }
+  :deep(.cctv-tbl th:nth-child(1)) { width: auto !important; }
+  :deep(.cctv-tbl th:nth-child(5)) { width: auto !important; }
+  :deep(.cctv-tbl td) { padding: 8px 6px; }
+}
 </style>

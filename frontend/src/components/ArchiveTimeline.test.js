@@ -65,5 +65,6 @@ test('sumbu waktu menampilkan batas jendela', () => {
     },
   })
   expect(w.get('.tl-axis').text()).toContain('13:20')
+  expect(w.get('.tl-axis').text()).toContain('13:23')
   expect(w.get('.tl-axis').text()).toContain('13:27')
 })
