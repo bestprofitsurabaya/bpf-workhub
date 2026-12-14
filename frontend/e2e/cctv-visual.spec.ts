@@ -110,6 +110,20 @@ test('job selesai menampilkan momen', async ({ page }) => {
   await shot(page, 'cctv-finished-1440')
 })
 
+test('fokus keyboard terlihat pada tombol preset', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await openCctv(page)
+  let onPreset = false
+  for (let i = 0; i < 40 && !onPreset; i += 1) {
+    await page.keyboard.press('Tab')
+    onPreset = await page.evaluate(() =>
+      (document.activeElement?.className || '').includes('preset'))
+  }
+  expect(onPreset).toBe(true)
+  const shadow = await page.evaluate(() => getComputedStyle(document.activeElement).boxShadow)
+  expect(shadow).not.toBe('none')
+})
+
 test('riwayat kosong di layar sempit', async ({ page }) => {
   CCTV_STUB_OPTIONS.jobs = []
   await page.setViewportSize({ width: 390, height: 900 })
