@@ -7,6 +7,29 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.147.0 — 14 Desember 2026 (Batch 1: kerangka, login, dan halaman inti)
+
+- **Ikon garis menggantikan emoji** pada kerangka aplikasi, menu, tombol, dan
+  tujuh halaman inti (Beranda, Login, Profil, Pengaturan, Manajemen User,
+  Matriks Akses, Audit Log). Satu registri ikon 24×24 stroke 1,5 px; tombol
+  ikon selalu punya label teks atau `aria-label` + `title`.
+- **Kerangka baru**: sidebar bergrup dengan label kecil, item aktif berupa pil
+  biru lembut, topbar memuat penanda peran, dan drawer ponsel dengan fokus
+  terkurung. Pencarian menu kini dialog dengan navigasi keyboard
+  (combobox/listbox) dan pintasan Ctrl+K.
+- **Login dua panel**: panel navy berisi identitas dan semboyan layanan,
+  panel putih berisi formulir; tetap satu aksi primer dan pesan galat yang
+  terbaca pembaca layar.
+- **Halaman inti berlabel**: setiap isian memakai label terlihat (bukan hanya
+  placeholder), tabel punya caption, angka dan jam memakai angka tabular,
+  status memakai lencana seragam, dan aksi sekunder tabel pindah ke menu baris
+  berlabel teks. Aksi destruktif (nonaktifkan user, hapus cabang, cabut MFA)
+  memakai konfirmasi eksplisit.
+- **State eksplisit**: memuat, galat dengan tombol coba lagi, dan kosong dengan
+  arahan tampil konsisten; tabel kosong tidak lagi memaksa gulir horizontal.
+- **Tanpa perubahan API, izin akses, maupun data.** Batch ini hanya menyentuh
+  `frontend/src/`; halaman batch berikutnya menyusul.
+
 ## v2.146.0 — 14 Desember 2026 (CCTV: konsol dua kolom, timeline rekaman)
 
 - **Tampilan CCTV dirombak** menjadi konsol dua kolom: monitor gelap di kiri
