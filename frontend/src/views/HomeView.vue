@@ -1,14 +1,11 @@
 <script setup>
-import { onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { useAuthStore, ROLE_META } from '../stores/auth'
-
-const auth = useAuthStore()
-const router = useRouter()
-
-onMounted(() => {
-  router.replace(auth.role ? (ROLE_META[auth.role]?.home || '/dashboard') : '/login')
-})
+// Guard router sudah mengarahkan '/' ke beranda per peran; komponen ini hanya
+// fallback defensif bila guard dilewati (mis. tes atau render langsung).
+import LoadingState from '../components/LoadingState.vue'
 </script>
 
-<template><div /></template>
+<template>
+  <main role="status">
+    <LoadingState label="Membuka beranda…" />
+  </main>
+</template>

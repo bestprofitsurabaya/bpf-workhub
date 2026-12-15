@@ -5,6 +5,8 @@
  * tampil tanpa warna. Komponen ini presentasional; tidak menentukan izin.
  */
 import { computed } from 'vue'
+import Icon from './Icon.vue'
+import { ICON_PATHS } from '../config/icons'
 
 const props = defineProps({
   tone: { type: String, default: 'neutral' },
@@ -23,12 +25,14 @@ const TONE_CLASS = {
 }
 const toneClass = computed(() => TONE_CLASS[props.tone] || TONE_CLASS.neutral)
 const toneKey = computed(() => (TONE_CLASS[props.tone] ? props.tone : 'neutral'))
+const iconIsName = computed(() => !!props.icon && props.icon in ICON_PATHS)
 </script>
 
 <template>
   <span class="badge status-badge" :class="toneClass" :data-tone="toneKey">
     <span v-if="dot" class="status-dot" aria-hidden="true"></span>
-    <span v-if="icon" aria-hidden="true">{{ icon }}</span>
+    <Icon v-if="iconIsName" :name="icon" :size="12" />
+    <span v-else-if="icon" aria-hidden="true">{{ icon }}</span>
     <slot>{{ label }}</slot>
   </span>
 </template>

@@ -9,11 +9,16 @@ import FilterBar from '../components/FilterBar.vue'
 import DataTable from '../components/DataTable.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import FormField from '../components/FormField.vue'
+import Icon from '../components/Icon.vue'
+import LoadingState from '../components/LoadingState.vue'
+import ErrorState from '../components/ErrorState.vue'
 import { formatDateTime } from '../utils/format.js'
 import { csvLine, csvMeta, downloadCsv } from '../utils/csv.js'
 import { useAuthStore } from '../stores/auth'
+import { useRealtimeStore } from '../stores/realtime'
 
 const auth = useAuthStore()
+const rt = useRealtimeStore()
 // v2.116.0 — audit lintas cabang hanya untuk Admin Pusat.
 const isHoAdmin = computed(() => auth.isHoAdmin)
 
@@ -95,7 +100,7 @@ const LOG_COLUMNS = [
   { key: 'transaction_id', label: 'Ref' },
   { key: 'branch_code', label: 'Cabang' },
   { key: 'ip_address', label: 'IP' },
-  { key: 'actions', label: '', align: 'center', width: '56px' },
+  { key: 'actions', label: 'Detail', align: 'center', width: '84px' },
 ]
 
 const hasActiveFilter = computed(() =>
@@ -142,14 +147,17 @@ function exportCsv() {
     ])),
   ]
   downloadCsv(`audit_log_${file}.csv`, lines)
+  rt.push('CSV audit log diunduh', 'success')
 }
 
 // ---- Detail snapshot (v2.37.3): klik baris → old_data/new_data ----
 const detail = ref(null)
 const detailLoading = ref(false)
 const detailErr = ref('')
+const detailRow = ref(null)
 
 async function openDetail(l) {
+  detailRow.value = l
   detailErr.value = ''; detail.value = null; detailLoading.value = true
   try {
     if (fBranch.value === 'all') {
@@ -176,6 +184,8 @@ const pkErr = ref('')
 const pkFrom = ref('')
 const pkTo = ref('')
 const pkOpen = ref(true)
+// Filter lanjutan terbuka di layar lebar; di ponsel dilipat agar ringkas.
+const advancedOpen = ref(true)
 
 async function loadPkReport() {
   pkLoading.value = true; pkErr.value = ''
@@ -204,6 +214,7 @@ const PK_COLUMNS = [
   { key: 'last_at', label: 'Terakhir' },
 ]
 
+const pkNum = (key) => pk.value?.totals?.[key] ?? '—'
 const fmtBytes = (b) => {
   const n = Number(b) || 0
   if (!n) return '–'
@@ -224,6 +235,9 @@ async function resetPkRange() {
 }
 
 onMounted(async () => {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    advancedOpen.value = window.matchMedia('(min-width: 768px)').matches
+  }
   loadBranches()
   loadLogs()
   loadPkReport()
@@ -232,14 +246,17 @@ onMounted(async () => {
 
 <template>
   <div>
-    <PageHeader icon="📝" title="Audit Log" subtitle="Jejak digital seluruh aktivitas (ISO/IEC 27001 · A.8.15 logging & monitoring) · Khusus Admin">
-      <button class="btn" @click="exportCsv" title="Unduh audit log yang sedang tampil (CSV)">📥 Export CSV</button>
-      <span class="badge badge-blue">📅 Hari ini: {{ todayCount }}</span>
+    <PageHeader icon="log" title="Audit Log"
+                subtitle="Jejak digital seluruh aktivitas (ISO/IEC 27001 · A.8.15 logging & monitoring) · Khusus Admin">
+      <button class="btn" @click="exportCsv" title="Unduh audit log yang sedang tampil (CSV)">
+        <Icon name="download" :size="16" /> Ekspor CSV
+      </button>
+      <span class="badge badge-blue"><Icon name="clock" :size="12" /> Hari ini: {{ todayCount }}</span>
       <span class="badge badge-gray">Total: {{ filtered.length }} / {{ logs.length }}</span>
     </PageHeader>
 
-    <!-- 📄 Laporan pemakaian PDF Kit (v2.47.0) — sumber: activity_logs -->
-    <SectionCard icon="📄" title="Pemakaian PDF Kit"
+    <!-- Laporan pemakaian PDF Kit (v2.47.0) — sumber: activity_logs -->
+    <SectionCard icon="file" title="Pemakaian PDF Kit"
                  description="Berapa berkas PDF dikompres tim IT dan berapa byte yang dihemat (dari riwayat aksi sistem — tetap ada walau hasil job sudah kedaluwarsa)">
       <template #actions>
         <FormField label="Dari" field-id="pk-from">
@@ -252,18 +269,25 @@ onMounted(async () => {
             <input :id="id" class="input" type="date" v-model="pkTo" />
           </template>
         </FormField>
-        <button class="btn btn-sm" @click="applyPkRange">🔎 Terapkan</button>
-        <button class="btn btn-sm" @click="resetPkRange">↺ Semua</button>
-        <button class="btn btn-sm" @click="pkOpen = !pkOpen">{{ pkOpen ? '▾ Tutup' : '▸ Buka' }}</button>
+        <button class="btn btn-sm" @click="applyPkRange">
+          <Icon name="search" :size="14" /> Terapkan
+        </button>
+        <button class="btn btn-sm" @click="resetPkRange">
+          <Icon name="refresh" :size="14" /> Semua
+        </button>
+        <button class="btn btn-sm" :aria-expanded="pkOpen" @click="pkOpen = !pkOpen">
+          <Icon :name="pkOpen ? 'chevron-down' : 'chevron-right'" :size="14" />
+          {{ pkOpen ? 'Tutup' : 'Buka' }}
+        </button>
       </template>
 
       <div v-if="pkOpen">
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-          <StatusBadge tone="info" :label="`🗜️ ${pk?.totals?.jobs || 0} job`" />
-          <StatusBadge tone="neutral" :label="`📄 ${pk?.totals?.files || 0} berkas`" />
-          <StatusBadge tone="success" :label="`✅ ${pk?.totals?.done || 0} berhasil dikompres`" />
-          <StatusBadge tone="neutral" :label="`➖ ${pk?.totals?.skipped || 0} dilewati/dilindungi`" />
-          <StatusBadge tone="info" :label="`📉 Hemat ${fmtBytes(pk?.totals?.saved_bytes)} (${pk?.totals?.ratio_pct || 0}%)`" />
+          <StatusBadge tone="info" :label="`${pkNum('jobs')} job`" />
+          <StatusBadge tone="neutral" :label="`${pkNum('files')} berkas`" />
+          <StatusBadge tone="success" :label="`${pkNum('done')} berhasil dikompres`" />
+          <StatusBadge tone="neutral" :label="`${pkNum('skipped')} dilewati/dilindungi`" />
+          <StatusBadge tone="info" :label="`Hemat ${fmtBytes(pk?.totals?.saved_bytes)} (${pk?.totals?.ratio_pct ?? '—'}%)`" />
         </div>
         <DataTable :columns="PK_COLUMNS" :rows="pk?.per_user || []" row-key="user"
                    :loading="pkLoading" :error="pkErr" loading-label="Memuat laporan PDF Kit…"
@@ -281,7 +305,8 @@ onMounted(async () => {
           </template>
           <template #cell-last_at="{ row: u }"><span class="muted">{{ u.last_at || '—' }}</span></template>
           <template #empty>
-            <EmptyState message="Belum ada pemakaian PDF Kit pada filter ini." icon="📄" />
+            <EmptyState icon="file" message="Belum ada pemakaian PDF Kit"
+                        hint="Tidak ada job pada rentang tanggal atau cabang ini." />
           </template>
         </DataTable>
       </div>
@@ -289,37 +314,56 @@ onMounted(async () => {
 
     <FilterBar :result-count="filtered.length" unit="entri" :show-reset="hasActiveFilter"
                @reset="resetFilters">
-      <label class="sr-only" for="log-branch">Filter Cabang</label>
-      <select id="log-branch" class="select" v-model="fBranch"
-              @change="applyFilters(); loadLogs(); loadPkReport()">
-        <option value="current">Cabang aktif</option>
-        <option v-if="isHoAdmin" value="all">🌐 Semua cabang (Pusat)</option>
-        <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }} ({{ b.code }})</option>
-      </select>
-      <label class="sr-only" for="log-action">Filter Aksi</label>
-      <select id="log-action" class="select" v-model="fAction" @change="applyFilters">
-        <option v-for="a in actions" :key="a" :value="a">{{ a === 'all' ? 'Semua Aksi' : actionLabel(a) }}</option>
-      </select>
-      <label class="sr-only" for="log-role">Filter Peran</label>
-      <select id="log-role" class="select" v-model="fRole" @change="applyFilters">
-        <option v-for="r in roles" :key="r" :value="r">{{ r === 'all' ? 'Semua Peran' : r.toUpperCase() }}</option>
-      </select>
-      <input class="input" v-model="fActor" aria-label="Cari aktor"
-             placeholder="🔍 Cari aktor…" style="min-width:160px;" @input="applyFilters" />
-      <label class="sr-only" for="log-from">Dari tanggal</label>
-      <input id="log-from" class="input" type="date" v-model="fFrom"
-             aria-label="Audit dari tanggal" @change="applyFilters" />
-      <label class="sr-only" for="log-to">Sampai tanggal</label>
-      <input id="log-to" class="input" type="date" v-model="fTo"
-             aria-label="Audit sampai tanggal" @change="applyFilters" />
+      <div class="filter-field" style="min-width:180px;">
+        <label class="filter-label" for="log-branch">Cabang</label>
+        <select id="log-branch" class="select" v-model="fBranch"
+                @change="applyFilters(); loadLogs(); loadPkReport()">
+          <option value="current">Cabang aktif</option>
+          <option v-if="isHoAdmin" value="all">Semua cabang (Pusat)</option>
+          <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }} ({{ b.code }})</option>
+        </select>
+      </div>
+      <button type="button" class="filter-toggle" :aria-expanded="advancedOpen"
+              @click="advancedOpen = !advancedOpen">
+        <Icon name="filter" :size="14" /> Filter lanjutan
+      </button>
+      <div class="filter-advanced-body" :class="{ open: advancedOpen }">
+          <div class="filter-field" style="min-width:160px;">
+            <label class="filter-label" for="log-action">Aksi</label>
+            <select id="log-action" class="select" v-model="fAction" @change="applyFilters">
+              <option v-for="a in actions" :key="a" :value="a">{{ a === 'all' ? 'Semua aksi' : actionLabel(a) }}</option>
+            </select>
+          </div>
+          <div class="filter-field" style="min-width:140px;">
+            <label class="filter-label" for="log-role">Peran</label>
+            <select id="log-role" class="select" v-model="fRole" @change="applyFilters">
+              <option v-for="r in roles" :key="r" :value="r">{{ r === 'all' ? 'Semua peran' : r }}</option>
+            </select>
+          </div>
+          <div class="filter-field" style="min-width:170px;">
+            <label class="filter-label" for="log-actor">Aktor</label>
+            <input id="log-actor" class="input" v-model="fActor" aria-label="Cari aktor"
+                   placeholder="Cari username…" @input="applyFilters" />
+          </div>
+          <div class="filter-field">
+            <label class="filter-label" for="log-from">Dari tanggal</label>
+            <input id="log-from" class="input" type="date" v-model="fFrom"
+                   aria-label="Audit dari tanggal" @change="applyFilters" />
+          </div>
+          <div class="filter-field">
+            <label class="filter-label" for="log-to">Sampai tanggal</label>
+            <input id="log-to" class="input" type="date" v-model="fTo"
+                   aria-label="Audit sampai tanggal" @change="applyFilters" />
+          </div>
+      </div>
     </FilterBar>
 
-    <div v-if="crossInfo" class="alert" role="status"
-         style="margin-bottom:12px;background:#f0f9ff;border-color:#bae6fd;">
-      🌐 Menggabungkan <b>{{ crossInfo.branches }} cabang</b> · {{ crossInfo.returned }} entri
+    <div v-if="crossInfo" class="alert alert-info" role="status" style="margin-bottom:12px;">
+      <Icon name="globe" :size="14" />
+      Menggabungkan <b>{{ crossInfo.branches }} cabang</b> · {{ crossInfo.returned }} entri
       ({{ crossInfo.days }} hari terakhir, maks. {{ crossInfo.per_branch }}/cabang) ·
       dibuat {{ crossInfo.generated_at }}.
-      <span v-if="crossErrors.length" style="color:#b45309;">
+      <span v-if="crossErrors.length" style="color:var(--warning);">
         {{ crossErrors.length }} cabang tidak terbaca: {{ crossErrors.map((e) => e.branch).join(', ') }}.
       </span>
     </div>
@@ -327,11 +371,11 @@ onMounted(async () => {
     <div class="card">
       <DataTable :columns="LOG_COLUMNS" :rows="paged" row-key="id"
                  :loading="loading" :error="err" loading-label="Memuat audit log…"
-                 table-class="tbl tbl-logs tbl-stick" caption="Jejak audit aktivitas"
+                 table-class="tbl tbl-logs" caption="Jejak audit aktivitas"
                  :page="page" :page-count="pageCount" :total="filtered.length" unit="entri"
                  @retry="loadLogs" @update:page="page = $event">
         <template #cell-created_at="{ row: l }">
-          <span class="muted">{{ formatDateTime(l.created_at) }}</span>
+          <span class="muted tnum" style="white-space:nowrap;">{{ formatDateTime(l.created_at) }}</span>
         </template>
         <template #cell-user_name="{ row: l }"><b>{{ l.user_name }}</b></template>
         <template #cell-user_type="{ row: l }">
@@ -340,64 +384,83 @@ onMounted(async () => {
         <template #cell-action="{ row: l }">{{ actionLabel(l.action) }}</template>
         <template #cell-transaction_id="{ row: l }">{{ l.transaction_id || '—' }}</template>
         <template #cell-branch_code="{ row: l }">
-          <span v-if="l.branch_code" class="branch-chip">🏢 {{ l.branch_code }}</span>
+          <span v-if="l.branch_code" class="branch-chip">
+            <Icon name="building" :size="11" /> {{ l.branch_code }}
+          </span>
           <span v-else class="muted">—</span>
         </template>
         <template #cell-ip_address="{ row: l }">
           <span class="muted">{{ l.ip_address || '—' }}</span>
         </template>
         <template #cell-actions="{ row: l }">
-          <button class="btn btn-sm" style="padding:1px 8px;font-size:11px;"
-                  title="Lihat detail snapshot" :aria-label="`Lihat detail log ${l.id}`"
-                  @click="openDetail(l)">🔍</button>
+          <button class="btn btn-sm" title="Lihat detail snapshot"
+                  :aria-label="`Lihat detail log ${l.id}`" @click="openDetail(l)">
+            Detail
+          </button>
         </template>
         <template #empty>
-          <EmptyState message="Tidak ada data dengan filter ini." icon="🔍" />
+          <EmptyState icon="search" message="Tidak ada data dengan filter ini"
+                      hint="Longgarkan filter aksi, peran, aktor, atau tanggal." />
         </template>
       </DataTable>
     </div>
 
-    <p class="muted" style="font-size:12px;margin:8px 2px;">
-      ℹ️ Mode <b>Semua cabang</b> memuat <b>7 hari terakhir</b> dengan <b>maks.</b> 50 entri
+    <p class="muted log-note">
+      <Icon name="info" :size="14" style="vertical-align:-2px;" />
+      Mode <b>Semua cabang</b> memuat <b>7 hari terakhir</b> dengan <b>maks.</b> 50 entri
       per cabang. Audit disimpan sesuai <b>retensi</b> 5 tahun, lalu dipindahkan ke arsip
       (bukan dihapus). Ekspor CSV hanya memuat baris yang sedang tampil.
     </p>
 
     <!-- Modal detail snapshot (v2.37.3) -->
-    <Modal v-if="detail || detailLoading || detailErr" :title="'🔍 Detail Log #' + (detail ? detail.id : '…')" @close="detail = null; detailErr = ''">
-      <div v-if="detailLoading" class="muted" role="status" aria-live="polite" style="padding:20px;text-align:center;">⏳ Memuat detail…</div>
-      <div v-else-if="detailErr" class="alert alert-error" role="alert">{{ detailErr }}</div>
+    <Modal v-if="detail || detailLoading || detailErr"
+           :title="'Detail log #' + (detail ? detail.id : '…')"
+           @close="detail = null; detailErr = ''; detailRow = null">
+      <LoadingState v-if="detailLoading" :rows="3" label="Memuat detail log…" />
+      <ErrorState v-else-if="detailErr" :message="detailErr" @retry="openDetail(detailRow)" />
       <template v-else-if="detail">
         <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;">
           <StatusBadge tone="neutral" :label="detail.user_type" />
           <b>{{ detail.user_name || '—' }}</b>
           <StatusBadge tone="info" :label="actionLabel(detail.action)" />
-          <span v-if="detail.branch_code" class="branch-chip">🏢 {{ detail.branch_code }}</span>
+          <span v-if="detail.branch_code" class="branch-chip">
+            <Icon name="building" :size="11" /> {{ detail.branch_code }}
+          </span>
         </div>
-        <p class="muted" style="font-size:12px;margin-top:6px;">
-          🕐 {{ formatDateTime(detail.created_at) }} · 🌐 {{ detail.ip_address || '—' }} · Ref: {{ detail.transaction_id || '—' }}
+        <p class="muted detail-meta">
+          <Icon name="clock" :size="13" /> {{ formatDateTime(detail.created_at) }} ·
+          <Icon name="globe" :size="13" /> {{ detail.ip_address || '—' }} ·
+          Ref: {{ detail.transaction_id || '—' }}
         </p>
-        <p v-if="detail.user_agent" class="muted" style="font-size:11px;word-break:break-all;">🖥️ {{ detail.user_agent }}</p>
-        <div v-if="detail.old_data" style="margin-top:12px;">
-          <b style="font-size:12px;color:#b45309;">📥 Data Lama (sebelum aksi)</b>
-          <div class="card card-pad" style="margin-top:6px;background:var(--bg-alt,#fffbeb);">
-            <table class="tbl">
+        <p v-if="detail.user_agent" class="muted detail-agent">
+          <Icon name="monitor" :size="13" /> {{ detail.user_agent }}
+        </p>
+        <div v-if="detail.old_data" class="snapshot-block old">
+          <b class="snapshot-label">
+            <Icon name="upload" :size="13" /> Data lama (sebelum aksi)
+          </b>
+          <div class="table-wrap snapshot-wrap">
+            <table class="tbl snapshot-table">
+              <caption class="sr-only">Data lama sebelum aksi</caption>
               <tbody>
                 <tr v-for="k in snapshotKeys(detail.old_data)" :key="'o'+k">
-                  <td class="muted" style="width:30%;">{{ k }}</td>
+                  <td class="muted snapshot-key">{{ k }}</td>
                   <td style="word-break:break-word;">{{ fmtVal(detail.old_data[k]) }}</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </div>
-        <div v-if="detail.new_data" style="margin-top:12px;">
-          <b style="font-size:12px;color:#15803d;">📤 Data Baru (setelah aksi)</b>
-          <div class="card card-pad" style="margin-top:6px;background:var(--bg-alt,#f0fdf4);">
-            <table class="tbl">
+        <div v-if="detail.new_data" class="snapshot-block new">
+          <b class="snapshot-label">
+            <Icon name="download" :size="13" /> Data baru (setelah aksi)
+          </b>
+          <div class="table-wrap snapshot-wrap">
+            <table class="tbl snapshot-table">
+              <caption class="sr-only">Data baru setelah aksi</caption>
               <tbody>
                 <tr v-for="k in snapshotKeys(detail.new_data)" :key="'n'+k">
-                  <td class="muted" style="width:30%;">{{ k }}</td>
+                  <td class="muted snapshot-key">{{ k }}</td>
                   <td style="word-break:break-word;">{{ fmtVal(detail.new_data[k]) }}</td>
                 </tr>
               </tbody>
@@ -408,9 +471,38 @@ onMounted(async () => {
           Entri ini tidak menyimpan snapshot data.
         </div>
         <div class="row" style="justify-content:flex-end;margin-top:12px;">
-          <button class="btn" @click="detail = null">Tutup</button>
+          <button class="btn" @click="detail = null">Tutup detail</button>
         </div>
       </template>
     </Modal>
   </div>
 </template>
+
+<style scoped>
+.filter-field { display: flex; flex-direction: column; gap: 3px; }
+.filter-label { font-size: 10.5px; font-weight: 600; color: var(--text-3); }
+.filter-toggle { display: none; }
+.filter-advanced-body { display: contents; }
+/* Di ponsel, filter lanjutan dilipat agar baris pertama tetap ringkas. */
+@media (max-width: 767px) {
+  .filter-toggle { display: inline-flex; align-items: center; gap: 5px; align-self: flex-end; padding: 6px 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
+    color: var(--primary); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .filter-advanced-body { display: none; flex-basis: 100%; flex-wrap: wrap; gap: 8px;
+    border-top: 1px solid var(--border); padding-top: 8px; }
+  .filter-advanced-body.open { display: flex; }
+}
+.log-note { font-size: 12px; margin: 8px 2px; text-align: left; }
+.detail-meta { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12px; margin-top: 6px; }
+.detail-agent { display: flex; align-items: flex-start; gap: 5px; font-size: 11px; word-break: break-all; margin-top: 4px; }
+.snapshot-block { margin-top: 12px; }
+.snapshot-label { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.snapshot-block.old .snapshot-label { color: var(--danger); }
+.snapshot-block.new .snapshot-label { color: var(--success); }
+.snapshot-wrap { margin-top: 6px; }
+.snapshot-block.old .snapshot-wrap { background: var(--danger-soft); border-color: var(--danger); }
+.snapshot-block.new .snapshot-wrap { background: var(--success-soft); border-color: var(--success); }
+.snapshot-table { background: transparent; min-width: 0; }
+.snapshot-table td { border-color: color-mix(in srgb, var(--border) 60%, transparent); }
+.snapshot-key { width: 30%; }
+</style>

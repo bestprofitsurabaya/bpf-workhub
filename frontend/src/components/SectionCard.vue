@@ -1,14 +1,20 @@
 <script setup>
 /**
  * SectionCard — panel berjudul dengan deskripsi, aksi, isi, dan footer.
- * Menggantikan pola card + h3 + p yang ditulis ulang di banyak layar.
+ * `icon` menerima nama registri ikon atau emoji lama.
  */
-defineProps({
+import { computed } from 'vue'
+import Icon from './Icon.vue'
+import { ICON_PATHS } from '../config/icons'
+
+const props = defineProps({
   title: { type: String, default: '' },
   description: { type: String, default: '' },
   icon: { type: String, default: '' },
   id: { type: String, default: undefined },
 })
+
+const iconIsName = computed(() => !!props.icon && props.icon in ICON_PATHS)
 </script>
 
 <template>
@@ -16,7 +22,8 @@ defineProps({
     <header class="section-card-head">
       <div class="section-card-copy">
         <h2 class="section-card-title">
-          <span v-if="icon" aria-hidden="true">{{ icon }}</span>
+          <Icon v-if="iconIsName" :name="icon" :size="18" />
+          <span v-else-if="icon" aria-hidden="true">{{ icon }}</span>
           {{ title }}
         </h2>
         <p v-if="description" class="section-card-desc">{{ description }}</p>

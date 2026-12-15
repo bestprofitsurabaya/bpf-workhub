@@ -17,6 +17,7 @@ const { authMock, pushMock, identityMock } = vi.hoisted(() => ({
 vi.mock('../stores/auth', () => ({
   useAuthStore: () => authMock,
   ROLE_META: { admin: { home: '/dashboard' }, driver: { home: '/driver' } },
+  homePath: (role) => ({ admin: '/dashboard', driver: '/driver' }[role] || '/login'),
 }))
 vi.mock('../stores/identity', () => ({ identity: identityMock }))
 vi.mock('vue-router', () => ({
@@ -74,5 +75,55 @@ describe('LoginView — motto brand (v2.128.4/v2.129.0)', () => {
 
     expect(authMock.login).toHaveBeenCalledWith('admin', '123456')
     expect(pushMock).toHaveBeenCalledWith('/dashboard')
+  })
+})
+
+describe('LoginView — keadaan form', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    identityMock.company_motto = MOTTO
+  })
+
+  async function submitCreds(w) {
+    await w.find('input[placeholder="Masukkan username"]').setValue('admin')
+    await w.find('input[placeholder="••••••"]').setValue('123456')
+    await w.find('form').trigger('submit')
+  }
+
+  it('error login tampil sebagai alert dan dihubungkan ke kedua input', async () => {
+    authMock.login.mockRejectedValue(new Error('PIN salah'))
+    const w = mount(LoginView)
+    await submitCreds(w)
+    await flushPromises()
+    const alert = w.find('.alert[role="alert"]')
+    expect(alert.exists()).toBe(true)
+    expect(alert.text()).toContain('PIN salah')
+    expect(w.find('#login-username').attributes('aria-describedby')).toBe('login-error')
+    expect(w.find('#login-pin').attributes('aria-describedby')).toBe('login-error')
+    expect(w.find('.alert .icon[data-icon="alert-triangle"]').exists()).toBe(true)
+  })
+
+  it('tombol submit menandai aria-busy selama proses', async () => {
+    let resolveLogin
+    authMock.login.mockReturnValue(new Promise((resolve) => { resolveLogin = resolve }))
+    const w = mount(LoginView)
+    await submitCreds(w)
+    await w.vm.$nextTick()
+    const btn = w.find('.login-btn')
+    expect(btn.attributes('aria-busy')).toBe('true')
+    expect(btn.attributes('disabled')).toBeDefined()
+    expect(btn.text()).toContain('Memproses')
+    resolveLogin({ status: 'success', user: { role: 'admin' } })
+    await flushPromises()
+  })
+
+  it('tombol mata memakai ikon garis dan label aksesibel', async () => {
+    const w = mount(LoginView)
+    const eye = w.find('button[aria-label="Lihat PIN"]')
+    expect(eye.exists()).toBe(true)
+    expect(eye.find('svg.icon[data-icon="eye"]').exists()).toBe(true)
+    await eye.trigger('click')
+    const hide = w.find('button[aria-label="Sembunyikan PIN"]')
+    expect(hide.find('svg.icon[data-icon="eye-off"]').exists()).toBe(true)
   })
 })

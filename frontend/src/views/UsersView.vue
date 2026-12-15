@@ -10,6 +10,12 @@ import FilterBar from '../components/FilterBar.vue'
 import DataTable from '../components/DataTable.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import FormField from '../components/FormField.vue'
+import EmptyState from '../components/EmptyState.vue'
+import ErrorState from '../components/ErrorState.vue'
+import LoadingState from '../components/LoadingState.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import RowMenu from '../components/RowMenu.vue'
+import Icon from '../components/Icon.vue'
 
 const auth = useAuthStore()
 const users = ref([])
@@ -31,7 +37,8 @@ const bulkBusy = ref(false)
 const showForm = ref(false)
 const showResetPin = ref(false)
 const showAuditLog = ref(false)
-const showDeleteConfirm = ref(false)
+const confirmRef = ref(null)
+const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
 const showBulkConfirm = ref(false)
 const showBulkResetPin = ref(false)
 
@@ -40,30 +47,35 @@ const resetPinData = ref({ username: '', pin: '' })
 const auditLogUser = ref(null)
 const auditLogs = ref([])
 const auditLoading = ref(false)
-const deleteTarget = ref(null)
+const auditError = ref('')
 const bulkAction = ref('')
 const bulkResetPinValue = ref('')
 
 const busy = ref(false)
 const msg = ref('')
+const noticeTone = ref('')
+function setNotice(text, tone) {
+  msg.value = text
+  noticeTone.value = tone
+}
 
 const ROLES = [
-  ['admin', '🛡️ Admin'], ['ga', '🧾 GA Officer'], ['finance', '💰 Finance'],
-  ['marketing', '📣 Marketing'], ['chief_driver', '🚛 Chief Driver'], ['ob', '🚰 OB'],
-  ['security', '🛡️ Security'],
-  ['receptionist', '🪪 Receptionist'], ['traineer', '🎯 Traineer'], ['ga_hr', '⏰ GA HR'],
-  ['content_creator', '📝 Content Creator'],
-  ['driver', '🚗 Driver'],
-  ['it_sby', '📰 IT Surabaya'],
-  ['it_hu', '📰 IT Jakarta HO'],
-  ['it_jkt2', '📰 IT Jakarta 2'],
-  ['it_bdg', '📰 IT Bandung'],
-  ['it_smg', '📰 IT Semarang'],
-  ['it_mlg', '📰 IT Malang'],
-  ['it_mdn', '📰 IT Medan'],
-  ['it_bjm', '📰 IT Banjarmasin'],
-  ['it_plm', '📰 IT Palembang'],
-  ['it_lpg', '📰 IT Lampung'],
+  ['admin', 'Admin'], ['ga', 'GA Officer'], ['finance', 'Finance'],
+  ['marketing', 'Marketing'], ['chief_driver', 'Chief Driver'], ['ob', 'OB'],
+  ['security', 'Security'],
+  ['receptionist', 'Receptionist'], ['traineer', 'Traineer'], ['ga_hr', 'GA HR'],
+  ['content_creator', 'Content Creator'],
+  ['driver', 'Driver'],
+  ['it_sby', 'IT Surabaya'],
+  ['it_hu', 'IT Jakarta HO'],
+  ['it_jkt2', 'IT Jakarta 2'],
+  ['it_bdg', 'IT Bandung'],
+  ['it_smg', 'IT Semarang'],
+  ['it_mlg', 'IT Malang'],
+  ['it_mdn', 'IT Medan'],
+  ['it_bjm', 'IT Banjarmasin'],
+  ['it_plm', 'IT Palembang'],
+  ['it_lpg', 'IT Lampung'],
 ]
 const roleLabel = (r) => (ROLES.find((x) => x[0] === r) || [r, r])[1]
 
@@ -132,7 +144,7 @@ watch([search, filterRole, filterStatus, filterBranch], () => { page.value = 1 }
 watch(pageCount, (n) => { if (page.value > n) page.value = n })
 
 const COLUMNS = [
-  { key: 'select', label: '', width: '40px' },
+  { key: 'select', label: 'Pilih', srOnly: true, width: '40px' },
   { key: 'user', label: 'User (nama & login)' },
   { key: 'role', label: 'Role' },
   { key: 'team', label: 'Tim' },
@@ -207,9 +219,9 @@ async function save() {
     if (!body.id) delete body.id
     delete body.driver_profile
     const r = await api('/api/users/sync', { method: 'POST', body })
-    msg.value = '✅ ' + (r?.msg || 'User berhasil disimpan')
+    msg.value = (r?.msg || 'User berhasil disimpan'); noticeTone.value = 'success'
     showForm.value = false; load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { msg.value = e.message; noticeTone.value = 'error' }
   finally { busy.value = false }
 }
 
@@ -225,28 +237,27 @@ async function doResetPin() {
       method: 'POST',
       body: { username: resetPinData.value.username, new_pin: resetPinData.value.pin },
     })
-    msg.value = '✅ PIN berhasil direset'
+    msg.value = 'PIN berhasil direset'; noticeTone.value = 'success'
     showResetPin.value = false; load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { msg.value = e.message; noticeTone.value = 'error' }
   finally { busy.value = false }
 }
 
-function openDeleteConfirm(u) {
-  deleteTarget.value = u
-  showDeleteConfirm.value = true
-}
-
-async function doDelete() {
-  if (!deleteTarget.value) return
+async function deactivateUser(u) {
+  const ok = await ask(
+    `Nonaktifkan user ${u.username} (${u.full_name})? User tidak bisa login sampai diaktifkan kembali.`,
+    { title: 'Nonaktifkan user', confirmText: 'Ya, nonaktifkan', danger: true },
+  )
+  if (!ok) return
   busy.value = true; msg.value = ''
   try {
-    await api('/api/users/sync', { method: 'POST', body: { 
-      username: deleteTarget.value.username, full_name: deleteTarget.value.full_name, 
-      role: deleteTarget.value.role, is_active: false, team_name: deleteTarget.value.team_name || '' 
+    await api('/api/users/sync', { method: 'POST', body: {
+      username: u.username, full_name: u.full_name,
+      role: u.role, is_active: false, team_name: u.team_name || '',
     }})
-    msg.value = '✅ User dinonaktifkan'
-    showDeleteConfirm.value = false; deleteTarget.value = null; load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+    setNotice('User dinonaktifkan', 'success')
+    load()
+  } catch (e) { setNotice(e.message, 'error') }
   finally { busy.value = false }
 }
 
@@ -257,26 +268,36 @@ async function toggleUser(u) {
       username: u.username, full_name: u.full_name, role: u.role, 
       is_active: !u.is_active, team_name: u.team_name || '' 
     }})
-    msg.value = `✅ User ${u.username} ${u.is_active ? 'dinonaktifkan' : 'diaktifkan'}`
+    msg.value = `User ${u.username} ${u.is_active ? 'dinonaktifkan' : 'diaktifkan'}`; noticeTone.value = 'success'
     load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { msg.value = e.message; noticeTone.value = 'error' }
   finally { busy.value = false }
 }
 
-async function openAuditLog(u) {
-  auditLogUser.value = u
+async function loadAuditLog() {
+  const u = auditLogUser.value
+  if (!u) return
   auditLoading.value = true
-  showAuditLog.value = true
+  auditError.value = ''
   try {
-    const logs = await api('/api/audit-logs', { params: { user_name: u.username, limit: 50 } })
-    auditLogs.value = logs || []
-  } catch { auditLogs.value = [] }
-  finally { auditLoading.value = false }
+    auditLogs.value = await api('/api/audit-logs', {
+      params: { user_name: u.username, limit: 50 },
+    }) || []
+  } catch (e) {
+    auditLogs.value = []
+    auditError.value = e.message || 'Gagal memuat riwayat audit.'
+  } finally { auditLoading.value = false }
+}
+
+function openAuditLog(u) {
+  auditLogUser.value = u
+  showAuditLog.value = true
+  loadAuditLog()
 }
 
 // Bulk Actions
 function openBulkAction(action) {
-  if (!selectedCount.value) { msg.value = '⚠️ Pilih user terlebih dahulu'; return }
+  if (!selectedCount.value) { msg.value = 'Pilih user terlebih dahulu'; noticeTone.value = 'info'; return }
   bulkAction.value = action
   showBulkConfirm.value = true
 }
@@ -296,15 +317,15 @@ async function doBulkAction() {
       }
     })
     await Promise.all(promises)
-    msg.value = `✅ ${selectedCount.value} user berhasil diproses`
+    msg.value = `${selectedCount.value} user berhasil diproses`; noticeTone.value = 'success'
     selected.value = []; selectAll.value = false
     showBulkConfirm.value = false; load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { msg.value = e.message; noticeTone.value = 'error' }
   finally { bulkBusy.value = false }
 }
 
 function openBulkResetPin() {
-  if (!selectedCount.value) { msg.value = '⚠️ Pilih user terlebih dahulu'; return }
+  if (!selectedCount.value) { msg.value = 'Pilih user terlebih dahulu'; noticeTone.value = 'info'; return }
   bulkResetPinValue.value = ''
   showBulkResetPin.value = true
 }
@@ -316,10 +337,10 @@ async function doBulkResetPin() {
       api('/api/users/reset-pin', { method: 'POST', body: { username: u.username, new_pin: bulkResetPinValue.value } })
     )
     await Promise.all(promises)
-    msg.value = `✅ PIN ${selectedCount.value} user berhasil direset`
+    msg.value = `PIN ${selectedCount.value} user berhasil direset`; noticeTone.value = 'success'
     selected.value = []; selectAll.value = false
     showBulkResetPin.value = false; load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { msg.value = e.message; noticeTone.value = 'error' }
   finally { bulkBusy.value = false }
 }
 
@@ -342,40 +363,55 @@ onMounted(load)
 <template>
   <div>
     <!-- Header -->
-    <PageHeader icon="👥" title="Manajemen User" subtitle="Khusus Admin — pengelolaan akun & hak akses per peran (ISO/IEC 27001 · A.8.2)">
-      <button class="btn btn-primary" @click="openForm(null)">➕ Tambah User</button>
-      <button class="btn" @click="exportCsv" title="Export ke CSV">📥 Export</button>
+    <PageHeader icon="users" title="Manajemen User"
+                subtitle="Khusus Admin — pengelolaan akun & hak akses per peran (ISO/IEC 27001 · A.8.2)">
+      <button class="btn btn-primary" @click="openForm(null)">
+        <Icon name="plus" :size="16" /> Tambah User
+      </button>
+      <button class="btn" @click="exportCsv" title="Ekspor daftar user ke CSV">
+        <Icon name="download" :size="16" /> Ekspor CSV
+      </button>
     </PageHeader>
 
     <!-- Statistics -->
-    <div class="stat-grid" style="margin-bottom:16px;">
-      <StatCard icon="👥" label="Total User" :value="stats.total" color="#2563eb" />
-      <StatCard icon="🟢" label="Aktif" :value="stats.active" color="#059669" />
-      <StatCard icon="🔴" label="Nonaktif" :value="stats.inactive" color="#dc2626" />
-      <StatCard icon="🛡️" label="Admin" :value="stats.byRole.admin || 0" color="#7c3aed" />
-      <StatCard icon="🧾" label="GA" :value="stats.byRole.ga || 0" color="#0891b2" />
-      <StatCard icon="💰" label="Finance" :value="stats.byRole.finance || 0" color="#d97706" />
+    <div class="stat-grid user-stats" style="margin-bottom:16px;">
+      <StatCard icon="users" label="Total User" :value="stats.total" color="#2563eb" />
+      <StatCard icon="check-circle" label="Aktif" :value="stats.active" color="#059669" />
+      <StatCard icon="alert-triangle" label="Nonaktif" :value="stats.inactive" color="#dc2626" />
+      <StatCard icon="shield" label="Admin" :value="stats.byRole.admin || 0" color="#7c3aed" />
+      <StatCard icon="id-card" label="GA" :value="stats.byRole.ga || 0" color="#0891b2" />
+      <StatCard icon="credit-card" label="Finance" :value="stats.byRole.finance || 0" color="#d97706" />
     </div>
 
     <!-- Search & Filter -->
     <FilterBar :result-count="filteredUsers.length" unit="user" :show-reset="hasActiveFilter"
                @reset="resetFilters">
-      <input class="input" v-model="search" placeholder="🔍 Cari username atau nama..."
-             aria-label="Cari username atau nama" style="min-width:200px;flex:1;" />
-      <select class="select" v-model="filterRole" aria-label="Filter role" style="min-width:140px;">
-        <option value="">Semua Role</option>
-        <option v-for="r in ROLES" :key="r[0]" :value="r[0]">{{ r[1] }}</option>
-      </select>
-      <select class="select" v-model="filterStatus" aria-label="Filter status" style="min-width:120px;">
-        <option value="">Semua Status</option>
-        <option value="active">🟢 Aktif</option>
-        <option value="inactive">🔴 Nonaktif</option>
-      </select>
-      <select class="select" v-model="filterBranch" aria-label="Filter cabang"
-              style="min-width:140px;" v-if="branches.length">
-        <option value="">Semua Cabang</option>
-        <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }}</option>
-      </select>
+      <label class="filter-field" style="flex:1;min-width:200px;">
+        <span class="filter-label">Cari user</span>
+        <input class="input" v-model="search" placeholder="Username atau nama…" />
+      </label>
+      <label class="filter-field" style="min-width:150px;">
+        <span class="filter-label">Role</span>
+        <select class="select" v-model="filterRole">
+          <option value="">Semua role</option>
+          <option v-for="r in ROLES" :key="r[0]" :value="r[0]">{{ r[1] }}</option>
+        </select>
+      </label>
+      <label class="filter-field" style="min-width:130px;">
+        <span class="filter-label">Status</span>
+        <select class="select" v-model="filterStatus">
+          <option value="">Semua status</option>
+          <option value="active">Aktif</option>
+          <option value="inactive">Nonaktif</option>
+        </select>
+      </label>
+      <label v-if="branches.length" class="filter-field" style="min-width:150px;">
+        <span class="filter-label">Cabang</span>
+        <select class="select" v-model="filterBranch">
+          <option value="">Semua cabang</option>
+          <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.name }}</option>
+        </select>
+      </label>
       <template #meta>
         <button class="btn btn-sm" type="button" :disabled="!filteredUsers.length"
                 @click="selectAll = !selectAll; toggleSelectAll()">
@@ -388,16 +424,24 @@ onMounted(load)
     <div v-if="selectedCount" class="card card-pad" style="margin-bottom:16px;background:var(--info-bg, #eff6ff);">
       <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;">
         <span class="badge badge-blue">{{ selectedCount }} dipilih</span>
-        <button class="btn btn-sm" @click="openBulkAction('activate')">🟢 Aktifkan</button>
-        <button class="btn btn-sm" @click="openBulkAction('deactivate')">🔴 Nonaktifkan</button>
-        <button class="btn btn-sm" @click="openBulkResetPin">🔑 Reset PIN</button>
-        <div class="spacer"></div>
-        <button class="btn btn-sm" @click="selected = []; selectAll = false">✕ Batal Pilih</button>
+        <button class="btn btn-sm" @click="openBulkAction('activate')">
+          <Icon name="check-circle" :size="14" /> Aktifkan
+        </button>
+        <button class="btn btn-sm" @click="openBulkAction('deactivate')">
+          <Icon name="power" :size="14" /> Nonaktifkan
+        </button>
+        <button class="btn btn-sm" @click="openBulkResetPin">
+          <Icon name="key" :size="14" /> Reset PIN
+        </button>
+        <button class="btn btn-sm" style="margin-left:auto;"
+                @click="selected = []; selectAll = false">
+          <Icon name="x" :size="14" /> Batal pilih
+        </button>
       </div>
     </div>
 
     <!-- Message -->
-    <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : msg.startsWith('❌') ? 'alert-error' : 'alert-info'"
+    <div v-if="msg" class="alert" :class="`alert-${noticeTone || 'info'}`"
          style="margin-bottom:16px;" role="status" aria-live="polite">
       {{ msg }}
     </div>
@@ -429,31 +473,47 @@ onMounted(load)
           <template v-if="isDriverRole(u.role)">
             <template v-if="driverProfile(u)">
               <b>{{ driverProfile(u).nopol || 'Tanpa kendaraan' }}</b>
-              <div class="muted" style="font-size:11px;">{{ driverProfile(u).vehicle_type }} · 🔗 terhubung</div>
+              <div class="muted" style="font-size:11px;">
+                {{ driverProfile(u).vehicle_type || 'Tanpa tipe' }} ·
+                <Icon name="link" :size="11" /> terhubung
+              </div>
             </template>
-            <StatusBadge v-else tone="danger" label="⚠ Belum terhubung"
+            <StatusBadge v-else tone="danger" label="Belum terhubung"
                          title="Simpan ulang akun ini agar profil driver dibuat otomatis" />
           </template>
           <span v-else class="muted">—</span>
         </template>
         <template #cell-status="{ row: u }">
-          <StatusBadge :tone="u.is_active ? 'success' : 'danger'"
-                       :icon="u.is_active ? '🟢' : '🔴'"
+          <StatusBadge :tone="u.is_active ? 'success' : 'danger'" dot
                        :label="u.is_active ? 'Aktif' : 'Nonaktif'" />
         </template>
         <template #cell-last="{ row: u }">
-          <span class="muted" style="font-size:12px;">{{ u.last_login ? new Date(u.last_login).toLocaleString('id-ID') : '—' }}</span>
-        </template>
-        <template #cell-actions="{ row: u }">
-          <span style="white-space:nowrap;">
-            <button class="btn btn-sm" :disabled="busy" @click="openForm(u)" title="✏️ Edit">✏️</button>
-            <button class="btn btn-sm" :disabled="busy" @click="toggleUser(u)" :title="u.is_active ? '🚫 Nonaktifkan' : '🟢 Aktifkan'">{{ u.is_active ? '🚫' : '🟢' }}</button>
-            <button class="btn btn-sm" :disabled="busy" @click="openResetPin(u)" title="🔑 Reset PIN">🔑</button>
-            <button class="btn btn-sm" :disabled="busy" @click="openAuditLog(u)" title="📝 Audit Log">📝</button>
-            <button class="btn btn-sm btn-danger" :disabled="busy" @click="openDeleteConfirm(u)" title="🗑 Nonaktifkan">🗑</button>
+          <span class="muted tnum" style="font-size:12px;">
+            {{ u.last_login ? new Date(u.last_login).toLocaleString('id-ID') : '—' }}
           </span>
         </template>
-        <template #empty>Tidak ada user ditemukan.</template>
+        <template #cell-actions="{ row: u }">
+          <span class="row-actions">
+            <button class="btn btn-sm" :disabled="busy" @click="openForm(u)">Ubah</button>
+            <button class="btn btn-sm" :disabled="busy" @click="openResetPin(u)">Reset PIN</button>
+            <RowMenu label="Aksi lain user">
+              <button class="row-menu-item" type="button" @click="openAuditLog(u)">
+                <Icon name="history" :size="14" /> Riwayat audit
+              </button>
+              <button v-if="u.is_active" class="row-menu-item danger" type="button"
+                      :disabled="busy" @click="deactivateUser(u)">
+                <Icon name="power" :size="14" /> Nonaktifkan user
+              </button>
+              <button v-else class="row-menu-item" type="button" :disabled="busy" @click="toggleUser(u)">
+                <Icon name="check-circle" :size="14" /> Aktifkan user
+              </button>
+            </RowMenu>
+          </span>
+        </template>
+        <template #empty>
+          <EmptyState icon="users" message="Tidak ada user ditemukan"
+                      hint="Ubah kata pencarian atau reset filter untuk melihat akun lain." />
+        </template>
         <template #footer>
           Centang beberapa baris untuk aksi massal (aktifkan, nonaktifkan, reset PIN).
         </template>
@@ -461,7 +521,7 @@ onMounted(load)
     </div>
 
     <!-- Modal: Add/Edit User -->
-    <Modal v-if="showForm" :title="form.username ? '✏️ Edit User' : '➕ Tambah User'" @close="showForm = false">
+    <Modal v-if="showForm" :title="form.username ? 'Ubah user' : 'Tambah user'" @close="showForm = false">
       <div class="form-grid">
         <FormField label="Username" required field-id="user-username" :hint="usernameHint">
           <template #default="{ id, describedby }">
@@ -510,40 +570,42 @@ onMounted(load)
         </FormField>
         <FormField label="Status" field-id="user-active">
           <template #default="{ id }">
-            <select :id="id" class="select" v-model="form.is_active"><option :value="true">🟢 Aktif</option><option :value="false">🔴 Nonaktif</option></select>
+            <select :id="id" class="select" v-model="form.is_active"><option :value="true">Aktif</option><option :value="false">Nonaktif</option></select>
           </template>
         </FormField>
       </div>
       <div class="row" style="justify-content:flex-end;margin-top:12px;gap:8px;">
         <button class="btn" @click="showForm = false">Batal</button>
-        <button class="btn btn-primary" :disabled="busy || !form.username || !form.full_name || (!!form.pin && form.pin.length !== 6)" @click="save">💾 Simpan</button>
+        <button class="btn btn-primary"
+                :disabled="busy || !form.username || !form.full_name || (!!form.pin && form.pin.length !== 6)"
+                @click="save">
+          <Icon name="save" :size="16" /> Simpan
+        </button>
       </div>
     </Modal>
 
     <!-- Modal: Reset PIN -->
-    <Modal v-if="showResetPin" title="🔑 Reset PIN" @close="showResetPin = false">
-      <p class="muted" style="font-size:12px;margin-bottom:10px;">User: <b style="color:var(--text);">{{ resetPinData.username }}</b></p>
-      <div class="field"><label>PIN baru (6 digit)</label>
-        <input class="input" v-model="resetPinData.pin" maxlength="6" inputmode="numeric" placeholder="6 digit, bukan 123456" />
-      </div>
+    <Modal v-if="showResetPin" title="Reset PIN" @close="showResetPin = false">
+      <p class="muted" style="font-size:12px;margin-bottom:10px;">
+        User: <b style="color:var(--text);">{{ resetPinData.username }}</b>
+      </p>
+      <FormField label="PIN baru (6 digit)" field-id="reset-pin">
+        <template #default="{ id }">
+          <input :id="id" class="input" v-model="resetPinData.pin" maxlength="6"
+                 inputmode="numeric" placeholder="6 digit, bukan 123456" />
+        </template>
+      </FormField>
       <div class="row" style="justify-content:flex-end;margin-top:12px;gap:8px;">
         <button class="btn" @click="showResetPin = false">Batal</button>
-        <button class="btn btn-primary" :disabled="busy || resetPinData.pin.length !== 6" @click="doResetPin">🔑 Reset</button>
-      </div>
-    </Modal>
-
-    <!-- Modal: Delete Confirm -->
-    <Modal v-if="showDeleteConfirm" title="🗑 Nonaktifkan User" @close="showDeleteConfirm = false; deleteTarget = null">
-      <p style="margin:0 0 12px;">Yakin ingin menonaktifkan user <b>{{ deleteTarget?.username }}</b> ({{ deleteTarget?.full_name }})?</p>
-      <p class="muted" style="font-size:12px;">User akan dinonaktifkan dan tidak bisa login.</p>
-      <div class="row" style="justify-content:flex-end;margin-top:12px;gap:8px;">
-        <button class="btn" @click="showDeleteConfirm = false; deleteTarget = null">Batal</button>
-        <button class="btn btn-danger" :disabled="busy" @click="doDelete">🗑 Nonaktifkan</button>
+        <button class="btn btn-primary" :disabled="busy || resetPinData.pin.length !== 6"
+                @click="doResetPin">
+          <Icon name="key" :size="16" /> Reset PIN
+        </button>
       </div>
     </Modal>
 
     <!-- Modal: Bulk Action Confirm -->
-    <Modal v-if="showBulkConfirm" :title="bulkAction === 'activate' ? '🟢 Aktifkan User' : '🔴 Nonaktifkan User'" @close="showBulkConfirm = false">
+    <Modal v-if="showBulkConfirm" :title="bulkAction === 'activate' ? 'Aktifkan user' : 'Nonaktifkan user'" @close="showBulkConfirm = false">
       <p style="margin:0 0 12px;">Yakin ingin {{ bulkAction === 'activate' ? 'mengaktifkan' : 'menonaktifkan' }} <b>{{ selectedCount }} user</b>?</p>
       <ul style="margin:0 0 12px;padding-left:18px;font-size:13px;">
         <li v-for="u in selectedUsers.slice(0, 10)" :key="u.id">{{ u.username }} — {{ u.full_name }}</li>
@@ -556,41 +618,63 @@ onMounted(load)
     </Modal>
 
     <!-- Modal: Bulk Reset PIN -->
-    <Modal v-if="showBulkResetPin" title="🔑 Reset PIN Massal" @close="showBulkResetPin = false">
+    <Modal v-if="showBulkResetPin" title="Reset PIN massal" @close="showBulkResetPin = false">
       <p style="margin:0 0 12px;">Reset PIN <b>{{ selectedCount }} user</b> ke PIN yang sama.</p>
-      <div class="field"><label>PIN baru (6 digit)</label>
-        <input class="input" v-model="bulkResetPinValue" maxlength="6" inputmode="numeric" placeholder="6 digit, bukan 123456" />
-      </div>
+      <FormField label="PIN baru (6 digit)" field-id="bulk-reset-pin">
+        <template #default="{ id }">
+          <input :id="id" class="input" v-model="bulkResetPinValue" maxlength="6"
+                 inputmode="numeric" placeholder="6 digit, bukan 123456" />
+        </template>
+      </FormField>
       <div class="row" style="justify-content:flex-end;margin-top:12px;gap:8px;">
         <button class="btn" @click="showBulkResetPin = false">Batal</button>
-        <button class="btn btn-primary" :disabled="bulkBusy || bulkResetPinValue.length !== 6" @click="doBulkResetPin">🔑 Reset Semua</button>
+        <button class="btn btn-primary" :disabled="bulkBusy || bulkResetPinValue.length !== 6"
+                @click="doBulkResetPin">
+          <Icon name="key" :size="16" /> Reset semua
+        </button>
       </div>
     </Modal>
 
     <!-- Modal: Audit Log -->
-    <Modal v-if="showAuditLog" :title="'📝 Audit Log — ' + (auditLogUser?.username || '')" @close="showAuditLog = false" style="max-width:700px;">
-      <div v-if="auditLoading" class="empty skeleton" style="padding:16px;">⏳ Memuat log…</div>
-      <div v-else-if="!auditLogs.length" class="empty" style="padding:16px;">Tidak ada log aktivitas.</div>
+    <Modal v-if="showAuditLog" :title="'Riwayat audit — ' + (auditLogUser?.username || '')"
+           @close="showAuditLog = false" wide>
+      <LoadingState v-if="auditLoading" :rows="3" label="Memuat riwayat audit…" />
+      <ErrorState v-else-if="auditError" :message="auditError" @retry="loadAuditLog" />
+      <EmptyState v-else-if="!auditLogs.length" icon="history"
+                  message="Belum ada aktivitas" hint="Aksi user ini akan tercatat di sini." />
       <div v-else class="table-wrap" style="max-height:400px;overflow-y:auto;">
         <table class="tbl" style="font-size:12px;">
           <thead><tr><th>Waktu</th><th>Aksi</th><th>Detail</th></tr></thead>
           <tbody>
             <tr v-for="log in auditLogs" :key="log.id">
-              <td class="muted" style="white-space:nowrap;">{{ new Date(log.created_at).toLocaleString('id-ID') }}</td>
+              <td class="muted tnum" style="white-space:nowrap;">
+                {{ new Date(log.created_at).toLocaleString('id-ID') }}
+              </td>
               <td><span class="badge badge-blue">{{ log.action }}</span></td>
-              <td style="font-size:11px;max-width:300px;overflow:hidden;text-overflow:ellipsis;">{{ log.new_data ? JSON.stringify(log.new_data) : '—' }}</td>
+              <td style="font-size:11px;max-width:300px;overflow:hidden;text-overflow:ellipsis;">
+                {{ log.new_data ? JSON.stringify(log.new_data) : '—' }}
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
     </Modal>
+
+    <ConfirmDialog ref="confirmRef" />
   </div>
 </template>
 
 <style scoped>
-.row { display: flex; flex-wrap: wrap; }
-.grow { flex: 1; min-width: 200px; }
-.spacer { flex: 1; }
-.select { padding: 6px 10px; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; background: var(--card, #fff); color: var(--text, #0f172a); font-size: 13px; }
-.input { padding: 6px 10px; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; background: var(--card, #fff); color: var(--text, #0f172a); font-size: 13px; }
+.filter-field { display: flex; flex-direction: column; gap: 3px; }
+.filter-label { font-size: 10.5px; font-weight: 600; color: var(--text-3); }
+.row-actions { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* Enam kartu: tiga kolom di layar lebar agar tidak menyisakan satu kartu
+   menggantung di baris kedua. */
+.user-stats { grid-template-columns: repeat(3, minmax(160px, 1fr)); }
+@media (max-width: 900px) {
+  .user-stats { grid-template-columns: repeat(2, minmax(150px, 1fr)); }
+}
+@media (max-width: 520px) {
+  .user-stats { grid-template-columns: 1fr; }
+}
 </style>

@@ -1,11 +1,12 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRealtimeStore } from '../stores/realtime'
+import Icon from './Icon.vue'
 
 const rt = useRealtimeStore()
 const open = ref(false)
 
-const ICON = { new_claim: '🚛', new_trip_report: '🗺️', appointment_update: '📅', water_purchase_new: '💧', overtime_new: '⏰', agenda_reminder: '📅' }
+const ICON = { new_claim: 'truck', new_trip_report: 'map', appointment_update: 'calendar', water_purchase_new: 'droplet', overtime_new: 'clock', agenda_reminder: 'calendar' }
 const TYPE_BADGE = {
   new_claim: 'badge-amber', new_trip_report: 'badge-blue', appointment_update: 'badge-purple', water_purchase_new: 'badge-cyan', overtime_new: 'badge-purple', agenda_reminder: 'badge-purple',
 }
@@ -23,17 +24,17 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocKey))
 <template>
   <div class="bell-wrap">
     <button class="btn-icon" title="Notifikasi realtime" aria-label="Notifikasi realtime" aria-haspopup="dialog" :aria-expanded="open" @click="toggle">
-      🔔
+      <Icon name="bell" :size="18" />
       <span v-if="rt.unread" class="bell-badge">{{ rt.unread > 9 ? '9+' : rt.unread }}</span>
     </button>
     <div v-if="open" class="bell-panel" role="dialog" aria-label="Notifikasi realtime" @click.stop>
       <div class="bell-head row">
         <b>Notifikasi Realtime</b>
-        <span class="muted" style="font-size:11px;">{{ rt.connected ? '⚡ terhubung' : '🔴 putus' }}</span>
+        <span class="muted" style="font-size:11px;">{{ rt.connected ? 'Terhubung' : 'Putus' }}</span>
       </div>
       <div v-if="!rt.items.length" class="empty" style="padding:16px;">Belum ada notifikasi.</div>
       <div v-for="it in rt.items" :key="it.id" class="bell-item">
-        <span class="bell-ico">{{ ICON[it.type] || '🔔' }}</span>
+        <span class="bell-ico"><Icon :name="ICON[it.type] || 'bell'" :size="18" /></span>
         <div class="grow">
           <div style="font-size:12px;">{{ it.text }}</div>
           <div class="muted" style="font-size:10px;">{{ it.at }}</div>
@@ -52,7 +53,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocKey))
 .bell-head { padding: 12px 14px; border-bottom: 1px solid var(--border, #e2e8f0); align-items: center; }
 .bell-item { display: flex; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border, #e2e8f0); align-items: flex-start; }
 .bell-item:last-child { border-bottom: none; }
-.bell-ico { font-size: 16px; }
+.bell-ico { color: var(--text-3); display: flex; flex: none; }
 .bell-scrim { position: fixed; inset: 0; z-index: 1490; }
 @media (max-width: 640px) { .bell-panel { position: fixed; left: 12px; right: 12px; top: 64px; width: auto; } }
 </style>

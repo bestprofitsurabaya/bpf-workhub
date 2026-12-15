@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref } from 'vue'
+import Icon from './Icon.vue'
 
 defineProps({ title: { type: String, default: '' }, wide: { type: Boolean, default: false } })
 const emit = defineEmits(['close'])
@@ -39,7 +40,9 @@ onBeforeUnmount(() => {
     <div ref="boxRef" class="modal-box" :class="{ 'modal-wide': wide }">
       <div class="row" style="justify-content:space-between;margin-bottom:10px;">
         <h3 style="margin:0;">{{ title }}</h3>
-        <button ref="closeBtn" class="btn-icon" aria-label="Tutup" title="Tutup (Esc)" @click="close">✕</button>
+        <button ref="closeBtn" class="btn-icon" aria-label="Tutup" title="Tutup (Esc)" @click="close">
+          <Icon name="x" :size="16" />
+        </button>
       </div>
       <slot />
     </div>

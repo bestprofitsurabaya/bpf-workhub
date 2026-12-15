@@ -60,7 +60,7 @@ describe('UsersView', () => {
   it('reset filter mengembalikan seluruh user', async () => {
     const w = await mountView()
     const statusSelect = w.findAll('select').find((s) =>
-      s.findAll('option').some((o) => o.text().includes('Semua Status')))
+      s.findAll('option').some((o) => o.text() === 'Semua status'))
     await statusSelect.setValue('inactive')
     await flushPromises()
     expect(w.text()).not.toContain('GA Satu')
@@ -95,30 +95,32 @@ describe('UsersView', () => {
     }
   })
 
-  it('toggle aktif TIDAK mengirim field pin (PIN user dipertahankan)', async () => {
+  it('aktifkan user dari menu baris TIDAK mengirim field pin', async () => {
     const w = await mountView()
-    const rows = w.findAll('tbody tr')
-    const firstRow = rows[0]
-    const toggleBtn = firstRow.findAll('button').find(b => b.text() === '🚫')
-    expect(toggleBtn).toBeTruthy()
-    await toggleBtn.trigger('click')
+    const inactiveRow = w.findAll('tbody tr')[1] // fin1 — nonaktif
+    const activateBtn = inactiveRow.findAll('button')
+      .find((b) => b.text() === 'Aktifkan user')
+    expect(activateBtn).toBeTruthy()
+    await activateBtn.trigger('click')
     await flushPromises()
     const call = apiMock.mock.calls.find((c) => c[0] === '/api/users/sync')
     expect(call).toBeTruthy()
     const body = call[1].body
-    expect(body.is_active).toBe(false)
+    expect(body.is_active).toBe(true)
     expect('pin' in body).toBe(false)
   })
 
-  it('hapus user TIDAK mengirim field pin dan menonaktifkan user', async () => {
+  it('nonaktifkan user meminta konfirmasi dan tidak mengirim field pin', async () => {
     const w = await mountView()
-    const rows = w.findAll('tbody tr')
-    const firstRow = rows[0]
-    const deleteBtn = firstRow.findAll('button').find(b => b.text() === '🗑')
-    expect(deleteBtn).toBeTruthy()
-    await deleteBtn.trigger('click')
+    const firstRow = w.findAll('tbody tr')[0]
+    const deactivateBtn = firstRow.findAll('button')
+      .find((b) => b.text() === 'Nonaktifkan user')
+    expect(deactivateBtn).toBeTruthy()
+    await deactivateBtn.trigger('click')
     await flushPromises()
-    const confirmBtn = w.findAll('button').find(b => b.text().includes('Nonaktifkan'))
+    expect(w.find('[role="dialog"]').exists()).toBe(true)
+    const confirmBtn = w.findAll('button')
+      .find(b => b.text().includes('Ya, nonaktifkan'))
     expect(confirmBtn).toBeTruthy()
     await confirmBtn.trigger('click')
     await flushPromises()
@@ -130,7 +132,7 @@ describe('UsersView', () => {
   it('edit user: username bisa diganti, simpan mengirim id & branch_code', async () => {
     const w = await mountView()
     const rows = w.findAll('tbody tr')
-    const editBtn = rows[0].findAll('button').find(b => b.text() === '✏️')
+    const editBtn = rows[0].findAll('button').find(b => b.text() === 'Ubah')
     expect(editBtn).toBeTruthy()
     await editBtn.trigger('click')
     await flushPromises()
@@ -169,7 +171,7 @@ describe('UsersView', () => {
     // (select role di MODAL = yang punya opsi role tapi bukan filter 'Semua Role')
     const roleSelect = w.findAll('select').find(s => {
       const opts = s.findAll('option').map(o => o.text())
-      return opts.includes('🚰 OB') && !opts.some(t => t.includes('Semua Role'))
+      return opts.includes('OB') && !opts.some(t => t.includes('Semua role'))
     })
     await roleSelect.setValue('ob')
     await flushPromises()
@@ -219,4 +221,25 @@ describe('UsersView', () => {
     expect(call[1].body.username).toBe('new_user')
     expect(call[1].body.pin).toBe('246810')
   })
+
+  it('riwayat audit gagal menampilkan ErrorState dan bisa dicoba lagi', async () => {
+    const w = await mountView()
+    apiMock.mockImplementation((path) => {
+      if (path === '/api/audit-logs') return Promise.reject(new Error('Audit tidak tersedia'))
+      return Promise.resolve([])
+    })
+    const firstRow = w.findAll('tbody tr')[0]
+    const auditBtn = firstRow.findAll('button').find((b) => b.text() === 'Riwayat audit')
+    expect(auditBtn).toBeTruthy()
+    await auditBtn.trigger('click')
+    await flushPromises()
+    expect(w.find('[role="dialog"]').text()).toContain('Audit tidak tersedia')
+    apiMock.mockClear()
+    const retry = w.findAll('[role="dialog"] button').find((b) => b.text().includes('Coba lagi'))
+    expect(retry).toBeTruthy()
+    await retry.trigger('click')
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledWith('/api/audit-logs', expect.anything())
+  })
+
 })

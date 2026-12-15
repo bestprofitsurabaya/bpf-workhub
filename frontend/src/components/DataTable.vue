@@ -38,7 +38,7 @@ function keyFor(row, index) {
     <div v-else-if="error"><ErrorState :message="error" @retry="$emit('retry')" /></div>
     <template v-else>
       <div class="table-wrap">
-        <table :class="tableClass">
+        <table :class="[tableClass, { 'is-empty': !rows.length }]">
           <caption v-if="caption" class="sr-only">{{ caption }}</caption>
           <thead>
             <tr>

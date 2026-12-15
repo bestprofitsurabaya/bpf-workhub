@@ -32,9 +32,10 @@ const confirmYes = async (w) => {
   await flushPromises()
 }
 
-async function mountView({ tab = '', scope = 'operational' } = {}) {
+async function mountView({ tab = '', scope = 'operational', failPaths = [] } = {}) {
   routerMock.query = tab ? { tab } : {}
   apiMock.mockImplementation((path) => {
+    if (failPaths.includes(path)) return Promise.reject(new Error('Server sedang sibuk'))
     if (path === '/api/drivers') return Promise.resolve(DRIVERS)
     if (path === '/api/vehicles') return Promise.resolve(VEHICLES)
     if (path === '/api/bbm_types') return Promise.resolve(BBMS)
@@ -280,4 +281,102 @@ describe('SettingsView', () => {
     expect(put).toBeTruthy()
     expect(put[1].body).toEqual({ enabled: true })
   })
+
+  it('Task 7: tab memakai role tablist/tab/tabpanel dan satu tab aktif', async () => {
+    const w = await mountView({ tab: 'voucher' })
+    expect(w.find('[role="tablist"]').exists()).toBe(true)
+    const tabs = w.findAll('[role="tab"]')
+    expect(tabs).toHaveLength(8)
+    expect(w.findAll('[role="tab"][aria-selected="true"]')).toHaveLength(1)
+    expect(w.findAll('[role="tab"][aria-selected="true"]')[0].text()).toContain('Voucher')
+    const panel = w.find('[role="tabpanel"]')
+    expect(panel.exists()).toBe(true)
+    expect(panel.attributes('aria-labelledby')).toBe('tab-voucher')
+    expect(panel.attributes('id')).toBe('panel-voucher')
+    w.unmount()
+  })
+
+  it('Task 7: panah kanan memindahkan pilihan ke tab berikutnya', async () => {
+    const w = await mountView({ tab: 'master' })
+    const first = w.findAll('[role="tab"]')[0]
+    expect(first.attributes('aria-selected')).toBe('true')
+    await first.trigger('keydown', { key: 'ArrowRight' })
+    await flushPromises()
+    const tabs = w.findAll('[role="tab"]')
+    expect(tabs[1].attributes('aria-selected')).toBe('true')
+    expect(routerMock.replace).toHaveBeenCalledWith({ query: { tab: 'air' } })
+    w.unmount()
+  })
+
+  it('Task 7: panel pengaturan tidak menampilkan emoji sebagai ikon', async () => {
+    for (const tab of ['master', 'air', 'voucher', 'sheetsync', 'cabang', 'branding', 'lainnya']) {
+      const w = await mountView({ tab })
+      expect(w.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2705}\u{274C}\u{26A0}\u{FE0F}]/u)
+      w.unmount()
+    }
+  })
+
+  it('Task 7: switch memakai label Aktif/Nonaktif dan aria-checked', async () => {
+    waterEditEnabled = true
+    const w = await mountView({ tab: 'air' })
+    const toggle = w.find('.water-toggle input[type="checkbox"]')
+    expect(toggle.attributes('role')).toBe('switch')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(w.find('.slider-label').text()).toBe('Aktif')
+    w.unmount()
+    waterEditEnabled = false
+  })
+
+
+  it('Task 8: tabel gagal menampilkan ErrorState dan Coba lagi memuat ulang', async () => {
+    const w = await mountView({ tab: 'cabang', failPaths: ['/api/admin/doc-sequences'] })
+    const failed = w.findAll('.data-table').find((t) => t.text().includes('Server sedang sibuk'))
+    expect(failed).toBeTruthy()
+    const retry = failed.findAll('button').find((b) => b.text().includes('Coba lagi'))
+    expect(retry).toBeTruthy()
+    apiMock.mockClear()
+    await retry.trigger('click')
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledWith('/api/admin/doc-sequences')
+    w.unmount()
+  })
+
+  it('Task 8: semua input punya label terhubung atau aria-label', async () => {
+    for (const tab of ['air', 'receptionist-realtime', 'lainnya']) {
+      const w = await mountView({ tab })
+      for (const input of w.findAll('input')) {
+        const id = input.attributes('id')
+        const hasFor = id && w.find(`label[for="${id}"]`).exists()
+        const wrapped = !!input.element.closest('label')
+        const aria = !!input.attributes('aria-label')
+        expect(hasFor || wrapped || aria, `${tab}: ${input.html()}`).toBe(true)
+      }
+      w.unmount()
+    }
+  })
+
+  it('Task 8: form modal cabang dan kendaraan memakai FormField berlabel', async () => {
+    const w = await mountView({ tab: 'cabang' })
+    await w.findAll('button').find((b) => b.text().includes('Tambah Cabang')).trigger('click')
+    await flushPromises()
+    for (const input of w.findAll('[role="dialog"] input')) {
+      const id = input.attributes('id')
+      const hasFor = id && w.find(`label[for="${id}"]`).exists()
+      const wrapped = !!input.element.closest('label')
+      expect(hasFor || wrapped, input.html()).toBe(true)
+    }
+    await w.find('[role="dialog"] button[aria-label="Tutup"]').trigger('click')
+    w.unmount()
+
+    const w2 = await mountView()
+    await w2.findAll('button').find((b) => b.text().includes('Tambah Kendaraan')).trigger('click')
+    await flushPromises()
+    for (const input of w2.findAll('[role="dialog"] input')) {
+      const id = input.attributes('id')
+      expect(id, input.html()).toBeTruthy()
+      expect(w2.find(`label[for="${id}"]`).exists(), `label untuk ${id}`).toBe(true)
+    }
+    w2.unmount()
+  })
+
 })

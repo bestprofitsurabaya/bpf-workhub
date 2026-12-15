@@ -56,6 +56,11 @@ export const ROLE_META = {
   it_lpg:       { label: 'IT Lampung',   home: '/it/inventory',           color: '#0891b2', icon: '📦' },
 }
 
+/** Beranda per peran — satu sumber untuk guard, login, dan fallback. */
+export function homePath(role) {
+  return ROLE_META[role]?.home || '/login'
+}
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     ready: false,

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
@@ -44,7 +44,7 @@ async function mountLayout({ role = 'admin', userName = 'admin', isHo = true, pa
   const router = makeRouter()
   await router.push(path)
   await router.isReady()
-  const w = mount(AppLayout, { global: { plugins: [pinia, router] } })
+  const w = mount(AppLayout, { attachTo: document.body, global: { plugins: [pinia, router] } })
   await flushPromises()
   return { w, router }
 }
@@ -151,7 +151,7 @@ describe('AppLayout — P1 navigasi', () => {
     const { w, router } = await mountLayout({ path: '/settings' })
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
     await flushPromises()
-    const input = w.find('.search-input')
+    const input = w.find('#menu-search')
     expect(input.exists()).toBe(true)
     await input.setValue('kasbon')
     expect(w.findAll('.search-item').length).toBe(1)
@@ -159,7 +159,7 @@ describe('AppLayout — P1 navigasi', () => {
     await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/cash')
-    expect(w.find('.search-overlay').exists()).toBe(false)
+    expect(w.find('#menu-search').exists()).toBe(false)
     w.unmount()
   })
 
@@ -261,4 +261,81 @@ describe('AppLayout — P1 navigasi', () => {
     expect(itNav).not.toContain('Matriks Akses')
     itUser.w.unmount()
   })
+
+  // Batch 1 — shell: ikon garis, heading sentence case, dan struktur navigasi.
+  it('sidebar memakai ikon garis, heading h2, dan status lencana', async () => {
+    const { w } = await mountLayout({ userName: 'admin', isHo: true })
+    const links = w.findAll('.side-nav a')
+    expect(links.length).toBeGreaterThan(20)
+    for (const a of links) expect(a.find('svg.icon').exists()).toBe(true)
+    expect(w.findAll('.side-nav .nav-sec').every((h) => h.element.tagName === 'H2')).toBe(true)
+    expect(w.find('nav[aria-label="Menu utama"]').exists()).toBe(true)
+    expect(w.findAll('.side-nav section[aria-labelledby]').length).toBeGreaterThan(0)
+    const badge = w.findAll('.side-nav .status-badge').map((b) => b.text())
+    expect(badge.join(' ')).toContain('3')
+    w.unmount()
+  })
+
+  it('tidak memakai emoji sebagai ikon di kerangka', async () => {
+    const { w } = await mountLayout({ userName: 'admin', isHo: true })
+    const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u
+    expect(w.find('.side-nav').text()).not.toMatch(emoji)
+    expect(w.find('.sidebar .user-card').text()).not.toMatch(emoji)
+    expect(w.find('.topbar').text()).not.toMatch(emoji)
+    w.unmount()
+  })
+
+  it('pencarian menu adalah dialog dengan listbox dan keadaan kosong', async () => {
+    const { w } = await mountLayout({ path: '/settings' })
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
+    await flushPromises()
+    const dialog = w.find('[role="dialog"]')
+    expect(dialog.attributes('aria-label')).toBe('Cari menu')
+    const input = w.find('#menu-search')
+    expect(input.attributes('role')).toBe('combobox')
+    expect(input.attributes('aria-controls')).toBe('menu-results')
+    const list = w.find('#menu-results[role="listbox"]')
+    expect(list.exists()).toBe(true)
+    const options = w.findAll('[role="option"]')
+    expect(options.length).toBeGreaterThan(0)
+    expect(options[0].attributes('aria-selected')).toBe('true')
+    await input.setValue('zzz-tidak-ada')
+    expect(w.text()).toContain('Menu tidak ditemukan')
+    expect(w.find('.modal-box .icon[data-icon="search"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('drawer ponsel: inert saat tertutup, fokus pindah, Escape menutup', async () => {
+    const mql = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    vi.spyOn(window, 'matchMedia').mockReturnValue(mql)
+    const { w } = await mountLayout({ path: '/settings' })
+    const sidebar = w.find('#app-sidebar')
+    const burger = w.find('.burger')
+    expect(sidebar.attributes('aria-hidden')).toBe('true')
+    expect(burger.attributes('aria-expanded')).toBe('false')
+    expect(burger.attributes('aria-controls')).toBe('app-sidebar')
+
+    await burger.trigger('click')
+    await flushPromises()
+    expect(sidebar.attributes('aria-hidden')).toBeUndefined()
+    expect(burger.attributes('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(w.find('.side-nav a').element)
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(sidebar.classes()).not.toContain('open')
+    expect(document.activeElement).toBe(burger.element)
+    w.unmount()
+  })
+
+  it('logout meminta konfirmasi sebelum keluar', async () => {
+    const { w } = await mountLayout({ path: '/settings' })
+    await w.find('button[aria-label="Keluar"]').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('Keluar dari WorkHub?')
+    expect(w.findAll('button').some((b) => b.text() === 'Keluar')).toBe(true)
+    w.unmount()
+  })
+
+  afterEach(() => { vi.restoreAllMocks() })
 })

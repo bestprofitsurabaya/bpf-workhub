@@ -1,8 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { useAuthStore, ROLE_META } from '../stores/auth'
+import { useAuthStore, homePath } from '../stores/auth'
 import { identity } from '../stores/identity'
+import Icon from '../components/Icon.vue'
+import FormField from '../components/FormField.vue'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -38,7 +40,7 @@ async function submit() {
     }
     const target = route.query.next && route.query.next.startsWith('/app/')
       ? route.query.next
-      : (ROLE_META[d.user.role]?.home || '/dashboard')
+      : homePath(d.user.role)
     router.push(target)
   } catch (e) {
     error.value = e.message || 'Login gagal'
@@ -50,141 +52,168 @@ async function submit() {
 
 <template>
   <div class="login-page">
-    <!-- Background decoration -->
-    <div class="bg-orb bg-orb-1"></div>
-    <div class="bg-orb bg-orb-2"></div>
-
     <div class="login-card">
-      <!-- Brand -->
-      <div class="login-brand">
-        <div class="brand-icon-wrap">
-          <img :src="brandIcon" alt="BPF" />
+      <section class="login-brand" aria-labelledby="login-brand-title">
+        <div class="brand-head">
+          <img :src="brandIcon" alt="" width="40" height="40" />
+          <span>PT BESTPROFIT FUTURES</span>
         </div>
-        <h1>{{ identity.system_name }}</h1>
-        <p class="brand-sub">{{ identity.company_name }}</p>
-        <p class="brand-motto">{{ brandMotto }}</p>
-      </div>
-
-      <!-- Error -->
-      <div v-if="error" class="alert alert-error">
-        <span>⚠️</span> {{ error }}
-      </div>
-
-      <!-- Form -->
-      <form @submit.prevent="submit" class="login-form">
-        <div class="field">
-          <label>Username</label>
-          <div class="input-icon-wrap">
-            <span class="input-icon">👤</span>
-            <input class="input input-icon-field" v-model="username" placeholder="Masukkan username" autocomplete="username" required autofocus />
-          </div>
+        <div class="brand-body">
+          <h1 id="login-brand-title">{{ identity.system_name }}</h1>
+          <p class="brand-motto">{{ brandMotto }}</p>
         </div>
+        <div class="brand-note">
+          <p>
+            <Icon name="shield" :size="16" />
+            Hak akses mengikuti peran yang diberikan Admin.
+          </p>
+          <p class="brand-secure">Sesuai ISO 27001 · Least Privilege</p>
+        </div>
+      </section>
 
-        <div class="field">
-          <label>PIN</label>
-          <div class="input-icon-wrap">
-            <span class="input-icon">🔑</span>
-            <input class="input input-icon-field" v-model="pin" :type="showPin ? 'text' : 'password'" maxlength="6" inputmode="numeric"
-                   placeholder="••••••" autocomplete="current-password" @keyup="checkCaps" required style="padding-right:44px;" />
-            <button type="button" class="btn-icon pin-eye" :title="showPin ? 'Sembunyikan' : 'Lihat'"
-                    :aria-label="showPin ? 'Sembunyikan PIN' : 'Lihat PIN'" @click="showPin = !showPin">
-              {{ showPin ? '🙈' : '👁' }}
-            </button>
-          </div>
-          <div v-if="capsOn" class="caps-hint" role="note">⚠️ Caps Lock aktif</div>
+      <section class="login-panel" aria-labelledby="login-heading">
+        <header class="login-panel-head">
+          <h2 id="login-heading">Masuk ke akun Anda</h2>
+          <p>Gunakan username dan PIN 6 digit.</p>
+        </header>
+
+        <div v-if="error" id="login-error" class="alert alert-error" role="alert">
+          <Icon name="alert-triangle" :size="16" />
+          <span>{{ error }}</span>
         </div>
 
-        <button class="btn btn-primary login-btn" :disabled="loading">
-          <span v-if="loading" class="btn-spinner"></span>
-          <span v-else>🔐</span>
-          {{ loading ? 'Memverifikasi...' : 'Masuk' }}
-        </button>
-      </form>
+        <form class="login-form" @submit.prevent="submit">
+          <FormField label="Username" field-id="login-username" required>
+            <template #default="{ id, describedby }">
+              <div class="input-icon-wrap">
+                <Icon name="user" :size="16" class="input-icon" />
+                <input
+                  :id="id"
+                  v-model="username"
+                  class="input input-icon-field"
+                  :aria-describedby="error ? 'login-error' : describedby"
+                  placeholder="Masukkan username"
+                  autocomplete="username"
+                  required
+                  autofocus
+                />
+              </div>
+            </template>
+          </FormField>
 
-      <!-- Footer -->
-      <div class="login-foot">
-        <div class="foot-divider"></div>
-        <p>Hak akses mengikuti peran yang diberikan Admin.</p>
-        <p class="foot-secure">🔒 Sesuai ISO 27001 · Least Privilege</p>
-      </div>
+          <FormField label="PIN" field-id="login-pin" required>
+            <template #default="{ id, describedby }">
+              <div class="input-icon-wrap">
+                <Icon name="key" :size="16" class="input-icon" />
+                <input
+                  :id="id"
+                  v-model="pin"
+                  class="input input-icon-field pin-field"
+                  :type="showPin ? 'text' : 'password'"
+                  :aria-describedby="error ? 'login-error' : describedby"
+                  maxlength="6"
+                  inputmode="numeric"
+                  placeholder="••••••"
+                  autocomplete="current-password"
+                  @keyup="checkCaps"
+                  required
+                />
+                <button
+                  type="button"
+                  class="btn-icon pin-eye"
+                  :title="showPin ? 'Sembunyikan PIN' : 'Lihat PIN'"
+                  :aria-label="showPin ? 'Sembunyikan PIN' : 'Lihat PIN'"
+                  @click="showPin = !showPin"
+                >
+                  <Icon :name="showPin ? 'eye-off' : 'eye'" :size="16" />
+                </button>
+              </div>
+            </template>
+          </FormField>
+
+          <p v-if="capsOn" class="caps-hint" role="status" aria-live="polite">
+            <Icon name="alert-triangle" :size="14" /> Caps Lock aktif
+          </p>
+
+          <button class="btn btn-primary login-btn" :disabled="loading" :aria-busy="loading">
+            <span v-if="loading" class="spinner" aria-hidden="true"></span>
+            <Icon v-else name="lock" :size="16" />
+            {{ loading ? 'Memproses…' : 'Masuk' }}
+          </button>
+        </form>
+
+        <p class="login-help">Lupa PIN? Hubungi Admin cabang.</p>
+      </section>
     </div>
   </div>
 </template>
 
 <style scoped>
 .login-page {
-  min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
-  background: var(--bg); position: relative; overflow: hidden;
+  min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: var(--bg);
 }
-
-/* Background orbs */
-.bg-orb { position: fixed; border-radius: 50%; filter: blur(80px); opacity: 0.5; pointer-events: none; }
-.bg-orb-1 { width: 400px; height: 400px; top: -100px; left: -100px; background: rgba(37, 99, 235, 0.12); }
-.bg-orb-2 { width: 350px; height: 350px; bottom: -80px; right: -80px; background: rgba(5, 150, 105, 0.10); }
-
 .login-card {
-  width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--border);
-  border-radius: 20px; padding: 36px 32px 28px; box-shadow: var(--shadow-lg);
-  animation: popIn .25s ease; position: relative; z-index: 1;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: 100%; max-width: 920px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+  animation: popIn .25s ease;
 }
 
-/* Brand */
-.login-brand { text-align: center; margin-bottom: 28px; }
-.brand-icon-wrap {
-  display: inline-flex; padding: 12px; background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
-  border-radius: 16px; box-shadow: 0 8px 24px rgba(37, 99, 235, 0.3);
+/* Panel merek — navy polos, tanpa gradient atau orb. */
+.login-brand {
+  background: #0f172a; color: #e2e8f0;
+  padding: 40px 36px; display: flex; flex-direction: column; gap: 28px;
 }
-.brand-icon-wrap img { width: 44px; height: 44px; border-radius: 10px; }
-.login-brand h1 { font-size: 20px; font-weight: 800; margin-top: 14px; letter-spacing: -0.3px; }
-.brand-sub { font-size: 12px; color: var(--text-2); margin-top: 4px; font-weight: 500; }
-.brand-motto {
-  font-size: 11px; color: var(--text-3); margin-top: 4px;
-  letter-spacing: .04em; font-weight: 500;
-}
+.brand-head { display: flex; align-items: center; gap: 10px; }
+.brand-head img { width: 40px; height: 40px; border-radius: 10px; background: #fff; padding: 3px; }
+.brand-head span { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: #cbd5e1; }
+.brand-body h1 { margin: 0; font-size: 26px; font-weight: 800; color: #fff; letter-spacing: -.4px; }
+.brand-motto { margin: 10px 0 0; font-size: 13px; color: #cbd5e1; }
+.brand-note { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.brand-note p { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #94a3b8; }
+.brand-secure { font-weight: 600; color: #cbd5e1 !important; }
 
-/* Form */
+.login-panel { padding: 40px 36px; display: flex; flex-direction: column; justify-content: center; }
+.login-panel-head { margin-bottom: 20px; }
+.login-panel-head h2 { margin: 0; font-size: 20px; font-weight: 700; }
+.login-panel-head p { margin: 4px 0 0; font-size: 12px; color: var(--text-3); }
+
 .login-form { display: flex; flex-direction: column; gap: 16px; }
-.login-form label { font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; display: block; }
-
 .input-icon-wrap { position: relative; display: flex; align-items: center; }
-.input-icon { position: absolute; left: 12px; font-size: 14px; pointer-events: none; z-index: 1; }
-.input-icon-field { padding-left: 36px !important; width: 100%; }
-
+.input-icon { position: absolute; left: 12px; color: var(--text-3); pointer-events: none; z-index: 1; }
+.input-icon-field { padding-left: 36px; width: 100%; }
+.pin-field { padding-right: 44px; }
 .pin-eye {
   position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
   width: 34px; height: 34px; border-radius: 8px; z-index: 2;
 }
 
-.login-btn {
-  width: 100%; justify-content: center; padding: 12px; font-size: 15px; font-weight: 700;
-  border-radius: 12px; margin-top: 4px; gap: 8px;
-  background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
-  border: none; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
-  transition: all 0.2s;
+.caps-hint {
+  display: flex; align-items: center; gap: 6px; margin: -4px 0 0;
+  font-size: 11px; color: var(--warning); font-weight: 600;
 }
-.login-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4); }
-.login-btn:active:not(:disabled) { transform: translateY(0); }
-.login-btn:disabled { opacity: 0.7; cursor: not-allowed; }
-
-.btn-spinner {
-  width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff;
-  border-radius: 50%; animation: spin 0.6s linear infinite;
+.login-btn {
+  width: 100%; justify-content: center; padding: 11px; font-size: 14px;
+  font-weight: 700; border-radius: 9px; margin-top: 4px; gap: 8px;
+}
+.spinner {
+  width: 16px; height: 16px; border: 2px solid rgba(255, 255, 255, .35);
+  border-top-color: #fff; border-radius: 50%; animation: spin .6s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+.login-help { margin: 18px 0 0; text-align: center; font-size: 11px; color: var(--text-3); }
 
-.caps-hint { font-size: 11px; color: var(--warning); font-weight: 600; margin-top: 4px; }
-
-/* Footer */
-.login-foot { margin-top: 20px; text-align: center; }
-.foot-divider { height: 1px; background: var(--border); margin-bottom: 14px; }
-.login-foot p { font-size: 11px; color: var(--text-3); line-height: 1.5; margin: 0; }
-.foot-secure { margin-top: 6px !important; font-weight: 600; font-size: 10px !important; letter-spacing: 0.5px; }
-
-/* Alert */
-.alert { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; font-size: 13px; margin-bottom: 16px; }
-.alert-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
-
-/* Dark mode */
-:global(.dark) .brand-icon-wrap { box-shadow: 0 8px 24px rgba(37, 99, 235, 0.2); }
-:global(.dark) .alert-error { background: #450a0a; color: #fca5a5; border-color: #7f1d1d; }
+@media (max-width: 899px) {
+  .login-card { grid-template-columns: 1fr; max-width: 420px; }
+  .login-brand { padding: 24px; gap: 14px; }
+  .brand-body h1 { font-size: 20px; }
+  .brand-note { margin-top: 4px; }
+  .login-panel { padding: 26px 24px; }
+}
+@media (max-width: 390px) {
+  .login-page { padding: 12px; }
+  .login-panel { padding: 22px 18px; }
+}
 </style>

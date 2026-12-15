@@ -139,4 +139,46 @@ describe('ProfileView (Profil Saya)', () => {
     expect(w.text()).toContain('Aktifkan MFA')
     expect(w.text()).toContain('NEWSECRET')
   })
+
+  it('setiap input punya label yang terhubung', async () => {
+    const w = mountView()
+    await flushPromises()
+    for (const input of w.findAll('input')) {
+      const id = input.attributes('id')
+      if (!id) continue
+      expect(w.find(`label[for="${id}"]`).exists(), `label untuk #${id}`).toBe(true)
+    }
+  })
+
+  it('menonaktifkan MFA meminta konfirmasi teks sebelum membuka kode', async () => {
+    mfaEnabled = true
+    const w = mountView()
+    await flushPromises()
+    const btn = w.findAll('button').find((b) => b.text().includes('Nonaktifkan MFA'))
+    expect(btn).toBeTruthy()
+    await btn.trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('Nonaktifkan verifikasi dua langkah?')
+    expect(w.findAll('button').some((b) => b.text() === 'Nonaktifkan')).toBe(true)
+    expect(w.find('input[placeholder="000000"]').exists()).toBe(false)
+    await w.findAll('button').find((b) => b.text() === 'Nonaktifkan').trigger('click')
+    await flushPromises()
+    expect(w.find('input[placeholder="000000"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('tidak memakai label ALL-CAPS pada grid profil', async () => {
+    const w = mountView()
+    await flushPromises()
+    const styles = w.html()
+    expect(styles).not.toContain('text-transform: uppercase')
+    const labels = w.findAll('.pf-grid span').map((el) => el.text()).filter(Boolean)
+    expect(labels.length).toBeGreaterThan(0)
+    for (const label of labels) {
+      expect(label).toBe(label.trim())
+      expect(label).not.toBe(label.toUpperCase())
+    }
+    w.unmount()
+  })
+
 })

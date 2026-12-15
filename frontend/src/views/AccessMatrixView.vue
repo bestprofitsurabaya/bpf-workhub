@@ -5,9 +5,14 @@ import SectionCard from '../components/SectionCard.vue'
 import FilterBar from '../components/FilterBar.vue'
 import DataTable from '../components/DataTable.vue'
 import StatusBadge from '../components/StatusBadge.vue'
+import Icon from '../components/Icon.vue'
+import EmptyState from '../components/EmptyState.vue'
+import { useRealtimeStore } from '../stores/realtime'
 import { ACCESS_MATRIX, MATRIX_ROLE_ORDER } from '../config/accessMatrix'
 import { ROLE_META } from '../stores/auth'
 import { csvLine, csvMeta, downloadCsv } from '../utils/csv.js'
+
+const rt = useRealtimeStore()
 
 const search = ref('')
 const filterRole = ref('')
@@ -42,6 +47,7 @@ function resetFilters() {
 }
 
 const hoCount = computed(() => ACCESS_MATRIX.filter((r) => r.scope === 'HO').length)
+const branchCount = computed(() => ACCESS_MATRIX.length - hoCount.value)
 
 function stamp() {
   const d = new Date()
@@ -66,45 +72,57 @@ function exportCsv() {
     ])),
   ]
   downloadCsv(`matriks_akses_${file}.csv`, lines)
+  rt.push('CSV ekspor diunduh', 'success')
 }
 </script>
 
 <template>
   <div>
-    <PageHeader icon="🔐" title="Matriks Akses"
+    <PageHeader icon="lock" title="Matriks Akses"
                 subtitle="Peran × menu/tindakan × lingkup — bukti tata kelola, bukan mesin otorisasi kedua.">
-      <button class="btn" @click="exportCsv" title="Unduh bukti matriks akses (CSV)">📥 Export CSV</button>
+      <button class="btn" @click="exportCsv" title="Unduh bukti matriks akses (CSV)">
+        <Icon name="download" :size="16" /> Ekspor CSV
+      </button>
     </PageHeader>
 
-    <SectionCard icon="📌" title="Bukti dokumentasi akses"
+    <SectionCard icon="shield" title="Bukti dokumentasi akses"
                  description="Matriks ini menjelaskan siapa boleh membuka menu dan tindakan apa yang tersedia. Sumbernya konfigurasi eksplisit yang diuji terhadap meta rute frontend; backend (role_required + scoping cabang) tetap penentu izin.">
       <div class="row" style="gap:8px;flex-wrap:wrap;">
         <StatusBadge tone="info" :label="`${ACCESS_MATRIX.length} menu`" />
         <StatusBadge tone="neutral" :label="`${MATRIX_ROLE_ORDER.length} peran`" />
-        <StatusBadge tone="warning" :label="`${hoCount} menu khusus HO`" />
-        <StatusBadge tone="success" label="Tanpa duplikasi otorisasi" />
+        <StatusBadge tone="warning" :label="`${hoCount} menu HO`" />
+        <StatusBadge tone="success" :label="`${branchCount} menu cabang`" />
       </div>
     </SectionCard>
 
     <FilterBar :result-count="rows.length" unit="menu" :show-reset="hasActiveFilter" @reset="resetFilters">
-      <input class="input" v-model="search" placeholder="🔍 Cari menu / path / tindakan…"
-             aria-label="Cari menu atau tindakan" style="min-width:220px;flex:1;" />
-      <select class="select" v-model="filterRole" aria-label="Filter peran" style="min-width:160px;">
-        <option value="">Semua Peran</option>
-        <option v-for="r in MATRIX_ROLE_ORDER" :key="r" :value="r">{{ roleLabel(r) }}</option>
-      </select>
-      <select class="select" v-model="filterScope" aria-label="Filter lingkup" style="min-width:140px;">
-        <option value="">Semua Lingkup</option>
-        <option value="HO">HO / Pusat</option>
-        <option value="Cabang">Cabang</option>
-      </select>
+      <div class="filter-field" style="min-width:220px;flex:1;">
+        <label class="filter-label" for="matrix-search">Cari menu</label>
+        <input id="matrix-search" class="input" v-model="search"
+               placeholder="Menu, path, atau tindakan…" aria-label="Cari menu atau tindakan" />
+      </div>
+      <div class="filter-field" style="min-width:170px;">
+        <label class="filter-label" for="matrix-role">Peran</label>
+        <select id="matrix-role" class="select" v-model="filterRole" aria-label="Filter peran">
+          <option value="">Semua peran</option>
+          <option v-for="r in MATRIX_ROLE_ORDER" :key="r" :value="r">{{ roleLabel(r) }}</option>
+        </select>
+      </div>
+      <div class="filter-field" style="min-width:150px;">
+        <label class="filter-label" for="matrix-scope">Lingkup</label>
+        <select id="matrix-scope" class="select" v-model="filterScope" aria-label="Filter lingkup">
+          <option value="">Semua lingkup</option>
+          <option value="HO">HO / Pusat</option>
+          <option value="Cabang">Cabang</option>
+        </select>
+      </div>
     </FilterBar>
 
     <SectionCard title="Daftar menu & hak akses"
-                 description="Klik Export CSV untuk menyimpan bukti yang sedang tampil (mengikuti filter).">
+                 description="Klik Ekspor CSV untuk menyimpan bukti yang sedang tampil (mengikuti filter).">
       <DataTable :columns="COLUMNS" :rows="rows" row-key="path" caption="Matriks akses per menu">
         <template #cell-menu="{ row: r }">
-          <b>{{ r.icon }} {{ r.label }}</b>
+          <b><Icon :name="r.icon" :size="15" /> {{ r.label }}</b>
           <div class="muted" style="font-size:11px;"><code>{{ r.path }}</code></div>
         </template>
         <template #cell-group="{ row: r }"><span class="muted">{{ r.group }}</span></template>
@@ -120,12 +138,21 @@ function exportCsv() {
         <template #cell-actions="{ row: r }">
           <span class="muted" style="font-size:11px;">{{ r.actions.join(' · ') }}</span>
         </template>
-        <template #empty>Tidak ada menu yang cocok dengan filter ini.</template>
+        <template #empty>
+          <EmptyState icon="search" message="Tidak ada menu yang cocok"
+                      hint="Ubah kata pencarian atau reset filter peran dan lingkup." />
+        </template>
         <template #footer>
-          💡 Matriks adalah bukti/dokumentasi. Perubahan izin tetap dilakukan di backend
+          <Icon name="info" :size="14" />
+          Matriks adalah bukti/dokumentasi. Perubahan izin tetap dilakukan di backend
           dan diuji lewat guard rute/endpoint — bukan dari halaman ini.
         </template>
       </DataTable>
     </SectionCard>
   </div>
 </template>
+
+<style scoped>
+.filter-field { display: flex; flex-direction: column; gap: 3px; }
+.filter-label { font-size: 10.5px; font-weight: 600; color: var(--text-3); }
+</style>

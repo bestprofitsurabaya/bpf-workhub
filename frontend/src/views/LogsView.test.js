@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import LogsView from './LogsView.vue'
+import { useRealtimeStore } from '../stores/realtime'
 
 const { apiMock, authMock, downloadCsvMock } = vi.hoisted(() => ({
   apiMock: vi.fn(),
@@ -40,6 +42,12 @@ const PK_REPORT = {
 const mockApi = (logs = LOGS, report = PK_REPORT) => (path) =>
   Promise.resolve(path === '/api/pdfkit/report' ? report : logs)
 
+function mountView() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  return mount(LogsView, { global: { plugins: [pinia] } })
+}
+
 describe('LogsView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -48,7 +56,7 @@ describe('LogsView', () => {
   })
 
   it('merender seluruh log + badge hari ini & total', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     expect(w.text()).toContain('GA1')
     expect(w.text()).toContain('FIN1')
@@ -58,7 +66,7 @@ describe('LogsView', () => {
   })
 
   it('filter aksi menyaring baris dan memperbarui badge total', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     const select = w.findAll('select')[1] // [0]=Cabang, [1]=Aksi, [2]=Peran
     await select.setValue('approve_ga')
@@ -68,7 +76,7 @@ describe('LogsView', () => {
   })
 
   it('filter peran menyaring baris', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     const selects = w.findAll('select')
     await selects[2].setValue('finance')
@@ -77,7 +85,7 @@ describe('LogsView', () => {
   })
 
   it('memakai FilterBar, DataTable, dan StatusBadge standar', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     expect(w.find('.filter-bar').exists()).toBe(true)
     expect(w.find('.data-table').exists()).toBe(true)
@@ -86,7 +94,7 @@ describe('LogsView', () => {
   })
 
   it('reset filter mengembalikan seluruh log', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     await w.findAll('select')[1].setValue('approve_ga')
     expect(w.text()).toContain('Total: 2 / 3')
@@ -98,9 +106,9 @@ describe('LogsView', () => {
 
   it('menampilkan pesan kosong saat tidak ada log', async () => {
     apiMock.mockResolvedValue([])
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
-    expect(w.text()).toContain('Tidak ada data dengan filter ini.')
+    expect(w.text()).toContain('Tidak ada data dengan filter ini')
   })
 })
 describe('LogsView — laporan pemakaian PDF Kit (v2.47.0)', () => {
@@ -110,13 +118,13 @@ describe('LogsView — laporan pemakaian PDF Kit (v2.47.0)', () => {
   })
 
   it('menampilkan total & rincian per user', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     expect(w.text()).toContain('Pemakaian PDF Kit')
-    expect(w.text()).toContain('🗜️ 2 job')
-    expect(w.text()).toContain('📄 3 berkas')
-    expect(w.text()).toContain('✅ 2 berhasil dikompres')
-    expect(w.text()).toContain('➖ 1 dilewati/dilindungi')
+    expect(w.text()).toContain('2 job')
+    expect(w.text()).toContain('3 berkas')
+    expect(w.text()).toContain('2 berhasil dikompres')
+    expect(w.text()).toContain('1 dilewati/dilindungi')
     expect(w.text()).toContain('Hemat 1.53 MB (53.3%)')
     const row = w.find('.tbl-pk tbody tr')
     expect(row.text()).toContain('it_sby')
@@ -125,7 +133,7 @@ describe('LogsView — laporan pemakaian PDF Kit (v2.47.0)', () => {
   })
 
   it('filter tanggal meminta laporan ulang dengan parameter', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     await w.findAll('input[type="date"]')[0].setValue('2026-10-01')
     await w.findAll('button').find((b) => b.text().includes('Terapkan')).trigger('click')
@@ -140,7 +148,7 @@ describe('LogsView — laporan pemakaian PDF Kit (v2.47.0)', () => {
       path === '/api/pdfkit/report'
         ? Promise.reject(new Error('DB error'))
         : Promise.resolve(LOGS))
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     expect(w.text()).toContain('DB error')
     expect(w.text()).toContain('GA1')
@@ -173,25 +181,25 @@ describe('LogsView — detail snapshot (v2.37.3)', () => {
     })
   })
 
-  it('klik 🔍 memuat & menampilkan snapshot old_data + new_data', async () => {
-    const w = mount(LogsView)
+  it('klik Detail memuat & menampilkan snapshot old_data + new_data', async () => {
+    const w = mountView()
     await flushPromises()
-    await w.findAll('button').find((b) => b.text() === '🔍').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Detail').trigger('click')
     await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('/api/audit-logs/1')
-    expect(w.text()).toContain('Data Lama')
+    expect(w.text()).toContain('Data lama')
     expect(w.text()).toContain('WTR-SBY-20260907-0016')
   })
 
   it('kunci detail mengikuti entri yang diklik (bukan selalu id pertama)', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     // entri kedua (id=2) → GET /api/audit-logs/2
-    const btns = w.findAll('button').filter((b) => b.text() === '🔍')
+    const btns = w.findAll('button').filter((b) => b.text() === 'Detail')
     await btns[1].trigger('click')
     await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('/api/audit-logs/2')
-    expect(w.text()).toContain('Detail Log #2')
+    expect(w.text()).toContain('Detail log #2')
   })
 
   it('entri tanpa snapshot menampilkan pesan', async () => {
@@ -199,9 +207,9 @@ describe('LogsView — detail snapshot (v2.37.3)', () => {
       if (path === '/api/audit-logs/1') return Promise.resolve({ ...LOGS[0], old_data: null, new_data: null })
       return Promise.resolve(LOGS)
     })
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
-    await w.findAll('button').find((b) => b.text() === '🔍').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Detail').trigger('click')
     await flushPromises()
     expect(w.text()).toContain('tidak menyimpan snapshot')
   })
@@ -211,22 +219,22 @@ describe('LogsView — detail snapshot (v2.37.3)', () => {
       if (path === '/api/audit-logs/1') return Promise.reject(new Error('DB error'))
       return Promise.resolve(LOGS)
     })
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
-    await w.findAll('button').find((b) => b.text() === '🔍').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Detail').trigger('click')
     await flushPromises()
     expect(w.text()).toContain('DB error')
     expect(w.text()).toContain('GA1') // list tetap tampil
   })
 
   it('tombol tutup menutup modal detail', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
-    await w.findAll('button').find((b) => b.text() === '🔍').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Detail').trigger('click')
     await flushPromises()
-    expect(w.text()).toContain('Data Lama')
-    await w.findAll('button').find((b) => b.text() === 'Tutup').trigger('click')
-    expect(w.text()).not.toContain('Data Lama')
+    expect(w.text()).toContain('Data lama')
+    await w.findAll('button').find((b) => b.text() === 'Tutup detail').trigger('click')
+    expect(w.text()).not.toContain('Data lama')
   })
 })
 
@@ -247,7 +255,7 @@ describe('LogsView — audit lintas cabang (Pusat)', () => {
 
   it('Admin cabang tidak melihat pilihan Semua cabang', async () => {
     authMock.isHoAdmin = false
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     expect(w.findAll('select')[0].find('option[value="all"]').exists()).toBe(false)
   })
@@ -259,7 +267,7 @@ describe('LogsView — audit lintas cabang (Pusat)', () => {
       if (path === '/api/pdfkit/report') return Promise.resolve(PK_REPORT)
       return Promise.resolve(LOGS)
     })
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     const select = w.find('select')
     expect(select.find('option[value="all"]').exists()).toBe(true)
@@ -283,7 +291,7 @@ describe('LogsView — audit lintas cabang (Pusat)', () => {
       if (path === '/api/pdfkit/report') return Promise.resolve(PK_REPORT)
       return Promise.resolve(LOGS)
     })
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     await w.find('select').setValue('all')
     await flushPromises()
@@ -309,7 +317,7 @@ describe('LogsView — pusat audit (Fase 4)', () => {
   })
 
   it('filter aktor dan tanggal mempersempit log, reset mengembalikan semua', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     expect(w.findAll('.tbl-logs tbody tr').length).toBe(3)
 
@@ -322,7 +330,7 @@ describe('LogsView — pusat audit (Fase 4)', () => {
     await w.find('input[aria-label="Audit sampai tanggal"]').setValue('2026-08-12')
     expect(w.findAll('.tbl-logs tbody tr').length).toBe(1)
     expect(w.text()).toContain('Sari')
-    expect(w.text()).not.toContain('admin')
+    expect(w.find('.tbl-logs tbody').text()).not.toContain('admin')
 
     const reset = w.findAll('button').find((b) => b.text() === 'Reset')
     await reset.trigger('click')
@@ -330,10 +338,10 @@ describe('LogsView — pusat audit (Fase 4)', () => {
   })
 
   it('export CSV mengunduh hanya baris terfilter (aman untuk koma/kutip)', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     await w.find('input[aria-label="Cari aktor"]').setValue('budi')
-    const btn = w.findAll('button').find((b) => b.text().includes('Export CSV'))
+    const btn = w.findAll('button').find((b) => b.text().includes('Ekspor CSV'))
     expect(btn).toBeTruthy()
     await btn.trigger('click')
 
@@ -348,10 +356,65 @@ describe('LogsView — pusat audit (Fase 4)', () => {
   })
 
   it('menampilkan catatan cakupan fan-out dan retensi audit', async () => {
-    const w = mount(LogsView)
+    const w = mountView()
     await flushPromises()
     expect(w.text()).toContain('7 hari terakhir')
     expect(w.text()).toContain('maks.')
     expect(w.text().toLowerCase()).toContain('retensi')
+  })
+
+  it('setiap filter punya label terlihat yang terhubung', async () => {
+    const w = mountView()
+    await flushPromises()
+    const labels = w.findAll('.filter-field')
+    expect(labels.length).toBeGreaterThanOrEqual(5)
+    for (const field of labels) {
+      const control = field.find('input, select')
+      const id = control.attributes('id')
+      expect(id, field.html()).toBeTruthy()
+      expect(field.find(`label[for="${id}"]`).exists()).toBe(true)
+    }
+  })
+
+  it('label peran tampil apa adanya tanpa diubah ke huruf besar', async () => {
+    const w = mountView()
+    await flushPromises()
+    const roleSelect = w.findAll('select')[2]
+    const opts = roleSelect.findAll('option').map((o) => o.text())
+    expect(opts).toContain('ga')
+    expect(opts).toContain('finance')
+    expect(opts).not.toContain('GA')
+  })
+
+  it('semua tabel dibungkus table-wrap dan punya caption', async () => {
+    apiMock.mockImplementation((path) => {
+      if (path.startsWith('/api/audit-logs/')) {
+        return Promise.resolve({ ...LOGS[0], old_data: { status: 'lama' }, new_data: { status: 'baru' } })
+      }
+      return Promise.resolve(LOGS)
+    })
+    const w = mountView()
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text() === 'Detail').trigger('click')
+    await flushPromises()
+    const tables = w.findAll('table')
+    expect(tables.length).toBeGreaterThanOrEqual(3)
+    for (const table of tables) {
+      expect(table.element.closest('.table-wrap'), table.html()).toBeTruthy()
+      expect(table.find('caption').exists(), table.html()).toBe(true)
+    }
+  })
+
+  it('ekspor CSV memberi notifikasi berhasil', async () => {
+    const w = mountView()
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text().includes('Ekspor CSV')).trigger('click')
+    expect(useRealtimeStore().toasts.some((t) => t.text.includes('audit log'))).toBe(true)
+  })
+
+  it('template tidak memakai emoji sebagai ikon', async () => {
+    const w = mountView()
+    await flushPromises()
+    expect(w.html()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
   })
 })

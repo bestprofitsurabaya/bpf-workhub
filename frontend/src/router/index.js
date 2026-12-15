@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { useAuthStore, ROLE_META } from '../stores/auth'
+import { useAuthStore, ROLE_META, homePath } from '../stores/auth'
 import { canAccessMeta } from './access'
 import { IT_ROLES } from '../config/roles'
 
@@ -154,6 +154,8 @@ router.beforeEach(async (to) => {
   if (to.name === 'first-work') {
     return { path: '/recruitment', query: { ...to.query, tab: 'firstwork' } }
   }
+  // '/' tidak merender kerangka kosong: peran diketahui setelah bootstrap.
+  if (to.name === 'home') return { path: homePath(auth.role) }
   // v2.136.1 — `hoAdminOnly` hanya mempersempit admin cabang; it_sby tetap
   // boleh membuka CCTV sesuai `roles`.
   if (!canAccessMeta(to.meta, auth)) {

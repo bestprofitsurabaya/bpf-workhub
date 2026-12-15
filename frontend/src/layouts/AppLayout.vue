@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
 import { canAccessMeta } from '../router/access'
-import { AGENDA_ROLES, IT_ROLES_WITH_ADMIN } from '../config/roles'
 import { useRealtimeStore } from '../stores/realtime'
 import { identity } from '../stores/identity'
 import NotificationBell from '../components/NotificationBell.vue'
@@ -12,6 +11,12 @@ import ToastStack from '../components/ToastStack.vue'
 import HelpCenter from '../components/HelpCenter.vue'
 import OnboardingTour from '../components/OnboardingTour.vue'
 import AgendaTodayBar from '../components/AgendaTodayBar.vue'
+import Icon from '../components/Icon.vue'
+import StatusBadge from '../components/StatusBadge.vue'
+import Modal from '../components/Modal.vue'
+import EmptyState from '../components/EmptyState.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { MENU_GROUPS } from '../config/menu'
 import { onboardingSteps } from '../content/help.js'
 import { enableUsabilityModeFromUrl, markFirstAction, markSessionStart } from '../utils/usability.js'
 import { useBranchContext } from '../stores/branchContext'
@@ -34,6 +39,7 @@ const branches = ref([])
 const currentBranchCode = ref('')
 const branchBusy = ref(false)
 const branchSwitchErr = ref('')
+const lastBranchCode = ref('')
 const showBranchSwitcher = computed(() => auth.role === 'admin' && auth.isHoAdmin)
 
 // Fase 1 UI/UX — satu banner lingkup peran, tiga keadaan, agar tidak ada dua
@@ -65,6 +71,7 @@ async function loadBranches() {
 async function onSwitchBranch(ev) {
   const code = ev?.target?.value
   if (!code || code === currentBranchCode.value || branchBusy.value) return
+  lastBranchCode.value = code
   branchBusy.value = true
   branchSwitchErr.value = ''
   try {
@@ -82,100 +89,24 @@ async function onSwitchBranch(ev) {
   }
 }
 
+function retryBranchSwitch() {
+  branchSwitchErr.value = ''
+  onSwitchBranch({ target: { value: lastBranchCode.value } })
+}
+
 function backToPusat() {
   leaveBranchCtx()
   router.push('/dashboard')
 }
 
 const open = ref(false)
+const isMobile = ref(false)
+const sidebarEl = ref(null)
+const burgerBtn = ref(null)
 const rtOn = ref(false)
 const dark = ref(localStorage.getItem('bpf_dark') === '1')
 const hc = ref(localStorage.getItem('bpf_hc') === '1')
 const brandIcon = '/static/icon-192.png'
-
-const IT_ROLES = IT_ROLES_WITH_ADMIN
-
-// P1 UI/UX: menu dikelompokkan agar admin cabang (21 menu) tidak melihat
-// satu daftar panjang tanpa konteks.
-const MENU_GROUPS = [
-  {
-    label: 'Ringkasan',
-    items: [
-      { label: 'Dashboard', path: '/dashboard', icon: '📊', roles: ['admin'] },
-      { label: 'Dashboard GA', path: '/ga', icon: '🧾', roles: ['ga', 'admin'], badge: 'ga_pending' },
-      { label: 'Dashboard Finance', path: '/finance', icon: '💰', roles: ['finance', 'admin'] },
-      { label: 'Marketing Hub', path: '/marketing', icon: '📣', roles: ['marketing'] },
-      { label: 'Chief Driver', path: '/chief-driver', icon: '🚛', roles: ['chief_driver', 'ga', 'admin'] },
-    ],
-  },
-  {
-    label: 'SDM & Armada',
-    items: [
-      // v2.78.0: akun user, profil driver, penugasan, dan kendaraan
-      // dikelompokkan dalam satu tempat agar tidak tersebar di 3 menu.
-      { label: 'User & Driver', path: '/users', icon: '👥', roles: ['admin'] },
-      { label: 'Penugasan Driver', path: '/assignments', icon: '🚗', roles: ['ga', 'admin'], badge: 'assignments_pending' },
-      { label: 'Pengaturan', path: '/settings', icon: '⚙️', roles: ['admin'] },
-      { label: 'In-Out Karyawan', path: '/inout', icon: '🚪', roles: ['receptionist', 'admin'] },
-    ],
-  },
-  {
-    label: 'Operasional',
-    items: [
-      { label: 'Agenda', path: '/agenda', icon: '📅', roles: AGENDA_ROLES, keywords: 'agenda kalender kegiatan rapat libur event pengumuman' },
-      { label: 'Log Perjalanan', path: '/trips', icon: '🗺️', roles: ['ga', 'admin'] },
-      { label: 'Peta Rute', path: '/ops-map', icon: '📍', roles: ['chief_driver', 'ga', 'admin'], keywords: 'peta rute maps gps kunjungan driver kendaraan' },
-      { label: 'BBM, Kasbon & SPBU', path: '/cash', icon: '⛽', roles: ['ga', 'finance', 'admin'], badge: 'cash_pending', keywords: 'kasbon klaim bbm spbu otp subsiditepat' },
-      { label: 'Air Minum', path: '/water', icon: '🚰', roles: ['ob', 'finance', 'admin'], badge: 'water_pending' },
-      { label: 'Aset & Pemeliharaan', path: '/assets', icon: '🔧', roles: ['ga', 'admin'] },
-      { label: 'Overtime Saya', path: '/overtime-me', icon: '⏰', roles: ['ob', 'security'] },
-      { label: 'Overtime', path: '/ga-hr', icon: '⏰', roles: ['ga_hr', 'admin'] },
-    ],
-  },
-  {
-    label: 'Persetujuan',
-    items: [
-      // wave-18A: finance tidak melihat ACC Atasan (tidak berguna untuk pengelolaan klaim BBM) — OB/Security/GA/HR saja
-      { label: 'ACC Atasan', path: '/approvals', icon: '✅', roles: ['chief_driver', 'ga', 'ga_hr'], badge: 'approvals_pending' },
-    ],
-  },
-  {
-    // Satu menu Rekrutmen; pelamar, kasus, CV Online, FirstWork, TKD, dan
-    // tautan form kini menjadi tab di dalam hub (badge antrean ikut ke tab).
-    label: 'Rekrutmen & Trainee',
-    items: [
-      { label: 'Rekrutmen', path: '/recruitment', icon: '🪪',
-        roles: ['receptionist', 'traineer', 'finance', 'ga_hr', 'admin'],
-        keywords: 'rekrutmen pelamar cv firstwork tkd trainee recruitment' },
-    ],
-  },
-  // v2.113.1: grup "Laporan & Analisis" dihapus. Sejak v2.100.0 ketiga laporan
-  // hidup sebagai tab Laporan di /cash; v2.105.0 baru merampingkan sidebar
-  // finance, sehingga GA & Admin masih melihat menu ganda. Rute lama
-  // /rekap, /expenses, /analytics tetap hidup sebagai redirect (bookmark aman).
-  {
-    label: 'Administrasi',
-    items: [
-      { label: 'Review Akses', path: '/access-review', icon: '🛂', roles: ['admin'], hoAdminOnly: true },
-      { label: 'Audit Log', path: '/logs', icon: '📝', roles: ['admin'], hoAdminOnly: true },
-      { label: 'Matriks Akses', path: '/access-matrix', icon: '🔐', roles: ['admin'], hoAdminOnly: true },
-      { label: 'Sistem & Tata Kelola', path: '/system', icon: '🛡️',
-        roles: [...IT_ROLES, 'admin'], hoAdminOnly: true },
-    ],
-  },
-  {
-    label: 'Perkakas IT',
-    items: [
-      { label: 'Inventaris IT', path: '/it/inventory', icon: '📦', roles: IT_ROLES },
-      { label: 'Scan Aset', path: '/it/scan', icon: '📷', roles: IT_ROLES },
-      { label: 'News Scraper', path: '/it', icon: '📰', roles: IT_ROLES },
-      { label: 'Transcoder', path: '/transcoder', icon: '🎬', roles: [...IT_ROLES, 'content_creator'] },
-      { label: 'PDF Kit', path: '/pdfkit', icon: '📄', roles: IT_ROLES },
-      { label: 'CCTV Surabaya', path: '/cctv', icon: '🎥',
-        roles: ['it_sby', 'admin'], hoAdminOnly: true },
-    ],
-  },
-]
 
 function canSee(m) {
   // v2.136.1 — `hoAdminOnly` (CCTV) hanya menolak admin cabang; it_sby lolos.
@@ -291,6 +222,8 @@ function onGlobalKey(e) {
     searchOpen.value ? closeSearch() : openSearch()
   } else if (e.key === 'Escape' && searchOpen.value) {
     closeSearch()
+  } else if (e.key === 'Escape' && open.value) {
+    closeNav()
   } else if (e.key === '?' && !isTyping(e)) {
     e.preventDefault()
     openHelp()
@@ -298,6 +231,36 @@ function onGlobalKey(e) {
 }
 watch(searchQ, () => { searchIdx.value = 0 })
 const initials = computed(() => (auth.user?.full_name || auth.user?.user_name || '?').slice(0, 2).toUpperCase())
+
+// Warna peran dipusatkan di StatusBadge, bukan warna acak per akun.
+const ROLE_TONE = {
+  admin: 'info', ga: 'success', finance: 'warning', marketing: 'warning',
+  chief_driver: 'accent', driver: 'success', ob: 'info', security: 'warning',
+  receptionist: 'accent', traineer: 'warning', ga_hr: 'accent',
+  content: 'accent', content_creator: 'accent', it: 'accent',
+}
+const roleTone = computed(() => ROLE_TONE[auth.role] || 'neutral')
+
+const todayLabel = new Date().toLocaleDateString('id-ID', {
+  weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+})
+const todayISO = new Date().toISOString().slice(0, 10)
+const navSlug = (label) => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
+
+// Drawer ponsel: inert saat tertutup, fokus terjaga saat dibuka/ditutup.
+let mq = null
+function onMq(e) { isMobile.value = e.matches }
+function toggleNav() { open.value = !open.value }
+function closeNav() {
+  if (!open.value) return
+  open.value = false
+  nextTick(() => burgerBtn.value?.focus())
+}
+watch(open, async (v) => {
+  if (!v || !isMobile.value) return
+  await nextTick()
+  sidebarEl.value?.querySelector('.side-nav a')?.focus()
+})
 
 function toggleDark() {
   dark.value = !dark.value
@@ -311,9 +274,20 @@ function toggleHc() {
   localStorage.setItem('bpf_hc', hc.value ? '1' : '0')
 }
 
+const confirmRef = ref(null)
+const logoutBusy = ref(false)
 async function doLogout() {
-  await auth.logout()
-  router.push({ name: 'login' })
+  const ok = await (confirmRef.value?.open('Keluar dari WorkHub?', {
+    title: 'Keluar', confirmText: 'Keluar', danger: true,
+  }) ?? Promise.resolve(false))
+  if (!ok) return
+  logoutBusy.value = true
+  try {
+    await auth.logout()
+    router.push({ name: 'login' })
+  } finally {
+    logoutBusy.value = false
+  }
 }
 
 function connectRealtime() {
@@ -333,6 +307,9 @@ function watchRealtime() {
 let badgeInterval = null
 let unwatchBadges = []
 onMounted(() => {
+  mq = window.matchMedia('(max-width: 900px)')
+  isMobile.value = mq.matches
+  mq.addEventListener?.('change', onMq)
   enableUsabilityModeFromUrl(window.location.search)
   markSessionStart()
   document.documentElement.classList.toggle('dark', dark.value)
@@ -353,6 +330,7 @@ onMounted(() => {
   document.addEventListener('keydown', onGlobalKey)
 })
 onBeforeUnmount(() => {
+  mq?.removeEventListener?.('change', onMq)
   unwatchRt?.(); rt.disconnect()
   unwatchBadges.forEach((fn) => fn())
   clearTimeout(badgeTimer)
@@ -365,9 +343,23 @@ onBeforeUnmount(() => {
 <template>
   <div class="app-shell">
     <a href="#konten" class="skip-link">Langsung ke konten</a>
-    <div class="backdrop" :class="{ show: open }" @click="open = false"></div>
+    <button
+      type="button"
+      class="backdrop"
+      :class="{ show: open }"
+      aria-label="Tutup menu"
+      tabindex="-1"
+      @click="closeNav"
+    ></button>
 
-    <aside class="sidebar" :class="{ open }">
+    <aside
+      id="app-sidebar"
+      ref="sidebarEl"
+      class="sidebar"
+      :class="{ open }"
+      :inert="isMobile && !open ? true : undefined"
+      :aria-hidden="isMobile && !open ? 'true' : undefined"
+    >
       <div class="brand">
         <img :src="brandIcon" alt="BPF" />
         <div>
@@ -377,75 +369,133 @@ onBeforeUnmount(() => {
       </div>
 
       <nav class="side-nav" aria-label="Menu utama">
-        <div v-for="g in menuGroups" :key="g.label" class="nav-group">
-          <div class="nav-sec">{{ g.label }}</div>
-          <router-link v-for="m in g.items" :key="m.path" :to="m.path" @click="open = false">
-            <span class="ico">{{ m.icon }}</span>
-            <span class="nav-label">{{ m.label }}</span>
-            <span v-if="badgeFor(m)" class="menu-badge" :title="`${badgeFor(m)} menunggu tindakan`">{{ badgeFor(m) }}</span>
-          </router-link>
-        </div>
+        <section
+          v-for="g in menuGroups"
+          :key="g.label"
+          class="nav-group"
+          :aria-labelledby="`nav-sec-${navSlug(g.label)}`"
+        >
+          <h2 class="nav-sec" :id="`nav-sec-${navSlug(g.label)}`">{{ g.label }}</h2>
+          <ul class="nav-list">
+            <li v-for="m in g.items" :key="m.path">
+              <router-link :to="m.path" @click="open = false">
+                <Icon :name="m.icon" :size="18" class="nav-ico" />
+                <span class="nav-label">{{ m.label }}</span>
+                <StatusBadge
+                  v-if="badgeFor(m)"
+                  tone="danger"
+                  :label="badgeFor(m)"
+                  :title="`${badgeFor(m)} menunggu tindakan`"
+                />
+              </router-link>
+            </li>
+          </ul>
+        </section>
       </nav>
 
       <div class="user-card">
-        <div class="avatar" :style="{ background: auth.meta?.color || '#2563eb' }">{{ initials }}</div>
+        <div class="avatar">{{ initials }}</div>
         <div class="grow" style="min-width:0;">
           <div class="u-name">{{ auth.user?.full_name || auth.user?.user_name }}</div>
           <div class="u-role">
-            <span class="role-chip" :style="{ background: auth.meta?.color }">{{ auth.meta?.icon }} {{ auth.meta?.label }}</span>
-            <span v-if="auth.user?.branch_name" class="branch-chip">🏢 {{ auth.user.branch_name }}</span>
-            <span v-if="auth.role === 'admin' && !auth.isHoAdmin" class="branch-chip" title="Admin cabang — terkunci ke cabang ini">🔒 Cabang</span>
+            <StatusBadge :tone="roleTone" :label="auth.meta?.label || ''" />
+            <span v-if="auth.user?.branch_name" class="branch-chip">
+              <Icon name="building" :size="12" /> {{ auth.user.branch_name }}
+            </span>
+            <span v-if="auth.role === 'admin' && !auth.isHoAdmin" class="branch-chip" title="Admin cabang — terkunci ke cabang ini">
+              <Icon name="lock" :size="12" /> Cabang
+            </span>
           </div>
         </div>
-        <router-link class="btn-icon" to="/profile" title="Profil Saya" aria-label="Profil Saya">👤</router-link>
-        <button class="btn-icon" title="Keluar" aria-label="Keluar" @click="doLogout">🚪</button>
+        <router-link class="btn-icon" to="/profile" title="Profil Saya" aria-label="Profil Saya">
+          <Icon name="user" :size="18" />
+        </router-link>
+        <button class="btn-icon" title="Keluar" aria-label="Keluar" :aria-busy="logoutBusy" @click="doLogout">
+          <Icon name="logout" :size="18" />
+        </button>
       </div>
     </aside>
 
     <div class="main">
       <header class="topbar">
-        <button class="btn-icon burger" title="Menu" @click="open = !open">☰</button>
-        <h1>{{ pageTitle }}</h1>
+        <button
+          ref="burgerBtn"
+          class="btn-icon burger"
+          title="Menu"
+          aria-label="Buka menu"
+          aria-controls="app-sidebar"
+          :aria-expanded="open"
+          @click="toggleNav"
+        >
+          <Icon name="menu" :size="18" />
+        </button>
+        <h1 class="topbar-title">{{ pageTitle }}</h1>
         <button class="search-trigger" title="Cari menu (Ctrl+K)" aria-label="Cari menu" @click="openSearch">
-          <span aria-hidden="true">🔍</span>
+          <Icon name="search" :size="16" />
           <span class="search-label">Cari menu</span>
           <kbd>Ctrl K</kbd>
         </button>
-        <span class="muted topbar-date" style="font-size:11px;">{{ new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) }}</span>
+        <time class="muted topbar-date tnum" :datetime="todayISO">{{ todayLabel }}</time>
         <div class="spacer"></div>
         <label v-if="showBranchSwitcher" class="ho-branch-switch" title="Cabang kerja Admin Pusat — aksi di halaman ini tercatat atas nama cabang yang dipilih">
-          <span aria-hidden="true">🏛</span>
+          <Icon name="building" :size="14" />
           <select class="select" :value="currentBranchCode" :disabled="branchBusy"
                   aria-label="Ganti cabang kerja" @change="onSwitchBranch">
             <option v-for="b in branches" :key="b.code" :value="b.code">{{ b.code }} — {{ b.name }}</option>
           </select>
         </label>
-        <span class="rt-dot" :class="rtOn ? 'on' : 'off'" :title="rtOn ? 'Realtime terhubung' : 'Realtime terputus'">
-          {{ rtOn ? '⚡ Realtime' : '🔴 Offline' }}
+        <span class="rt-dot" :class="rtOn ? 'on' : 'off'"
+              :title="rtOn ? 'Realtime terhubung' : 'Realtime terputus'"
+              :aria-label="rtOn ? 'Realtime terhubung' : 'Realtime terputus'">
+          <Icon :name="rtOn ? 'check-circle' : 'alert-triangle'" :size="14" />
+          <span class="rt-text">{{ rtOn ? 'Realtime' : 'Offline' }}</span>
         </span>
-        <button class="btn-icon" title="Bantuan & glosarium (?)" aria-label="Bantuan" @click="openHelp">❓</button>
+        <button class="btn-icon" title="Bantuan & glosarium (?)" aria-label="Bantuan" @click="openHelp">
+          <Icon name="help" :size="18" />
+        </button>
         <NotificationBell />
-        <button class="btn-icon" :title="hc ? 'Mode kontras normal' : 'Mode kontras tinggi'" :aria-label="hc ? 'Mode kontras normal' : 'Mode kontras tinggi'" @click="toggleHc">{{ hc ? '🌗' : '🔆' }}</button>
-        <button class="btn-icon" :title="dark ? 'Mode terang' : 'Mode gelap'" :aria-label="dark ? 'Mode terang' : 'Mode gelap'" @click="toggleDark">{{ dark ? '☀️' : '🌙' }}</button>
+        <button class="btn-icon" :title="hc ? 'Mode kontras normal' : 'Mode kontras tinggi'" :aria-label="hc ? 'Mode kontras normal' : 'Mode kontras tinggi'" @click="toggleHc">
+          <Icon name="contrast" :size="18" />
+        </button>
+        <button class="btn-icon" :title="dark ? 'Mode terang' : 'Mode gelap'" :aria-label="dark ? 'Mode terang' : 'Mode gelap'" @click="toggleDark">
+          <Icon :name="dark ? 'sun' : 'moon'" :size="18" />
+        </button>
       </header>
 
       <main class="content" id="konten" tabindex="-1">
         <!-- v2.114.0 — banner konteks Admin Pusat: jangan sampai aksi nyasar -->
-        <div v-if="scopeBanner?.kind === 'ho-branch'" class="ho-ctx" role="status">
-          <span>
-            ⚠️ Anda <b>Admin Pusat</b> sedang melihat <b>{{ branchActive.name }}</b>
-            ({{ branchActive.code }}). Aksi di halaman ini tercatat atas nama cabang tersebut.
+        <div v-if="scopeBanner?.kind === 'ho-branch'" class="ho-ctx alert alert-warning" role="status">
+          <span class="banner-copy">
+            <Icon name="alert-triangle" :size="16" />
+            <span>
+              Anda <b>Admin Pusat</b> sedang melihat <b>{{ branchActive.name }}</b>
+              ({{ branchActive.code }}). Aksi di halaman ini tercatat atas nama cabang tersebut.
+            </span>
           </span>
-          <button class="btn btn-sm" @click="backToPusat">🏛 Kembali ke Pusat</button>
+          <button class="btn btn-sm" @click="backToPusat">
+            <Icon name="arrow-left" :size="14" /> Kembali ke Pusat
+          </button>
         </div>
         <!-- Fase 1 UI/UX — lingkup peran terlihat tanpa harus menebak dari menu. -->
-        <div v-else-if="scopeBanner" class="scope-banner" :class="`scope-${scopeBanner.kind}`" role="status">
-          <span>
-            {{ scopeBanner.kind === 'ho' ? '🛡' : '🔒' }} {{ scopeBanner.text }}
+        <div v-else-if="scopeBanner" class="scope-banner alert alert-info" :class="`scope-${scopeBanner.kind}`" role="status">
+          <span class="banner-copy">
+            <Icon :name="scopeBanner.kind === 'ho' ? 'shield' : 'lock'" :size="16" />
+            <span>{{ scopeBanner.text }}</span>
           </span>
           <button class="btn btn-sm" type="button" @click="openHelp">Apa bedanya?</button>
         </div>
-        <div v-if="branchSwitchErr" class="alert alert-error" style="margin-bottom:10px;">{{ branchSwitchErr }}</div>
+        <div v-if="branchSwitchErr" class="alert alert-warning branch-err" role="alert">
+          <span class="banner-copy">
+            <Icon name="alert-triangle" :size="16" />
+            <span>{{ branchSwitchErr }}</span>
+          </span>
+          <span class="row">
+            <button class="btn btn-sm" type="button" @click="retryBranchSwitch">Coba lagi</button>
+            <button class="btn-icon" type="button" aria-label="Tutup pesan" title="Tutup pesan" @click="branchSwitchErr = ''">
+              <Icon name="x" :size="16" />
+            </button>
+          </span>
+        </div>
         <nav v-if="breadcrumb.length" class="crumb" aria-label="Breadcrumb">
           <router-link to="/">Beranda</router-link>
           <template v-for="(c, i) in breadcrumb" :key="`${c}-${i}`">
@@ -458,31 +508,47 @@ onBeforeUnmount(() => {
       </main>
     </div>
 
-    <div v-if="searchOpen" class="search-overlay" @click.self="closeSearch">
-      <div class="search-box" role="dialog" aria-modal="true" aria-label="Cari menu">
-        <div class="search-head">
-          <span aria-hidden="true">🔍</span>
-          <input ref="searchInput" v-model="searchQ" class="search-input" type="search"
-                 placeholder="Cari menu… (mis. kasbon, air minum, pengaturan)"
-                 aria-label="Kata kunci menu" @keydown="onSearchKey" />
-          <button class="btn-icon" aria-label="Tutup pencarian" title="Tutup (Esc)" @click="closeSearch">✕</button>
-        </div>
-        <div class="search-list">
-          <button v-for="(m, i) in searchResults" :key="m.path" type="button"
-                  class="search-item" :class="{ active: i === searchIdx }"
-                  @mouseenter="searchIdx = i" @click="goSearch(m)">
-            <span class="ico" aria-hidden="true">{{ m.icon }}</span>
-            <span class="grow" style="min-width:0;text-align:left;">
-              <b>{{ m.label }}</b>
-              <small>{{ m.group }}</small>
-            </span>
-            <span v-if="badgeFor(m)" class="menu-badge">{{ badgeFor(m) }}</span>
-          </button>
-          <div v-if="!searchResults.length" class="empty" style="padding:18px;">Menu tidak ditemukan.</div>
-        </div>
-        <div class="search-foot">↑↓ pilih · Enter buka · Esc tutup</div>
+    <Modal v-if="searchOpen" title="Cari menu" @close="closeSearch">
+      <label class="sr-only" for="menu-search">Cari menu</label>
+      <input
+        id="menu-search"
+        ref="searchInput"
+        v-model="searchQ"
+        class="input"
+        type="search"
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="menu-results"
+        :aria-activedescendant="searchResults.length ? `menu-opt-${searchIdx}` : undefined"
+        placeholder="Cari menu… (mis. kasbon, air minum, pengaturan)"
+        autocomplete="off"
+        @keydown="onSearchKey"
+      />
+      <div id="menu-results" class="search-list" role="listbox" aria-label="Hasil pencarian menu">
+        <button
+          v-for="(m, i) in searchResults"
+          :id="`menu-opt-${i}`"
+          :key="m.path"
+          type="button"
+          class="search-item"
+          :class="{ active: i === searchIdx }"
+          role="option"
+          :aria-selected="i === searchIdx ? 'true' : 'false'"
+          @mouseenter="searchIdx = i"
+          @click="goSearch(m)"
+        >
+          <Icon :name="m.icon" :size="16" class="search-ico" />
+          <span class="grow" style="min-width:0;text-align:left;">
+            <b>{{ m.label }}</b>
+            <small>{{ m.group }}</small>
+          </span>
+          <StatusBadge v-if="badgeFor(m)" tone="danger" :label="badgeFor(m)" />
+        </button>
+        <EmptyState v-if="!searchResults.length" icon-name="search" message="Menu tidak ditemukan" hint="Coba kata lain." />
       </div>
-    </div>
+      <div class="search-foot">↑↓ pilih · Enter buka · Esc tutup</div>
+    </Modal>
+    <ConfirmDialog ref="confirmRef" />
     <HelpCenter :open="helpOpen" :path="route.path" :tab="String(route.query.tab || '')" :role="auth.role" @close="helpOpen = false" @replay-tour="startTour" />
     <OnboardingTour :open="tourOpen" :steps="tourSteps" @close="finishTour" @done="finishTour" />
     <ToastStack />
@@ -491,14 +557,17 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .nav-group { margin-bottom: 4px; }
-.nav-group .nav-sec { padding-top: 10px; }
+.nav-group .nav-sec { padding: 12px 10px 5px; margin: 0; }
+.nav-list { list-style: none; margin: 0; padding: 0; }
+.nav-list li { margin: 0; }
+.nav-ico { color: currentColor; opacity: .85; }
 .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu-badge {
-  margin-left: auto; background: var(--danger); color: #fff;
-  font-size: 10px; font-weight: 700; line-height: 1;
-  border-radius: 20px; min-width: 18px; height: 18px;
-  display: inline-flex; align-items: center; justify-content: center;
-  padding: 0 5px; flex-shrink: 0;
+.sidebar .user-card .avatar { background: var(--primary); }
+.sidebar .user-card .u-role { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.branch-chip .icon { color: var(--text-3); }
+
+.topbar-title {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .search-trigger {
   display: inline-flex; align-items: center; gap: 6px;
@@ -510,6 +579,15 @@ onBeforeUnmount(() => {
   font-family: inherit; font-size: 10px; border: 1px solid var(--border);
   background: var(--surface); border-radius: 5px; padding: 1px 5px;
 }
+.rt-dot {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; padding: 4px 8px; border-radius: 20px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.rt-dot.on { color: var(--success); }
+.rt-dot.off { color: var(--danger); animation: blink 1.3s infinite; }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
 .crumb {
   display: flex; align-items: center; gap: 6px;
   font-size: 11px; color: var(--text-3); margin-bottom: 12px;
@@ -517,26 +595,17 @@ onBeforeUnmount(() => {
 .crumb a { color: var(--text-3); }
 .crumb a:hover { color: var(--primary); }
 .crumb-cur { color: var(--text-2); font-weight: 600; }
-.search-overlay {
-  position: fixed; inset: 0; z-index: 2500;
-  background: rgba(15, 23, 42, .55);
-  display: flex; justify-content: center; align-items: flex-start;
-  padding: 12vh 14px 14px;
+
+/* Banner konteks memakai .alert global; kelas ini hanya menyusun isi. */
+.ho-ctx, .scope-banner, .branch-err {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  justify-content: space-between;
 }
-.search-box {
-  width: 100%; max-width: 560px; background: var(--surface);
-  border: 1px solid var(--border); border-radius: 14px;
-  box-shadow: var(--shadow-lg); overflow: hidden;
-}
-.search-head {
-  display: flex; align-items: center; gap: 10px;
-  padding: 12px 14px; border-bottom: 1px solid var(--border);
-}
-.search-input {
-  flex: 1; border: none; outline: none; background: transparent;
-  color: var(--text); font-size: 14px;
-}
-.search-list { max-height: min(55vh, 420px); overflow-y: auto; padding: 6px; }
+.banner-copy { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.branch-err .icon { flex: none; }
+.scope-banner.scope-branch { border-left: 4px solid var(--info); }
+
+.search-list { max-height: min(55vh, 420px); overflow-y: auto; padding: 6px 0; }
 .search-item {
   display: flex; align-items: center; gap: 10px; width: 100%;
   border: none; background: transparent; color: var(--text-2);
@@ -545,7 +614,8 @@ onBeforeUnmount(() => {
 .search-item:hover, .search-item.active { background: var(--surface-2); color: var(--text); }
 .search-item b { display: block; font-size: 12.5px; }
 .search-item small { display: block; font-size: 10px; color: var(--text-3); }
-.search-foot { padding: 8px 14px; border-top: 1px solid var(--border); font-size: 10px; color: var(--text-3); }
+.search-ico { color: var(--text-3); }
+.search-foot { padding: 8px 0 0; border-top: 1px solid var(--border); margin-top: 6px; font-size: 10px; color: var(--text-3); }
 
 /* v2.114.0 — switcher & banner konteks Admin Pusat */
 .ho-branch-switch {
@@ -554,31 +624,15 @@ onBeforeUnmount(() => {
   background: var(--surface-2); font-size: 11px;
 }
 .ho-branch-switch .select { border: none; background: transparent; font-size: 11px; padding: 3px 2px; max-width: 150px; }
-.ho-ctx {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-  justify-content: space-between;
-  margin-bottom: 12px; padding: 10px 14px;
-  border: 1px solid #f59e0b; border-left: 4px solid #f59e0b;
-  border-radius: 10px; background: rgba(245, 158, 11, .1);
-  font-size: 12px; color: var(--text);
-}
-/* Fase 1 UI/UX — banner lingkup peran (HO / cabang). */
-.scope-banner {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-  justify-content: space-between;
-  margin-bottom: 12px; padding: 8px 14px;
-  border: 1px solid var(--border); border-left: 4px solid #2563eb;
-  border-radius: 10px; background: var(--surface-2);
-  font-size: 12px; color: var(--text-2);
-}
-.scope-banner.scope-branch { border-left-color: #0d9488; }
-.scope-banner .btn { padding: 2px 8px; font-size: 11px; }
 @media (max-width: 900px) {
   .ho-branch-switch { display: none; }
   .topbar-date { display: none; }
   .search-label, .search-trigger kbd { display: none; }
 }
 @media (max-width: 640px) {
-  .search-overlay { padding-top: 70px; }
+  .topbar { gap: 10px; }
+  .rt-text { display: none; }
+  .rt-dot { padding: 6px; }
+  .topbar .btn-icon { width: 32px; height: 32px; }
 }
 </style>
