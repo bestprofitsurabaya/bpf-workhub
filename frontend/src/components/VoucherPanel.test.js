@@ -27,6 +27,7 @@ const PENDING = {
 }
 const UNSETTLED = { ...PENDING, id: 2, display_id: 'BBM-SBY-20261113-0002' }
 let anomalyPending = false
+let settlementRows = []
 
 function mockApi() {
   apiMock.mockImplementation((path, opts = {}) => {
@@ -42,8 +43,13 @@ function mockApi() {
     if (path === '/api/voucher/unsettled') return Promise.resolve({ data: [UNSETTLED] })
     if (path === '/api/voucher/settlements') {
       if (opts.method === 'POST') return Promise.resolve({ status: 'success', msg: 'Tagihan dibuat' })
-      return Promise.resolve([])
+      return Promise.resolve(settlementRows)
     }
+    if (path === '/api/voucher/settlements/9') {
+      return Promise.resolve({ settlement: settlementRows[0], items: [] })
+    }
+    if (path === '/api/voucher/settlements/9/pay') return Promise.resolve({ status: 'success', msg: 'Tagihan dibayar' })
+    if (path === '/api/voucher/settlements/9/cancel') return Promise.resolve({ status: 'success', msg: 'Tagihan dibatalkan' })
     if (path === '/api/voucher/verify/1') return Promise.resolve({ status: 'success', msg: 'Voucher diverifikasi GA' })
     if (path === '/api/queue/anomaly-clear/1') return Promise.resolve({ status: 'success', msg: 'Anomali dikonfirmasi' })
     return Promise.resolve({})
@@ -66,7 +72,7 @@ describe('VoucherPanel — meja kerja voucher rekanan', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     anomalyPending = false
-    vi.stubGlobal('confirm', vi.fn(() => true))
+    settlementRows = []
   })
 
   it('menampilkan tiga angka: menunggu GA, belum ditagih, sudah ditagih', async () => {
@@ -85,6 +91,9 @@ describe('VoucherPanel — meja kerja voucher rekanan', () => {
     const btn = w.findAll('button').find((b) => b.text().includes('Verifikasi'))
     expect(btn).toBeTruthy()
     await btn.trigger('click')
+    await flushPromises()
+    expect(apiMock).not.toHaveBeenCalledWith('/api/voucher/verify/1', { method: 'POST' })
+    await w.findAll('button').find((b) => b.text() === 'Ya, verifikasi').trigger('click')
     await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('/api/voucher/verify/1', { method: 'POST' })
     w.unmount()
@@ -110,6 +119,8 @@ describe('VoucherPanel — meja kerja voucher rekanan', () => {
     })
     const btn = w.findAll('button').find((b) => b.text().includes('Verifikasi'))
     await btn.trigger('click')
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text() === 'Ya, verifikasi').trigger('click')
     await flushPromises()
 
     const stepup = useStepupStore()
@@ -146,8 +157,50 @@ describe('VoucherPanel — meja kerja voucher rekanan', () => {
     expect(btn.text()).toContain('Verifikasi penuh')
     await btn.trigger('click')
     await flushPromises()
+    expect(apiMock).not.toHaveBeenCalledWith('/api/queue/anomaly-clear/1', { method: 'POST' })
+    await w.findAll('button').find((b) => b.text() === 'Ya, verifikasi penuh').trigger('click')
+    await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('/api/queue/anomaly-clear/1', { method: 'POST' })
     expect(apiMock).toHaveBeenCalledWith('/api/voucher/verify/1', { method: 'POST' })
+    w.unmount()
+  })
+
+
+  it('empat tabel memakai DataTable di dalam .table-wrap', async () => {
+    settlementRows = [{
+      id: 9, display_id: 'STL-9', partner: 'SPBU 54.601.01', invoice_no: 'INV-9',
+      voucher_count: 1, total_amount: 130700, status: 'draft',
+      period_start: '2026-11-01', period_end: '2026-11-30',
+    }]
+    const w = await mountView()
+    expect(w.findAll('.data-table')).toHaveLength(3)
+    expect(w.findAll('.table-wrap table.tbl')).toHaveLength(3)
+
+    await w.findAll('button').find((b) => b.text() === 'Detail').trigger('click')
+    await flushPromises()
+    const modal = w.findAll('.modal-box').pop()
+    expect(modal.find('.data-table').exists()).toBe(true)
+    expect(modal.find('.table-wrap table.tbl').exists()).toBe(true)
+    expect(w.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
+    w.unmount()
+  })
+
+  it('batalkan tagihan minta konfirmasi sebelum POST', async () => {
+    settlementRows = [{
+      id: 9, display_id: 'STL-9', partner: 'SPBU 54.601.01', voucher_count: 1,
+      total_amount: 130700, status: 'draft',
+      period_start: '2026-11-01', period_end: '2026-11-30',
+    }]
+    const w = await mountView()
+    const cancel = w.findAll('button').find((b) => b.text() === 'Batalkan')
+    expect(cancel).toBeTruthy()
+    await cancel.trigger('click')
+    await flushPromises()
+    expect(apiMock).not.toHaveBeenCalledWith('/api/voucher/settlements/9/cancel', { method: 'POST' })
+
+    await w.findAll('button').find((b) => b.text() === 'Ya, batalkan').trigger('click')
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledWith('/api/voucher/settlements/9/cancel', { method: 'POST' })
     w.unmount()
   })
 
