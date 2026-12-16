@@ -57,6 +57,10 @@ describe('ExpensesView', () => {
     expect(txt).toContain('Rp 150.000')  // realisasi LPJ
     expect(txt).toContain('Rp 50.000')   // voucher rekanan
     expect(txt).toContain('Rp 30.000')   // klaim tunai
+    // Tabel bulanan memakai komponen tabel standar (finance cabang: tanpa tabel per cabang).
+    expect(w.findAll('.data-table').length).toBe(1)
+    expect(w.find('.data-table .table-wrap table.tbl').exists()).toBe(true)
+    expect(w.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
   })
 
   it('tabel bulanan mengikuti rentang bulan + baris total', async () => {
@@ -69,9 +73,9 @@ describe('ExpensesView', () => {
       const table = w.findAll('table').at(0)
       expect(table.find('thead').text()).not.toContain('Pembelian')
       const trs = table.findAll('tbody tr')
-      // Default YTD: Jan–Nov (2026-11) → 11 baris + 1 total.
-      expect(trs.length).toBe(12)
-      expect(trs[11].text()).toContain('Total')
+      // Default YTD: Jan–Nov (2026-11) → 11 baris; baris total di tfoot.
+      expect(trs.length).toBe(11)
+      expect(table.find('tfoot').text()).toContain('Total')
       expect(trs[1].text()).toContain('Rp 150.000')
     } finally {
       vi.useRealTimers()
@@ -86,6 +90,8 @@ describe('ExpensesView', () => {
     expect(txt).toContain('SBY — Cabang Surabaya')
     expect(txt).toContain('BDG — Cabang Bandung')
     expect(txt).toContain('50.0%')
+    // Admin semua cabang: tabel bulanan + tabel per cabang.
+    expect(w.findAll('.data-table').length).toBe(2)
   })
 
   it('pilihan cabang default mengikuti sesi (admin=ALL, finance=branch_code)', async () => {
@@ -132,6 +138,39 @@ describe('ExpensesView', () => {
     expect(txt).toContain('Cara membaca laporan ini')
     expect(txt).toContain('bukan pengeluaran final')
     expect(txt).toContain('Air minum dan overtime')
+  })
+
+  it('tombol ekspor berlabel teks tanpa emoji', async () => {
+    const w = await mountView()
+    expect(w.findAll('button').map((b) => b.text())).toContain('Ekspor CSV')
+    expect(w.find('.page-header').text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
+  })
+
+  it('rincian bulanan memakai DataTable per kategori di dalam modal', async () => {
+    apiMock.mockImplementation((path) => {
+      if (path === '/api/expenses/detail') {
+        return Promise.resolve({
+          rows: [{
+            branch_code: 'SBY', date: '2026-02-01', ref: 'K-1',
+            description: 'Kasbon BBM', party: 'BUDI', amount: 100000,
+          }],
+          total: 100000,
+          errors: {},
+        })
+      }
+      return Promise.resolve(RECAP)
+    })
+    const w = await mountView()
+    await w.findAll('button').find((b) => b.text() === 'Rincian').trigger('click')
+    await flushPromises()
+
+    const modal = w.find('.modal-box')
+    expect(modal.exists()).toBe(true)
+    // Empat kategori rincian (kasbon, LPJ, voucher, klaim) → empat DataTable.
+    expect(modal.findAll('.data-table').length).toBe(4)
+    expect(modal.text()).toContain('K-1')
+    expect(modal.text()).toContain('Kasbon BBM')
+    expect(modal.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
   })
 
   it('error server ditampilkan dengan tombol coba lagi', async () => {

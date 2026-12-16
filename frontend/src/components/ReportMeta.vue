@@ -4,6 +4,8 @@
  * bagaimana". Dipakai di Rekap, Rekap Pengeluaran, dan Analisis agar pengguna
  * tidak menebak-nebak arti angka.
  */
+import Icon from './Icon.vue'
+
 defineProps({
   title: { type: String, required: true },
   question: { type: String, default: '' },
@@ -21,7 +23,7 @@ defineProps({
   <section class="report-meta card card-pad">
     <div class="rm-head">
       <div>
-        <div class="rm-title">📋 {{ title }}</div>
+        <div class="rm-title"><Icon name="receipt" :size="15" /> {{ title }}</div>
         <p v-if="question" class="rm-question">{{ question }}</p>
       </div>
       <span v-if="generatedAt" class="rm-generated">Dibuat {{ generatedAt }}</span>
@@ -40,7 +42,7 @@ defineProps({
 <style scoped>
 .report-meta { margin-bottom: 14px; border-left: 4px solid var(--primary, #2563eb); }
 .rm-head { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
-.rm-title { font-weight: 800; font-size: 14px; }
+.rm-title { font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 6px; }
 .rm-question { margin: 4px 0 0; font-size: 12px; color: var(--text-3, #64748b); max-width: 780px; }
 .rm-generated { font-size: 11px; color: var(--text-3, #64748b); white-space: nowrap; }
 .rm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 14px; margin-top: 10px; }

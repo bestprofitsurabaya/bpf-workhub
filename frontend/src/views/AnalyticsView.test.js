@@ -66,6 +66,10 @@ describe('AnalyticsView', () => {
     expect(w.text()).toContain('Top 5 Driver')
     expect(w.text()).toContain('L 1234 AB')
     expect(w.text()).toContain('Rp 3.000.000')
+    // Fleet Health + Top 5 driver memakai komponen tabel standar.
+    expect(w.findAll('.data-table').length).toBe(2)
+    expect(w.findAll('.data-table .table-wrap table.tbl').length).toBe(2)
+    expect(w.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
   })
 
   it('menampilkan pesan error saat API gagal', async () => {

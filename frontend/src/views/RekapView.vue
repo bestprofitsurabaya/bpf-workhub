@@ -2,11 +2,14 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
-import LoadingState from '../components/LoadingState.vue'
 import EmptyState from '../components/EmptyState.vue'
-import ErrorState from '../components/ErrorState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ReportMeta from '../components/ReportMeta.vue'
+import FilterBar from '../components/FilterBar.vue'
+import DataTable from '../components/DataTable.vue'
+import StatCard from '../components/StatCard.vue'
+import StatusBadge from '../components/StatusBadge.vue'
+import Icon from '../components/Icon.vue'
 import { formatDateTime, formatRupiah, transactionStatusLabel } from '../utils/format.js'
 import { csvLine, csvMeta, downloadCsv } from '../utils/csv.js'
 import { BASIS_VERSION, REPORT_BASIS } from '../content/reportBasis.js'
@@ -38,9 +41,30 @@ const err = ref('')
 const notice = ref('')
 const generatedAt = ref('')
 
+const COLUMNS = [
+  { key: 'display_id', label: 'ID' },
+  { key: 'driver_name', label: 'Driver' },
+  { key: 'nopol', label: 'Nopol' },
+  { key: 'bbm_type', label: 'BBM' },
+  { key: 'jenis', label: 'Jenis' },
+  { key: 'nominal', label: 'Nominal' },
+  { key: 'liter', label: 'Liter' },
+  { key: 'created_at', label: 'Tanggal' },
+  { key: 'status', label: 'Status' },
+]
+
 const fmt = formatRupiah
 const num = (n) => Number(n || 0).toLocaleString('id-ID')
 const typeLabel = (t) => (t === 'CASH_LPJ' ? 'LPJ Kasbon' : 'Klaim BBM')
+
+const STATUS_TONE = {
+  pending: 'warning',
+  modified: 'neutral',
+  verified_ga: 'info',
+  os_finance: 'accent',
+  archived: 'success',
+  rejected: 'danger',
+}
 
 async function load(resetPage = true) {
   loading.value = true; err.value = ''; notice.value = ''
@@ -70,11 +94,10 @@ watch(() => props.scope, (s) => {
   load(true)
 })
 
-function prevPage() { if (page.value > 1) { page.value--; load(false) } }
-function nextPage() { if (page.value < totalPages.value) { page.value++; load(false) } }
-
-const statusBadge = (s) =>
-  ({ pending: ['⏳', 'badge-amber'], verified_ga: ['✅', 'badge-blue'], os_finance: ['💰', 'badge-purple'], archived: ['📦', 'badge-green'], rejected: ['❌', 'badge-red'], modified: ['✏️', 'badge-gray'] })[s] || ['—', 'badge-gray']
+function changePage(p) {
+  page.value = p
+  load(false)
+}
 
 function pdfParams() {
   const p = new URLSearchParams({
@@ -137,7 +160,7 @@ onMounted(load)
 
 <template>
   <div>
-    <PageHeader icon="📄" title="Rekap Klaim BBM" subtitle="Klaim final: sudah dibayar/diarsipkan + LPJ kasbon yang sah — nilai, liter, dan efisiensi per periode" />
+    <PageHeader icon="receipt" title="Rekap Klaim BBM" subtitle="Klaim final: sudah dibayar/diarsipkan + LPJ kasbon yang sah — nilai, liter, dan efisiensi per periode" />
 
     <ReportMeta
       title="Rekap Klaim BBM"
@@ -151,66 +174,58 @@ onMounted(load)
       :rows="total"
     />
 
-    <div class="card card-pad" style="margin-bottom:16px;">
-      <div class="row" style="flex-wrap:wrap;gap:8px;">
-        <div class="field" style="margin:0;min-width:140px;"><label>Driver</label><input class="input" v-model="driver" placeholder="Semua driver" @keyup.enter="load(true)" /></div>
-        <div class="field" style="margin:0;min-width:140px;"><label>Nopol</label><input class="input" v-model="nopol" placeholder="Semua nopol" @keyup.enter="load(true)" /></div>
-        <div class="field" style="margin:0;min-width:140px;"><label>Jenis</label>
-          <select class="select" v-model="txType">
-            <option value="">Semua</option>
-            <option value="CLAIM">Klaim BBM</option>
-            <option value="CASH_LPJ">LPJ Kasbon</option>
-          </select>
-        </div>
-        <button class="btn btn-primary" @click="load(true)" style="margin-top:18px;">🔍 Tampilkan</button>
+    <FilterBar :result-count="total" unit="entri">
+      <div class="field" style="margin:0;min-width:140px;"><label>Driver</label><input class="input" v-model="driver" placeholder="Semua driver" @keyup.enter="load(true)" /></div>
+      <div class="field" style="margin:0;min-width:140px;"><label>Nopol</label><input class="input" v-model="nopol" placeholder="Semua nopol" @keyup.enter="load(true)" /></div>
+      <div class="field" style="margin:0;min-width:140px;"><label>Jenis</label>
+        <select class="select" v-model="txType">
+          <option value="">Semua</option>
+          <option value="CLAIM">Klaim BBM</option>
+          <option value="CASH_LPJ">LPJ Kasbon</option>
+        </select>
       </div>
-      <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap;">
-        <span class="muted" style="font-size:11px;align-self:center;">Periode: {{ start }} s/d {{ end }} (dari bar di atas).</span>
-        <div class="spacer"></div>
-        <button class="btn" @click="exportCsv">⬇️ CSV</button>
-        <button class="btn" @click="openPdf(false)">📄 Preview PDF</button>
-        <button class="btn btn-primary" @click="openPdf(true)">⬇️ Download PDF</button>
-      </div>
+      <button class="btn btn-primary" @click="load(true)">
+        <Icon name="search" :size="14" /> Tampilkan
+      </button>
+      <template #meta>
+        <button class="btn btn-sm" @click="exportCsv"><Icon name="download" :size="14" /> Ekspor CSV</button>
+        <button class="btn btn-sm" @click="openPdf(false)"><Icon name="file" :size="14" /> Pratinjau PDF</button>
+        <button class="btn btn-sm btn-primary" @click="openPdf(true)"><Icon name="download" :size="14" /> Unduh PDF</button>
+      </template>
+    </FilterBar>
+
+    <p class="muted" style="font-size:11px;margin:-6px 0 12px;">
+      Periode: {{ start }} s/d {{ end }} (dari bar di atas).
+    </p>
+
+    <div v-if="notice" class="alert alert-info" role="status" style="margin-bottom:12px;">{{ notice }}</div>
+
+    <div v-if="!loading && !err && summary" class="stat-grid" style="margin-bottom:16px;">
+      <StatCard icon="receipt" color="#2563eb" label="Klaim Final" :value="num(kpi.rows)" />
+      <StatCard icon="wallet" color="#059669" label="Total Nominal" :value="fmt(kpi.nominal)" />
+      <StatCard icon="fuel" color="#d97706" label="Total Liter" :value="`${num(kpi.liter)} L`" />
+      <StatCard icon="chart" color="#8b5cf6" label="Rata-rata km/L" :value="kpi.kml" />
     </div>
 
-    <div v-if="notice" class="alert" style="margin-bottom:12px;">ℹ️ {{ notice }}</div>
-
-    <div v-if="loading"><LoadingState rows="4" label="Memuat rekap…" /></div>
-    <div v-else-if="err"><ErrorState :message="err" @retry="load" /></div>
-    <template v-else>
-      <div class="stat-grid" style="margin-bottom:16px;">
-        <div class="stat-card"><div class="s-icon" style="background:#2563eb1a;">📄</div><div class="s-value" style="color:#2563eb;">{{ num(kpi.rows) }}</div><div class="s-label">Klaim Final</div><div class="s-bar" style="background:#2563eb;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#0596691a;">💵</div><div class="s-value" style="color:#059669;">{{ fmt(kpi.nominal) }}</div><div class="s-label">Total Nominal</div><div class="s-bar" style="background:#059669;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#d977061a;">⛽</div><div class="s-value" style="color:#d97706;">{{ num(kpi.liter) }} L</div><div class="s-label">Total Liter</div><div class="s-bar" style="background:#d97706;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#8b5cf61a;">🎯</div><div class="s-value" style="color:#8b5cf6;">{{ kpi.kml }}</div><div class="s-label">Rata-rata km/L</div><div class="s-bar" style="background:#8b5cf6;"></div></div>
-      </div>
-
-      <div class="card">
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead><tr><th>ID</th><th>Driver</th><th>Nopol</th><th>BBM</th><th>Jenis</th><th>Nominal</th><th>Liter</th><th>Tanggal</th><th>Status</th></tr></thead>
-            <tbody>
-              <tr v-for="t in rows" :key="t.id">
-                <td><b>{{ t.display_id }}</b></td>
-                <td>{{ t.driver_name }}</td>
-                <td>{{ t.nopol }}</td>
-                <td>{{ t.bbm_type }}</td>
-                <td><span class="badge badge-gray">{{ typeLabel(t.transaction_type) }}</span></td>
-                <td>{{ fmt(t.nominal) }}</td>
-                <td>{{ Number(t.liter || 0).toFixed(2) }}</td>
-                <td class="muted">{{ formatDateTime(t.created_at) }}</td>
-                <td><span class="badge" :class="statusBadge(t.status)[1]">{{ statusBadge(t.status)[0] }} {{ transactionStatusLabel(t.status) }}</span></td>
-              </tr>
-              <tr v-if="!rows.length"><td colspan="9" style="padding:0;"><EmptyState message="Tidak ada data pada filter ini. Coba longgarkan periode atau kosongkan driver/nopol." icon="🗓️" /></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div v-if="totalPages > 1" class="pager" style="display:flex;align-items:center;gap:10px;justify-content:center;padding:12px;">
-          <button class="btn btn-sm" :disabled="page <= 1" @click="prevPage">← Sebelumnya</button>
-          <span class="muted" style="font-size:12px;">Halaman {{ page }} / {{ totalPages }} · {{ total }} entri</span>
-          <button class="btn btn-sm" :disabled="page >= totalPages" @click="nextPage">Berikutnya →</button>
-        </div>
-      </div>
-    </template>
+    <DataTable :columns="COLUMNS" :rows="rows" :loading="loading" :error="err"
+               :page="page" :page-count="totalPages" :total="total" unit="entri"
+               caption="Rekap klaim BBM final" @update:page="changePage" @retry="load(true)">
+      <template #cell-display_id="{ row }"><b>{{ row.display_id }}</b></template>
+      <template #cell-jenis="{ row }">
+        <span class="badge badge-gray">{{ typeLabel(row.transaction_type) }}</span>
+      </template>
+      <template #cell-nominal="{ row }">{{ fmt(row.nominal) }}</template>
+      <template #cell-liter="{ row }">{{ Number(row.liter || 0).toFixed(2) }}</template>
+      <template #cell-created_at="{ row }">
+        <span class="muted">{{ formatDateTime(row.created_at) }}</span>
+      </template>
+      <template #cell-status="{ row }">
+        <StatusBadge :tone="STATUS_TONE[row.status] || 'neutral'" :label="transactionStatusLabel(row.status)" />
+      </template>
+      <template #empty>
+        <EmptyState message="Tidak ada data pada filter ini. Coba longgarkan periode atau kosongkan driver/nopol."
+                    icon="search" />
+      </template>
+    </DataTable>
   </div>
 </template>

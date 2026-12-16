@@ -5,6 +5,12 @@ import LoadingState from '../components/LoadingState.vue'
 import ErrorState from '../components/ErrorState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ReportMeta from '../components/ReportMeta.vue'
+import SectionCard from '../components/SectionCard.vue'
+import FilterBar from '../components/FilterBar.vue'
+import DataTable from '../components/DataTable.vue'
+import StatCard from '../components/StatCard.vue'
+import StatusBadge from '../components/StatusBadge.vue'
+import Icon from '../components/Icon.vue'
 import { csvLine, csvMeta, downloadCsv } from '../utils/csv.js'
 import { BASIS_VERSION, REPORT_BASIS } from '../content/reportBasis.js'
 
@@ -177,6 +183,26 @@ function exportCsv() {
   downloadCsv(`analisis_bbm_${start.value}_${end.value}.csv`, lines)
 }
 
+const FLEET_COLUMNS = [
+  { key: 'nopol', label: 'Nopol' },
+  { key: 'vehicle_type', label: 'Kendaraan' },
+  { key: 'current_driver', label: 'Driver' },
+  { key: 'avg_kml', label: 'Avg KM/L' },
+  { key: 'total_tx', label: 'Transaksi' },
+  { key: 'total_nominal', label: 'Nominal' },
+  { key: 'health_score', label: 'Health' },
+  { key: 'status', label: 'Status' },
+]
+const TOP_COLUMNS = [
+  { key: 'rank', label: '#' },
+  { key: 'driver_name', label: 'Driver' },
+  { key: 'nopol', label: 'Nopol' },
+  { key: 'total', label: 'Nominal' },
+  { key: 'tx_count', label: 'Transaksi' },
+]
+const healthTone = (s) => (s === 'good' ? 'success' : s === 'warning' ? 'warning' : 'danger')
+const healthLabel = (s) => (s === 'good' ? 'Baik' : s === 'warning' ? 'Perlu perhatian' : 'Kritis')
+
 onMounted(() => {
   loadChartLib()
   load()
@@ -186,10 +212,10 @@ onBeforeUnmount(() => { [ch1, ch2, ch3].forEach((c) => c && c.destroy()) })
 
 <template>
   <div>
-    <PageHeader icon="📈" title="Analisis BBM & Armada" subtitle="Tren biaya, frekuensi klaim, efisiensi kendaraan, dan kesehatan armada" />
+    <PageHeader icon="chart" title="Analisis BBM &amp; Armada" subtitle="Tren biaya, frekuensi klaim, efisiensi kendaraan, dan kesehatan armada" />
 
-    <div v-if="chartError" class="alert alert-error" style="margin-bottom:12px;">⚠️ {{ chartError }}</div>
-    <div v-else-if="!chartReady" data-testid="chart-loading" class="card card-pad muted" style="margin-bottom:16px;font-size:12px;">📊 Memuat library grafik…</div>
+    <div v-if="chartError" class="alert alert-error" role="status" style="margin-bottom:12px;">{{ chartError }}</div>
+    <div v-else-if="!chartReady" data-testid="chart-loading" class="card card-pad muted" style="margin-bottom:16px;font-size:12px;">Memuat library grafik…</div>
 
     <ReportMeta
       title="Analisis BBM & Armada"
@@ -203,106 +229,88 @@ onBeforeUnmount(() => { [ch1, ch2, ch3].forEach((c) => c && c.destroy()) })
       :rows="num(d?.finance?.total_tx || 0) + ' klaim'"
     />
 
-    <div class="card card-pad" style="margin-bottom:16px;">
-      <div class="row" style="flex-wrap:wrap;gap:8px;">
-        <span class="muted" style="font-size:12px;">Periode: {{ start }} s/d {{ end }} (dari bar di atas).</span>
-        <div class="spacer"></div>
-        <button class="btn" @click="load">🔄 Muat ulang</button>
-        <button class="btn" @click="exportCsv">⬇️ CSV</button>
-      </div>
-    </div>
+    <FilterBar :result-count="d?.finance?.total_tx || 0" unit="klaim">
+      <span class="muted" style="font-size:12px;">Periode: {{ start }} s/d {{ end }} (dari bar di atas).</span>
+      <template #meta>
+        <button class="btn btn-sm" @click="load"><Icon name="refresh" :size="14" /> Muat ulang</button>
+        <button class="btn btn-sm" @click="exportCsv"><Icon name="download" :size="14" /> Ekspor CSV</button>
+      </template>
+    </FilterBar>
 
-    <div v-if="notice" class="alert" style="margin-bottom:12px;">ℹ️ {{ notice }}</div>
+    <div v-if="notice" class="alert alert-info" role="status" style="margin-bottom:12px;">{{ notice }}</div>
 
     <div v-if="loading"><LoadingState :rows="4" label="Memuat analitik…" /></div>
     <div v-else-if="err"><ErrorState :message="err" @retry="load" /></div>
     <template v-else>
       <!-- Finance -->
       <div class="stat-grid" style="margin-bottom:16px;">
-        <div class="stat-card"><div class="s-icon" style="background:#2563eb1a;">💵</div><div class="s-value" style="color:#2563eb;">{{ fmt(d?.finance?.total_month) }}</div><div class="s-label">Total Nominal (Periode)</div><div class="s-bar" style="background:#2563eb;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#0596691a;">🧾</div><div class="s-value" style="color:#059669;">{{ num(d?.finance?.total_tx) }}</div><div class="s-label">Klaim Terarsip</div><div class="s-bar" style="background:#059669;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#d977061a;">📅</div><div class="s-value" style="color:#d97706;">{{ fmt(d?.finance?.avg_per_day) }}</div><div class="s-label">Rata-rata / Hari ({{ d?.finance?.days || 30 }} hari)</div><div class="s-bar" style="background:#d97706;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#8b5cf61a;">🎯</div><div class="s-value" style="color:#8b5cf6;">{{ fmt(d?.finance?.avg_per_tx) }}</div><div class="s-label">Rata-rata / Klaim</div><div class="s-bar" style="background:#8b5cf6;"></div></div>
+        <StatCard icon="wallet" color="#2563eb" label="Total Nominal (Periode)" :value="fmt(d?.finance?.total_month)" />
+        <StatCard icon="receipt" color="#059669" label="Klaim Terarsip" :value="num(d?.finance?.total_tx)" />
+        <StatCard icon="calendar" color="#d97706" :label="`Rata-rata / Hari (${d?.finance?.days || 30} hari)`" :value="fmt(d?.finance?.avg_per_day)" />
+        <StatCard icon="chart" color="#8b5cf6" label="Rata-rata / Klaim" :value="fmt(d?.finance?.avg_per_tx)" />
       </div>
 
       <!-- GA + Cash + Fleet -->
       <div class="stat-grid" style="margin-bottom:16px;">
-        <div class="stat-card"><div class="s-icon" style="background:#0ea5e91a;">👥</div><div class="s-value" style="color:#0ea5e9;">{{ num(d?.ga?.total_drivers) }}</div><div class="s-label">Driver Aktif (master)</div><div class="s-bar" style="background:#0ea5e9;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#f973161a;">🏆</div><div class="s-value" style="color:#f97316;font-size:14px;">{{ d?.ga?.top_driver || '—' }}</div><div class="s-label">Driver Paling Sering Klaim</div><div class="s-bar" style="background:#f97316;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#84cc161a;">📅</div><div class="s-value" style="color:#65a30d;">{{ num(d?.ga?.total_appt) }}</div><div class="s-label">Total Appointment</div><div class="s-bar" style="background:#65a30d;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#10b9811a;">💳</div><div class="s-value" style="color:#10b981;">{{ fmt(d?.cash?.amount) }}</div><div class="s-label">Kasbon BBM Cair ({{ num(d?.cash?.total) }} pengajuan)</div><div class="s-bar" style="background:#10b981;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#ec48991a;">🚀</div><div class="s-value" style="color:#ec4899;font-size:14px;">{{ d?.fleet?.best_vehicle || '—' }}</div><div class="s-label">Kendaraan Paling Efisien</div><div class="s-bar" style="background:#ec4899;"></div></div>
-        <div class="stat-card"><div class="s-icon" style="background:#64748b1a;">⛽</div><div class="s-value" style="color:#64748b;">{{ d?.fleet?.avg_kml || 0 }}</div><div class="s-label">Rata-rata Efisiensi (km/L)</div><div class="s-bar" style="background:#64748b;"></div></div>
+        <StatCard icon="users" color="#0ea5e9" label="Driver Aktif (master)" :value="num(d?.ga?.total_drivers)" />
+        <StatCard icon="megaphone" color="#f97316" label="Driver Paling Sering Klaim" :value="d?.ga?.top_driver || '—'" />
+        <StatCard icon="calendar" color="#65a30d" label="Total Appointment" :value="num(d?.ga?.total_appt)" />
+        <StatCard icon="credit-card" color="#10b981" :label="`Kasbon BBM Cair (${num(d?.cash?.total)} pengajuan)`" :value="fmt(d?.cash?.amount)" />
+        <StatCard icon="car" color="#ec4899" label="Kendaraan Paling Efisien" :value="d?.fleet?.best_vehicle || '—'" />
+        <StatCard icon="fuel" color="#64748b" label="Rata-rata Efisiensi (km/L)" :value="d?.fleet?.avg_kml || 0" />
       </div>
 
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <h3 style="margin:0 0 4px;">📈 Tren Nominal per Bulan</h3>
-        <p class="muted" style="font-size:11px;margin:0 0 12px;">Hanya klaim berstatus archived pada periode terpilih.</p>
+      <SectionCard title="Tren Nominal per Bulan" icon="chart"
+                   description="Hanya klaim berstatus archived pada periode terpilih.">
         <div style="height:240px;"><canvas ref="cMonthly"></canvas></div>
-      </div>
+      </SectionCard>
 
       <div class="stat-grid" style="margin-bottom:16px;">
-        <div class="card card-pad">
-          <h3 style="margin:0 0 4px;">📊 Frekuensi Klaim per Driver (Top 5)</h3>
-          <p class="muted" style="font-size:11px;margin:0 0 12px;">Diurutkan berdasarkan jumlah klaim, bukan nominal.</p>
+        <SectionCard title="Frekuensi Klaim per Driver (Top 5)" icon="users"
+                     description="Diurutkan berdasarkan jumlah klaim, bukan nominal.">
           <div style="height:220px;"><canvas ref="cFreq"></canvas></div>
-        </div>
-        <div class="card card-pad">
-          <h3 style="margin:0 0 4px;">⛽ Efisiensi per Kendaraan (periode)</h3>
-          <p class="muted" style="font-size:11px;margin:0 0 12px;">Rata-rata km/L klaim archived pada periode terpilih.</p>
+        </SectionCard>
+        <SectionCard title="Efisiensi per Kendaraan (periode)" icon="fuel"
+                     description="Rata-rata km/L klaim archived pada periode terpilih.">
           <div style="height:220px;"><canvas ref="cEff"></canvas></div>
-        </div>
+        </SectionCard>
       </div>
 
       <!-- Fleet Health -->
-      <div v-if="vehicleHealth" class="card card-pad" style="margin-bottom:16px;">
-        <div class="row" style="align-items:center;gap:12px;margin-bottom:8px;flex-wrap:wrap;">
-          <h3 style="margin:0;">🚗 Fleet Health (periode)</h3>
-          <span class="muted" style="font-size:12px;">Skor 0–100: 60% efisiensi + 20% kebaruan aktivitas + 20% volume</span>
-          <div class="spacer"></div>
-          <span class="badge badge-blue">{{ vehicleHealth.total_units_with_data ?? vehicleHealth.total_active_units }} unit dengan data</span>
-          <span class="badge" :class="vehicleHealth.avg_fleet_health >= 70 ? 'badge-green' : vehicleHealth.avg_fleet_health >= 40 ? 'badge-amber' : 'badge-red'">Avg: {{ vehicleHealth.avg_fleet_health }}/100</span>
-        </div>
-        <p class="muted" style="font-size:11px;margin:0 0 10px;">km/L kosong dianggap 10. “Unit dengan data” = nopol yang punya klaim archived pada periode, bukan seluruh armada terdaftar.</p>
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead><tr><th>Nopol</th><th>Kendaraan</th><th>Driver</th><th>Avg KM/L</th><th>Transaksi</th><th>Nominal</th><th>Health</th><th>Status</th></tr></thead>
-            <tbody>
-              <tr v-for="u in (vehicleHealth.units || [])" :key="u.nopol">
-                <td><b>{{ u.nopol }}</b></td>
-                <td>{{ u.vehicle_type }}</td>
-                <td>{{ u.current_driver || '—' }}</td>
-                <td>{{ u.avg_kml || 0 }}</td>
-                <td>{{ num(u.total_tx) }}</td>
-                <td>{{ fmt(u.total_nominal) }}</td>
-                <td><b :style="{ color: u.health_score >= 70 ? '#059669' : u.health_score >= 40 ? '#d97706' : '#dc2626' }">{{ u.health_score }}</b>/100</td>
-                <td><span class="badge" :class="u.status === 'good' ? 'badge-green' : u.status === 'warning' ? 'badge-amber' : 'badge-red'">{{ u.status === 'good' ? '✅ Baik' : u.status === 'warning' ? '⚠️ Warning' : '🔴 Danger' }}</span></td>
-              </tr>
-              <tr v-if="!(vehicleHealth.units || []).length"><td colspan="8" class="empty">Tidak ada klaim archived pada periode ini.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div v-else-if="vehicleHealthLoading" class="card card-pad muted" style="margin-bottom:16px;font-size:12px;">⏳ Memuat fleet health…</div>
+      <SectionCard v-if="vehicleHealth" title="Fleet Health (periode)" icon="truck"
+                   description="Skor 0–100: 60% efisiensi + 20% kebaruan aktivitas + 20% volume. km/L kosong dianggap 10; unit dengan data = nopol yang punya klaim archived pada periode.">
+        <template #actions>
+          <StatusBadge tone="info" :label="`${vehicleHealth.total_units_with_data ?? vehicleHealth.total_active_units} unit dengan data`" />
+          <StatusBadge :tone="vehicleHealth.avg_fleet_health >= 70 ? 'success' : vehicleHealth.avg_fleet_health >= 40 ? 'warning' : 'danger'"
+                       :label="`Avg: ${vehicleHealth.avg_fleet_health}/100`" />
+        </template>
+        <DataTable :columns="FLEET_COLUMNS" :rows="vehicleHealth.units || []" row-key="nopol"
+                   unit="unit" caption="Kesehatan armada"
+                   empty-text="Tidak ada klaim archived pada periode ini.">
+          <template #cell-nopol="{ row }"><b>{{ row.nopol }}</b></template>
+          <template #cell-current_driver="{ row }">{{ row.current_driver || '—' }}</template>
+          <template #cell-avg_kml="{ row }">{{ row.avg_kml || 0 }}</template>
+          <template #cell-total_tx="{ row }">{{ num(row.total_tx) }}</template>
+          <template #cell-total_nominal="{ row }">{{ fmt(row.total_nominal) }}</template>
+          <template #cell-health_score="{ row }">
+            <b :style="{ color: row.health_score >= 70 ? '#059669' : row.health_score >= 40 ? '#d97706' : '#dc2626' }">{{ row.health_score }}</b>/100
+          </template>
+          <template #cell-status="{ row }">
+            <StatusBadge :tone="healthTone(row.status)" :label="healthLabel(row.status)" />
+          </template>
+        </DataTable>
+      </SectionCard>
+      <div v-else-if="vehicleHealthLoading" class="card card-pad muted" style="margin-bottom:16px;font-size:12px;">Memuat fleet health…</div>
 
-      <div class="card">
-        <h3 style="padding:14px 18px 0;">🏅 Top 5 Driver (Nominal)</h3>
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead><tr><th>#</th><th>Driver</th><th>Nopol</th><th>Nominal</th><th>Transaksi</th></tr></thead>
-            <tbody>
-              <tr v-for="(t, i) in (d?.finance?.top_drivers || [])" :key="i">
-                <td><b>{{ i + 1 }}</b></td>
-                <td>{{ t.driver_name }}</td>
-                <td>{{ t.nopol }}</td>
-                <td>{{ fmt(t.total) }}</td>
-                <td>{{ num(t.tx_count) }}</td>
-              </tr>
-              <tr v-if="!(d?.finance?.top_drivers || []).length"><td colspan="5" class="empty">Tidak ada data pada rentang tanggal ini.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <SectionCard title="Top 5 Driver (Nominal)" icon="chart">
+        <DataTable :columns="TOP_COLUMNS" :rows="d?.finance?.top_drivers || []" row-key="driver_name"
+                   unit="driver" caption="Top 5 driver berdasarkan nominal"
+                   empty-text="Tidak ada data pada rentang tanggal ini.">
+          <template #cell-rank="{ index }"><b>{{ index + 1 }}</b></template>
+          <template #cell-total="{ row }">{{ fmt(row.total) }}</template>
+          <template #cell-tx_count="{ row }">{{ num(row.tx_count) }}</template>
+        </DataTable>
+      </SectionCard>
     </template>
   </div>
 </template>
