@@ -4,6 +4,8 @@ __pycache__/
 *.pyo
 *.egg-info/
 .env
+# Env staging hanya di NAS — berisi kredensial DB & MFA_ENC_KEY.
+.env.staging
 venv/
 *.bak
 *.bak-*

@@ -1,0 +1,141 @@
+# Stack staging BPF WorkHub — terpisah total dari produksi.
+#
+#   docker compose -p bpf-workhub-staging -f docker-compose.staging.yml up -d
+#
+# Semua port hanya 127.0.0.1 (akses lewat SSH tunnel); jangan pernah membuka
+# ke router. Data DB adalah salinan produksi — lihat scripts/staging_sync.sh.
+# Image web datang dari kandidat rilis (WEB_IMAGE) agar yang diuji identik
+# dengan yang dipromosikan ke produksi.
+name: bpf-workhub-staging
+
+services:
+  db:
+    image: mariadb:10.11
+    container_name: bpf-workhub-staging-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD wajib di .env.staging}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-bpf_asset_system}
+      MYSQL_USER: ${MYSQL_USER:-bpf_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD wajib di .env.staging}
+      TZ: Asia/Jakarta
+    ports:
+      - "127.0.0.1:3308:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+    restart: unless-stopped
+    mem_limit: 2g
+    mem_reservation: 256m
+    command: --max-connections=200
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u \"$$MYSQL_USER\" -p\"$$MYSQL_PASSWORD\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    networks:
+      - default
+
+  web:
+    image: ${WEB_IMAGE:-bpf-workhub-web:latest}
+    container_name: bpf-workhub-staging-web
+    ports:
+      - "127.0.0.1:5002:5000"
+    volumes:
+      # Unggahan produksi hanya dibaca — staging tidak boleh menulis balik.
+      - /srv/bpf-workhub/uploads:/app/uploads:ro
+      # Folder tulis milik staging sendiri.
+      - /srv/bpf-workhub-staging/data/cctv:/app/data/cctv
+      - /srv/bpf-workhub-staging/data/transcoder:/app/data/transcoder
+      - /srv/bpf-workhub-staging/data/subsidy_attest:/app/data/subsidy_attest
+      - /srv/bpf-workhub-staging/apk:/app/data/apk
+      - /srv/bpf-workhub-staging/data/news_scraper:/app/data/news_scraper
+      - /srv/bpf-workhub-staging/gate:/app/subsidy_gate
+      - ./mobile:/app/mobile:ro
+      - ./fonts:/app/fonts:ro
+      - ./CHANGELOG.md:/app/deploy/CHANGELOG.md:ro
+    environment:
+      - FLASK_DEBUG=0
+      - TZ=Asia/Jakarta
+      # Staging tidak boleh memblokir request karena versi image vs repo.
+      - DEPLOY_GUARD=off
+      - DB_HOST=db
+      - DB_USER=${DB_USER:-bpf_user}
+      - DB_PASSWORD=${MYSQL_PASSWORD:?MYSQL_PASSWORD wajib di .env.staging}
+      - DB_NAME=${DB_NAME:-bpf_asset_system}
+      - DB_POOL_SIZE=10
+      - BRANCH_POOL_SIZE=3
+      - DB_POOL_RETRIES=3
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY wajib di .env.staging}
+      - MFA_ENC_KEY=${MFA_ENC_KEY:-}
+      # Diakses via http://127.0.0.1:5002 (SSH tunnel) — cookie tanpa Secure.
+      - SESSION_COOKIE_SECURE=false
+      - REDIS_URL=redis://redis:6379/0
+      - SCRAPER_LOG_LEVEL=INFO
+      - DEPOT_LAT=-7.2657205
+      - DEPOT_LNG=112.7448072
+      - SUBSIDY_IMPORT_TOKEN=${SUBSIDY_IMPORT_TOKEN:-}
+      - IT_DISCOVERY_TOKEN=${IT_DISCOVERY_TOKEN:-}
+      - IT_ASSET_PUBLIC_BASE=${IT_ASSET_PUBLIC_BASE:-}
+      - IT_DISCOVERY_SUBNETS=${IT_DISCOVERY_SUBNETS:-192.168.2.0/23}
+      # CCTV mati di staging: jangan menyentuh DVR produksi.
+      - CCTV_ENABLED=0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=5).status==200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    mem_limit: 1536m
+    mem_reservation: 256m
+    dns:
+      - 172.60.199.1
+      - 1.1.1.1
+      - 8.8.8.8
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    networks:
+      - default
+
+  redis:
+    image: redis:7-alpine
+    container_name: bpf-workhub-staging-redis
+    restart: unless-stopped
+    mem_limit: 128m
+    command: redis-server --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - default
+
+volumes:
+  db_data:
+    name: bpf-workhub-staging_db_data
+  redis_data:
+    name: bpf-workhub-staging_redis_data
+
+networks:
+  default:
