@@ -46,8 +46,23 @@ for c in "$PROD_DB_CONTAINER" "$STAGING_DB_CONTAINER"; do
 done
 
 dump=$(mktemp)
-grant_sql=$(mktemp)
-trap 'rm -f "$dump" "$grant_sql"' EXIT
+grant_sql=""
+trap 'rm -f "$dump" ${grant_sql:+"$grant_sql"}' EXIT
+
+# Literal string MySQL: backslash & kutip tunggal di-escape agar password
+# bertanda kutip/backslash tidak merusak GRANT atau membuat password berbeda
+# dengan yang dipegang container web.
+sql_literal() {
+  local v=$1
+  case "$v" in
+    *$'\n'* | *$'\r'*) die "nilai mengandung baris baru — tolak" ;;
+  esac
+  v=${v//\\/\\\\}
+  v=${v//\'/\\\'}
+  printf '%s' "$v"
+}
+user_sql=$(sql_literal "$DB_USER")
+pass_sql=$(sql_literal "$MYSQL_PASSWORD")
 
 # --- 1. Daftar schema produksi ------------------------------------------
 list_sql="SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE 'bpf%' ORDER BY schema_name"
@@ -83,11 +98,12 @@ docker exec -i "$STAGING_DB_CONTAINER" \
 log "restore selesai: $schema_count schema"
 
 # --- 4. User aplikasi staging (meniru grant produksi) -------------------
+grant_sql=$(mktemp)
 cat > "$grant_sql" <<SQL
-CREATE USER IF NOT EXISTS '$DB_USER'@'%' IDENTIFIED BY '$MYSQL_PASSWORD';
-ALTER USER '$DB_USER'@'%' IDENTIFIED BY '$MYSQL_PASSWORD';
-GRANT ALL PRIVILEGES ON \`bpf_asset_system\`.* TO '$DB_USER'@'%';
-GRANT ALL PRIVILEGES ON \`bpf\_%\`.* TO '$DB_USER'@'%';
+CREATE USER IF NOT EXISTS '$user_sql'@'%' IDENTIFIED BY '$pass_sql';
+ALTER USER '$user_sql'@'%' IDENTIFIED BY '$pass_sql';
+GRANT ALL PRIVILEGES ON \`bpf_asset_system\`.* TO '$user_sql'@'%';
+GRANT ALL PRIVILEGES ON \`bpf\_%\`.* TO '$user_sql'@'%';
 FLUSH PRIVILEGES;
 SQL
 docker exec -i "$STAGING_DB_CONTAINER" \

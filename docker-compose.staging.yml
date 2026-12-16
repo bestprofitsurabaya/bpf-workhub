@@ -43,6 +43,21 @@ services:
   web:
     image: ${WEB_IMAGE:-bpf-workhub-web:latest}
     container_name: bpf-workhub-staging-web
+    # Tanpa cron: image produksi menjalankan `service cron start` (scraper WP,
+    # cleanup OT, retensi KTP). Di staging itu bisa menulis ke sistem eksternal
+    # produksi — jalankan gunicorn saja.
+    command:
+      - gunicorn
+      - --worker-class=gevent
+      - -w
+      - "1"
+      - --bind=0.0.0.0:5000
+      - --timeout=300
+      - --graceful-timeout=60
+      - --access-logfile=/dev/null
+      - --error-logfile=-
+      - --capture-output
+      - app:app
     ports:
       - "127.0.0.1:5002:5000"
     volumes:

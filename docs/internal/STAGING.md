@@ -17,6 +17,7 @@ yang diuji di sini adalah image yang sama yang nanti dipromosikan.
 | Uploads | `/srv/bpf-workhub/uploads` produksi di-bind **read-only** |
 | Unggah berkas baru | akan gagal (read-only) — uji unggah tetap di produksi setelah rilis |
 | CCTV | `CCTV_ENABLED=0` — staging tidak menyentuh DVR |
+| Cron | dimatikan (container hanya menjalankan gunicorn), supaya scraper WP/cleanup tidak punya efek eksternal |
 | MFA | memakai salinan `MFA_ENC_KEY` produksi agar akun MFA bisa login |
 | Jaringan | hanya network compose staging; tanpa `nextcloud_net` |
 
@@ -60,11 +61,25 @@ git -C /home/it-ef/bpf-workhub-staging-src fetch origin
 git -C /home/it-ef/bpf-workhub-staging-src merge --ff-only origin/main
 ```
 
-Pembuatan folder root `/srv/bpf-workhub-staging` butuh sudo sekali:
+Pembuatan folder root `/srv/bpf-workhub-staging` butuh sudo sekali, dan
+sekaligus membuat semua subfolder bind-mount agar tidak jadi milik root:
 
 ```bash
-sudo install -d -o it-ef -g it-ef /srv/bpf-workhub-staging
+sudo install -d -o it-ef -g it-ef \
+  /srv/bpf-workhub-staging \
+  /srv/bpf-workhub-staging/data/{cctv,transcoder,subsidy_attest,news_scraper} \
+  /srv/bpf-workhub-staging/{apk,gate}
 ```
+
+Kredensial DB staging **baru** (jangan menyalin `MYSQL_ROOT_PASSWORD` /
+`MYSQL_PASSWORD` produksi). Pakai nilai acak hex supaya aman saat di-`source`
+di shell:
+
+```bash
+openssl rand -hex 24   # sekali untuk MYSQL_ROOT_PASSWORD, sekali untuk MYSQL_PASSWORD
+```
+
+Hanya `MFA_ENC_KEY` yang disalin dari produksi (agar akun MFA bisa login).
 
 ## Menyalakan staging
 
@@ -87,22 +102,27 @@ WEB_IMAGE=bpf-workhub-web:v2.148.0 \
   docker compose -p bpf-workhub-staging --env-file .env.staging \
   -f docker-compose.staging.yml up -d web
 
-# 5. Smoke
-bash scripts/staging_smoke.sh
+# 5. Smoke (cocokkan dengan tag kandidat)
+EXPECTED_VERSION=v2.148.0 bash scripts/staging_smoke.sh
 ```
 
 `staging_smoke.sh` lulus hanya bila `status=ok`, `database=ok`,
-`deploy.stale=false`, `/app/` dan `/app/app/` HTTP 200, lalu mencetak
-`SMOKE OK — running_version <versi>`.
+`deploy.stale=false`, `running_version` berformat `vX.Y.Z` (dan sama dengan
+`EXPECTED_VERSION` bila diisi), serta `/app/` dan `/app/app/` HTTP 200. Semua
+kegagalan dicetak dalam satu baris, lalu `SMOKE OK — running_version <versi>`.
 
 ## Alur rilis (wajib berurutan)
 
 1. **Build kandidat sekali** di NAS:
-   `docker build -t bpf-workhub-web:v2.148.0 .`
+   `docker build -t bpf-workhub-web:v2.148.0 .`, lalu pastikan tidak ada
+   `.env.staging` yang ikut ke image:
+   `docker run --rm --entrypoint ls bpf-workhub-web:v2.148.0 -a /app/.env.staging`
+   → harus `No such file or directory`.
 2. **Uji di staging** dengan tag kandidat (`WEB_IMAGE=bpf-workhub-web:v2.148.0`),
    setelah `staging_sync.sh`.
-3. **Smoke + uji manual**: login (termasuk akun MFA), buka halaman yang berubah,
-   lakukan satu aksi tulis per modul, cek tidak ada galat konsol.
+3. **Smoke + uji manual**: `EXPECTED_VERSION=v2.148.0 bash scripts/staging_smoke.sh`,
+   login (termasuk akun MFA), buka halaman yang berubah, lakukan satu aksi tulis
+   per modul, cek tidak ada galat konsol.
 4. **Tag rollback produksi**:
    `docker tag bpf-workhub-web:latest bpf-workhub-web:pre-v2.148.0`.
 5. **Promosikan image yang sama**: `docker tag bpf-workhub-web:v2.148.0
@@ -139,7 +159,10 @@ rm -rf /srv/bpf-workhub-staging   # opsional, butuh sudo untuk root-nya
 | Gejala | Penyebab / tindakan |
 |---|---|
 | `menolak: container tujuan ...` dari sync | `STAGING_DB_CONTAINER` sama dengan produksi atau bukan pola `bpf-workhub-staging-*`; perbaiki env, jangan dipaksa |
-| `SMOKE GAGAL: database=down` | DB staging belum sehat atau kredensial `.env.staging` salah; cek `docker logs bpf-workhub-staging-db` |
+| `SMOKE GAGAL: status=degraded` | health melaporkan degradasi; pesan yang sama juga menyertakan `database=...` dan/atau `deploy.stale=...` — baca seluruh baris untuk tahu penyebabnya |
+| `SMOKE GAGAL: database=error` | DB staging belum sehat atau kredensial `.env.staging` salah; cek `docker logs bpf-workhub-staging-db` |
 | `SMOKE GAGAL: deploy.stale=true` | `CHANGELOG.md` di worktree tidak cocok dengan image; perbarui checkout staging |
+| `SMOKE GAGAL: running_version tidak valid` | health tidak melaporkan versi (deploy status `unknown`); cek bind `CHANGELOG.md` |
+| `SMOKE GAGAL: versi ... beda dengan EXPECTED_VERSION` | image yang berjalan bukan kandidat yang dimaksud; cek `WEB_IMAGE` |
 | Unggah berkas gagal | normal — uploads produksi read-only |
 | Port 5002/3308 sudah dipakai | `ss -ltn \| grep -E ':(5002\|3308)'`; hentikan pemakai lama, jangan ganti ke port publik |

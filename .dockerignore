@@ -17,6 +17,10 @@ backup/
 uploads/
 *.log
 .env
+# v2.148.0: env staging tidak boleh ikut ke image — berisi kredensial DB
+# staging + salinan MFA_ENC_KEY produksi (image kandidat dipromosikan apa
+# adanya ke produksi, jadi berkas ini akan ikut ke artefak rilis).
+.env.*
 venv/
 
 # Proyek APK Cordova — dibangun di workstation, bukan bagian image

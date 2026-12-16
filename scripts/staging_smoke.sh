@@ -38,9 +38,20 @@ print(
 
 read -r status database stale version <<< "$parsed"
 
-[ "$status" = "ok" ] || fail "status=$status (harus ok)"
-[ "$database" = "ok" ] || fail "database=$database (harus ok)"
-[ "$stale" = "false" ] || fail "deploy.stale=$stale (harus false)"
+# Kumpulkan semua kegagalan sekaligus agar operator tahu penyebab sebenarnya,
+# bukan hanya nilai `status` turunannya.
+failures=""
+add_fail() { failures="${failures}${failures:+; }$1"; }
+
+[ "$status" = "ok" ] || add_fail "status=$status (harus ok)"
+[ "$database" = "ok" ] || add_fail "database=$database (harus ok)"
+[ "$stale" = "false" ] || add_fail "deploy.stale=$stale (harus false)"
+if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  add_fail "running_version tidak valid ('$version')"
+elif [ -n "${EXPECTED_VERSION:-}" ] && [ "$version" != "$EXPECTED_VERSION" ]; then
+  add_fail "versi $version beda dengan EXPECTED_VERSION $EXPECTED_VERSION"
+fi
+[ -z "$failures" ] || fail "$failures"
 
 for path in /app/ /app/app/; do
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE_URL$path") \
