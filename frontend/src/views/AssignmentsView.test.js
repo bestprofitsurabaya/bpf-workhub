@@ -25,6 +25,7 @@ function mockApi() {
     if (path === '/api/drivers') return Promise.resolve([{ name: 'RIVAN', is_active: 1 }, { name: 'CUT', is_active: 0 }])
     if (path === '/api/assignments/swap-history') return Promise.resolve([swapRow])
     if (path === '/api/assignments/swap') return Promise.resolve({ status: 'success', msg: 'L 1 AB ditukar: BUDI → RIVAN' })
+    if (path === '/api/assignments/release') return Promise.resolve({ status: 'success', msg: 'Kendaraan dilepas' })
     if (path === '/api/assignment-remark') return Promise.resolve({ status: 'success' })
     return Promise.resolve({})
   })
@@ -77,7 +78,7 @@ describe('AssignmentsView (v2.73.0 — swap, konfirmasi, remark)', () => {
     await selects[0].setValue('L 1 AB') // nopol dari daftar aktif
     await selects[1].setValue('RIVAN') // driver baru
     await modal.find('input[placeholder*="cuti"]').setValue('driver cuti')
-    const submit = modal.findAll('button').find((b) => b.text().includes('✅ Tukar'))
+    const submit = modal.findAll('button').find((b) => b.text() === 'Tukar')
     expect(submit).toBeTruthy()
     await submit.trigger('click')
     await flushPromises()
@@ -105,5 +106,50 @@ describe('AssignmentsView (v2.73.0 — swap, konfirmasi, remark)', () => {
     expect(call[1].body.nopol).toBe('L 1 AB')
     expect(call[1].body.remark).toContain('bengkel 2 Nov')
     w.unmount()
+  })
+
+  it('melepas kendaraan hanya setelah dialog alasan dikonfirmasi', async () => {
+    const w = await mountView()
+    const releaseCalls = () => apiMock.mock.calls.filter((c) => c[0] === '/api/assignments/release')
+    const openRelease = () => w.findAll('button').find((b) => b.text() === 'Lepas kendaraan')
+
+    expect(openRelease()).toBeTruthy()
+    await openRelease().trigger('click')
+    await flushPromises()
+    const dialog = w.find('[aria-label="Lepas kendaraan"]')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.find('textarea').exists()).toBe(true)
+    await dialog.findAll('button').find((b) => b.text() === 'Batal').trigger('click')
+    await flushPromises()
+    expect(releaseCalls()).toHaveLength(0)
+
+    await openRelease().trigger('click')
+    await flushPromises()
+    const confirmDialog = w.find('[aria-label="Lepas kendaraan"]')
+    await confirmDialog.find('textarea').setValue('Ban bocor')
+    await confirmDialog.findAll('button').find((b) => b.text() === 'Ya, lepas').trigger('click')
+    await flushPromises()
+    expect(releaseCalls()).toHaveLength(1)
+    expect(releaseCalls()[0][1].body).toEqual({
+      nopol: 'L 1 AB', reason: 'Ban bocor', ga_name: 'GA Surabaya',
+    })
+    w.unmount()
+  })
+
+  it('penyegaran 60 detik tidak mengganti tabel dengan skeleton', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const w = await mountView()
+      expect(w.text()).toContain('Diperbarui')
+      expect(w.text()).not.toContain('Memuat penugasan')
+      await vi.advanceTimersByTimeAsync(60000)
+      await flushPromises()
+      expect(w.text()).toContain('Diperbarui')
+      expect(w.text()).not.toContain('Memuat penugasan')
+      expect(w.text()).toContain('BUDI')
+      w.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

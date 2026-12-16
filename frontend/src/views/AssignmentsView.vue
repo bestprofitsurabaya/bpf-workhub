@@ -2,24 +2,38 @@
 import { onBeforeUnmount, onMounted, ref, computed } from 'vue'
 import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
-import LoadingState from '../components/LoadingState.vue'
-import ErrorState from '../components/ErrorState.vue'
 import PageHeader from '../components/PageHeader.vue'
+import SectionCard from '../components/SectionCard.vue'
+import StatCard from '../components/StatCard.vue'
+import TabsNav from '../components/TabsNav.vue'
+import DataTable from '../components/DataTable.vue'
+import RowMenu from '../components/RowMenu.vue'
+import StatusBadge from '../components/StatusBadge.vue'
+import Modal from '../components/Modal.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import Icon from '../components/Icon.vue'
 
 const auth = useAuthStore()
 const active = ref([])
 const unassigned = ref([])
 const drivers = ref([])
 const swaps = ref([])
-const loading = ref(true)
-const err = ref('')
+const loading = ref(false)
+const refreshing = ref(false)
+const partialErr = ref('')
+const lastLoadedAt = ref(null)
 const msg = ref('')
+const msgOk = ref(true)
 const form = ref({ nopol: '', driver_name: '' })
-const releaseForm = ref({ nopol: '', reason: '' })
 const busy = ref(false)
 
+function notify(text, ok = true) {
+  msg.value = text
+  msgOk.value = ok
+}
+
 // v2.73.0 — tukar driver (fitur swap yang dulu terbenam)
-const tab = ref('aktif') // 'aktif' | 'swap'
+const tab = ref('aktif') // 'aktif' | 'pengajuan' | 'swap'
 const swapOpen = ref(false)
 const swapForm = ref({ nopol: '', new_driver: '', category: 'driver_request', reason: '' })
 const CATEGORIES = [
@@ -48,19 +62,20 @@ const reqNote = ref('')
 const reqConflict = ref(null)
 const ackSupersede = ref(false)
 const pendingRequests = computed(() => swapRequests.value.filter((r) => r.status === 'pending'))
+
 const REQ_STATUS = {
-  pending: { label: '⏳ Menunggu', cls: '' },
-  approved: { label: '✅ Disetujui', cls: 'badge-green' },
-  completed: { label: '✔ Selesai', cls: 'badge-green' },
-  rejected: { label: '✕ Ditolak', cls: 'badge-red' },
-  cancelled: { label: '✕ Dibatalkan', cls: '' },
-  superseded: { label: '↪ Ditutup', cls: '' },
+  pending: { label: 'Menunggu', tone: 'warning' },
+  approved: { label: 'Disetujui', tone: 'success' },
+  completed: { label: 'Selesai', tone: 'success' },
+  rejected: { label: 'Ditolak', tone: 'danger' },
+  cancelled: { label: 'Dibatalkan', tone: 'neutral' },
+  superseded: { label: 'Ditutup', tone: 'neutral' },
 }
 function reqStatusLabel(status) {
   return (REQ_STATUS[status] || {}).label || status || '-'
 }
-function reqStatusClass(status) {
-  return (REQ_STATUS[status] || {}).cls || ''
+function reqStatusTone(status) {
+  return (REQ_STATUS[status] || {}).tone || 'neutral'
 }
 function requestTarget(row) {
   return row.swap_type === 'move' ? 'kosong' : `${row.target_driver} · ${row.target_nopol}`
@@ -84,6 +99,10 @@ function openReject(row) {
 async function submitDecision() {
   const modal = reqModal.value
   if (!modal) return
+  if (modal.mode === 'reject' && !reqNote.value.trim()) {
+    notify('Catatan penolakan wajib diisi', false)
+    return
+  }
   reqBusy.value = true
   msg.value = ''
   try {
@@ -92,20 +111,19 @@ async function submitDecision() {
         method: 'POST',
         body: { acknowledge_supersede: ackSupersede.value },
       })
-      msg.value = `✅ ${r.msg || 'Pengajuan disetujui'}`
+      notify(r.msg || 'Pengajuan disetujui')
     } else {
-      if (!reqNote.value.trim()) return
       const r = await api(`/api/assignments/swap-requests/${modal.row.id}/reject`, {
         method: 'POST',
         body: { note: reqNote.value.trim() },
       })
-      msg.value = `✅ ${r.msg || 'Pengajuan ditolak'}`
+      notify(r.msg || 'Pengajuan ditolak')
     }
     reqModal.value = null
     reqConflict.value = null
-    await load()
+    await load({ silent: true })
   } catch (e) {
-    msg.value = '❌ ' + e.message
+    notify(e.message, false)
     if (e.data && e.data.code === 'supersede_required') {
       reqConflict.value = e.data
       ackSupersede.value = false
@@ -115,23 +133,37 @@ async function submitDecision() {
   }
 }
 
-async function load() {
-  loading.value = true; err.value = ''
-  try {
-    const [a, u, d, s, q] = await Promise.all([
-      api('/api/assignments/active').catch(() => []),
-      api('/api/assignments/unassigned').catch(() => []),
-      api('/api/drivers').catch(() => []),
-      api('/api/assignments/swap-history').catch(() => []),
-      api('/api/assignments/swap-requests').catch(() => []),
-    ])
-    active.value = Array.isArray(a) ? a : []
-    unassigned.value = Array.isArray(u) ? u : []
-    drivers.value = Array.isArray(d) ? d : []
-    swaps.value = Array.isArray(s) ? s : []
-    swapRequests.value = Array.isArray(q) ? q : []
-  } catch (e) { err.value = e.message }
-  finally { loading.value = false }
+async function load({ silent = false } = {}) {
+  if (loading.value || refreshing.value) return
+  if (silent) refreshing.value = true
+  else loading.value = true
+  partialErr.value = ''
+  let failures = 0
+  const get = async (path) => {
+    try {
+      const r = await api(path)
+      return Array.isArray(r) ? r : []
+    } catch {
+      failures += 1
+      return []
+    }
+  }
+  const [a, u, d, s, q] = await Promise.all([
+    get('/api/assignments/active'),
+    get('/api/assignments/unassigned'),
+    get('/api/drivers'),
+    get('/api/assignments/swap-history'),
+    get('/api/assignments/swap-requests'),
+  ])
+  active.value = a
+  unassigned.value = u
+  drivers.value = d
+  swaps.value = s
+  swapRequests.value = q
+  if (failures) partialErr.value = 'Sebagian data gagal dimuat. Periksa koneksi lalu coba lagi.'
+  lastLoadedAt.value = new Date()
+  loading.value = false
+  refreshing.value = false
 }
 
 async function assign() {
@@ -139,18 +171,27 @@ async function assign() {
   busy.value = true; msg.value = ''
   try {
     const r = await api('/api/assignments/create', { method: 'POST', body: { driver_name: form.value.driver_name, nopol: form.value.nopol } })
-    msg.value = '✅ ' + (r.msg || 'Assign berhasil'); form.value.nopol = ''; form.value.driver_name = ''; load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+    notify(r.msg || 'Assign berhasil'); form.value.nopol = ''; form.value.driver_name = ''; await load({ silent: true })
+  } catch (e) { notify(e.message, false) }
   finally { busy.value = false }
 }
 
-async function release() {
-  if (!releaseForm.value.nopol) return
+async function release(a) {
+  const reason = await ask(`Lepas kendaraan ${a.nopol} dari ${a.driver_name}?`, {
+    title: 'Lepas kendaraan',
+    input: true,
+    required: true,
+    danger: true,
+    confirmText: 'Ya, lepas',
+    value: 'Dilepas',
+    placeholder: 'Alasan pelepasan, cth: kendaraan masuk bengkel…',
+  })
+  if (reason === null || reason === false) return
   busy.value = true; msg.value = ''
   try {
-    const r = await api('/api/assignments/release', { method: 'POST', body: { nopol: releaseForm.value.nopol, reason: releaseForm.value.reason || 'Dilepas', ga_name: gaName.value } })
-    msg.value = '✅ ' + (r.msg || 'Kendaraan dilepas'); releaseForm.value = { nopol: '', reason: '' }; load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+    const r = await api('/api/assignments/release', { method: 'POST', body: { nopol: a.nopol, reason: reason || 'Dilepas', ga_name: gaName.value } })
+    notify(r.msg || 'Kendaraan dilepas'); await load({ silent: true })
+  } catch (e) { notify(e.message, false) }
   finally { busy.value = false }
 }
 
@@ -168,8 +209,8 @@ async function submitSwap() {
       method: 'POST',
       body: { nopol: f.nopol, new_driver: f.new_driver, category: f.category, reason: f.reason, ga_name: gaName.value },
     })
-    msg.value = '✅ ' + (r.msg || 'Tukar driver berhasil'); swapOpen.value = false; tab.value = 'aktif'; load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+    notify(r.msg || 'Tukar driver berhasil'); swapOpen.value = false; tab.value = 'aktif'; await load({ silent: true })
+  } catch (e) { notify(e.message, false) }
   finally { busy.value = false }
 }
 
@@ -186,16 +227,61 @@ async function saveRemark() {
       method: 'POST',
       body: { nopol: remarkTarget.value.nopol, driver_name: remarkTarget.value.driver_name, remark: remarkText.value },
     })
-    msg.value = '✅ Catatan disimpan'; remarkTarget.value = null; load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+    notify('Catatan disimpan'); remarkTarget.value = null; await load({ silent: true })
+  } catch (e) { notify(e.message, false) }
   finally { busy.value = false }
 }
+
+const confirmRef = ref(null)
+const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
+
+const tabs = computed(() => [
+  { key: 'aktif', label: 'Saat ini', icon: 'car', count: active.value.length },
+  { key: 'pengajuan', label: 'Pengajuan', icon: 'inbox', badge: pendingRequests.value.length },
+  { key: 'swap', label: 'Riwayat Tukar Driver', icon: 'refresh', count: swaps.value.length },
+])
+
+const ACTIVE_COLUMNS = [
+  { key: 'driver_name', label: 'Driver' },
+  { key: 'nopol', label: 'Nopol' },
+  { key: 'vehicle_type', label: 'Tipe' },
+  { key: 'bbm_type', label: 'BBM' },
+  { key: 'handover', label: 'Serah Terima' },
+  { key: 'driver_notes', label: 'Catatan' },
+  { key: 'actions', label: 'Aksi' },
+]
+
+const REQUEST_COLUMNS = [
+  { key: 'created_at', label: 'Waktu' },
+  { key: 'swap_type', label: 'Jenis' },
+  { key: 'requester', label: 'Pengaju' },
+  { key: 'target', label: 'Tujuan' },
+  { key: 'category', label: 'Kategori' },
+  { key: 'reason', label: 'Alasan' },
+  { key: 'status', label: 'Status' },
+  { key: 'actions', label: 'Aksi' },
+]
+
+const SWAP_COLUMNS = [
+  { key: 'created_at', label: 'Waktu' },
+  { key: 'nopol', label: 'Nopol' },
+  { key: 'change', label: 'Perubahan' },
+  { key: 'category', label: 'Kategori' },
+  { key: 'reason', label: 'Alasan' },
+  { key: 'ga_name', label: 'GA' },
+]
+
+const lastLoadedLabel = computed(() => {
+  if (!lastLoadedAt.value) return ''
+  const jam = lastLoadedAt.value.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+  return `Diperbarui ${jam}`
+})
 
 let pollTimer = null
 onMounted(() => {
   load()
   // Pengajuan driver bisa masuk kapan saja — segarkan diam-diam tiap 60 detik.
-  pollTimer = setInterval(load, 60000)
+  pollTimer = setInterval(() => load({ silent: true }), 60000)
 })
 onBeforeUnmount(() => {
   if (pollTimer) clearInterval(pollTimer)
@@ -205,223 +291,229 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <PageHeader icon="🚗" title="Penugasan Driver" subtitle="Assign, tukar driver, konfirmasi serah terima & catatan kendaraan" />
-    <div class="card card-pad" style="margin-bottom:16px;">
-      <h3>➕ Assign Kendaraan</h3>
-      <div class="row">
-        <select class="select" v-model="form.nopol" style="min-width:200px;">
-          <option value="">Pilih kendaraan kosong…</option>
-          <option v-for="v in unassigned" :key="v.nopol || v.id" :value="v.nopol">{{ v.nopol }} · {{ v.vehicle_type }}</option>
-        </select>
-        <select class="select" v-model="form.driver_name" style="min-width:160px;">
-          <option value="">Pilih driver…</option>
-          <option v-for="dr in drivers.filter((x) => x.is_active)" :key="dr.name" :value="dr.name">{{ dr.name }}</option>
-        </select>
-        <button class="btn btn-primary" :disabled="busy || !form.nopol || !form.driver_name" @click="assign">➕ Assign</button>
-        <input class="input" v-model="releaseForm.nopol" placeholder="Nopol untuk dilepas" style="width:150px;" />
-        <button class="btn btn-warning" :disabled="busy || !releaseForm.nopol" @click="release">✕ Lepas</button>
-        <span v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : 'alert-error'" style="margin:0;">{{ msg }}</span>
-        <button class="btn" :disabled="!active.length" title="Tukar pengemudi sebuah kendaraan aktif" @click="openSwap(null)">🔄 Tukar Driver</button>
-      </div>
-    </div>
-
-    <div style="margin-bottom:10px;">
-      <button class="btn" :class="tab === 'aktif' ? 'btn-primary' : ''" @click="tab = 'aktif'">
-        Saat Ini ({{ active.length }})<span v-if="pendingCount" class="badge badge-red" style="margin-left:6px;">⏳ {{ pendingCount }} belum konfirmasi</span>
+    <PageHeader icon="car" title="Penugasan Driver" subtitle="Assign, tukar driver, konfirmasi serah terima & catatan kendaraan">
+      <span v-if="lastLoadedLabel" class="muted" style="font-size:11px;">{{ lastLoadedLabel }}</span>
+      <button class="btn" :disabled="!active.length" title="Tukar pengemudi sebuah kendaraan aktif" @click="openSwap(null)">
+        <Icon name="refresh" :size="14" /> Tukar Driver
       </button>
-      <button class="btn" :class="tab === 'pengajuan' ? 'btn-primary' : ''" @click="tab = 'pengajuan'">
-        📨 Pengajuan<span v-if="pendingRequests.length" class="badge badge-red" style="margin-left:6px;">{{ pendingRequests.length }}</span>
-      </button>
-      <button class="btn" :class="tab === 'swap' ? 'btn-primary' : ''" @click="tab = 'swap'">🔄 Riwayat Tukar Driver ({{ swaps.length }})</button>
+    </PageHeader>
+
+    <div v-if="msg" class="alert" :class="msgOk ? 'alert-success' : 'alert-error'"
+         style="margin-bottom:16px;" role="status" aria-live="polite">{{ msg }}</div>
+
+    <div v-if="partialErr" class="alert alert-error" role="status"
+         style="margin-bottom:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span style="flex:1;">{{ partialErr }}</span>
+      <button class="btn btn-sm" @click="load()">Coba lagi</button>
     </div>
 
-    <div v-if="loading"><LoadingState :rows="4" label="Memuat penugasan…" /></div>
-    <div v-else-if="err"><ErrorState :message="err" @retry="load" /></div>
-
-    <div class="card" v-else-if="tab === 'aktif'">
-      <div class="table-wrap">
-        <table class="tbl">
-          <thead><tr>
-            <th>Driver</th><th>Nopol</th><th>Tipe</th><th>BBM</th>
-            <th>Serah Terima</th><th>Catatan</th><th>Aksi</th>
-          </tr></thead>
-          <tbody>
-            <tr v-for="a in active" :key="a.id || a.nopol">
-              <td><b>{{ a.driver_name }}</b></td>
-              <td>{{ a.nopol }}</td>
-              <td>{{ a.vehicle_type }}</td>
-              <td>{{ a.bbm_type }}</td>
-              <td>
-                <span v-if="a.confirmed_by_driver" class="badge badge-green">✅ Sudah dikonfirmasi</span>
-                <span v-else class="badge badge-red">⏳ Belum dikonfirmasi</span>
-              </td>
-              <td>{{ a.driver_notes || '—' }}</td>
-              <td style="white-space:nowrap;">
-                <button class="btn btn-sm btn-primary" @click="openSwap(a)">🔄 Tukar</button>
-                <button class="btn btn-sm" style="margin-left:6px;" @click="openRemark(a)">✍️ Catatan</button>
-              </td>
-            </tr>
-            <tr v-if="!active.length"><td colspan="7" class="empty">Tidak ada penugasan aktif.</td></tr>
-          </tbody>
-        </table>
-      </div>
+    <div class="stat-grid" style="margin-bottom:16px;">
+      <StatCard icon="car" label="Penugasan aktif" :value="active.length" color="#2563eb" />
+      <StatCard icon="clock" label="Belum konfirmasi" :value="pendingCount" color="#d97706" />
+      <StatCard icon="inbox" label="Pengajuan menunggu" :value="pendingRequests.length" color="#7c3aed" />
     </div>
 
-    <div class="card" v-else-if="tab === 'pengajuan'">
-      <div class="table-wrap">
-        <table class="tbl">
-          <thead><tr>
-            <th>Waktu</th><th>Jenis</th><th>Pengaju</th><th>Tujuan</th>
-            <th>Kategori</th><th>Alasan</th><th>Status</th><th>Aksi</th>
-          </tr></thead>
-          <tbody>
-            <tr v-for="r in swapRequests" :key="r.id" :data-request-id="r.id">
-              <td>{{ r.created_at }}<br><span class="muted">{{ r.request_code }}</span></td>
-              <td>{{ r.swap_type === 'move' ? '➡️ Pindah' : '🔄 Tukar' }}</td>
-              <td><b>{{ r.requester_driver }}</b><br><span class="muted">{{ r.requester_nopol }}</span></td>
-              <td>
-                <template v-if="r.swap_type === 'move'"><span class="muted">kosong</span></template>
-                <template v-else><b>{{ r.target_driver }}</b><br><span class="muted">{{ r.target_nopol }}</span></template>
-              </td>
-              <td>{{ categoryLabel(r.category) }}</td>
-              <td>{{ r.reason }}</td>
-              <td><span class="badge" :class="reqStatusClass(r.status)">{{ reqStatusLabel(r.status) }}</span></td>
-              <td style="white-space:nowrap;">
-                <template v-if="r.status === 'pending'">
-                  <button class="btn btn-sm btn-primary" @click="openApprove(r)">Setujui</button>
-                  <button class="btn btn-sm btn-danger" style="margin-left:6px;" @click="openReject(r)">Tolak</button>
-                </template>
-                <span v-else class="muted">{{ r.ga_name || '—' }}</span>
-              </td>
-            </tr>
-            <tr v-if="!swapRequests.length"><td colspan="8" class="empty">Belum ada pengajuan driver.</td></tr>
-          </tbody>
-        </table>
+    <SectionCard title="Assign kendaraan" icon="car" description="Pasangkan kendaraan kosong dengan driver aktif.">
+      <div class="row" style="align-items:flex-end;gap:10px;">
+        <label class="filter-field" style="flex:1;min-width:200px;">
+          <span class="filter-label">Kendaraan kosong</span>
+          <select class="select" v-model="form.nopol">
+            <option value="">Pilih kendaraan kosong…</option>
+            <option v-for="v in unassigned" :key="v.nopol || v.id" :value="v.nopol">{{ v.nopol }} · {{ v.vehicle_type }}</option>
+          </select>
+        </label>
+        <label class="filter-field" style="flex:1;min-width:160px;">
+          <span class="filter-label">Driver</span>
+          <select class="select" v-model="form.driver_name">
+            <option value="">Pilih driver…</option>
+            <option v-for="dr in drivers.filter((x) => x.is_active)" :key="dr.name" :value="dr.name">{{ dr.name }}</option>
+          </select>
+        </label>
+        <button class="btn btn-primary" :disabled="busy || !form.nopol || !form.driver_name" @click="assign">
+          <Icon name="plus" :size="14" /> Assign
+        </button>
       </div>
+    </SectionCard>
+
+    <TabsNav v-model="tab" :items="tabs" aria-label="Penugasan driver" />
+
+    <div v-if="tab === 'aktif'" class="card">
+      <DataTable :columns="ACTIVE_COLUMNS" :rows="active" row-key="id"
+                 :loading="loading" loading-label="Memuat penugasan…"
+                 caption="Penugasan aktif" empty-text="Tidak ada penugasan aktif."
+                 @retry="load()">
+        <template #cell-driver_name="{ row: a }"><b>{{ a.driver_name }}</b></template>
+        <template #cell-handover="{ row: a }">
+          <StatusBadge :tone="a.confirmed_by_driver ? 'success' : 'warning'"
+                       :label="a.confirmed_by_driver ? 'Sudah dikonfirmasi' : 'Belum dikonfirmasi'" />
+        </template>
+        <template #cell-driver_notes="{ row: a }">{{ a.driver_notes || '—' }}</template>
+        <template #cell-actions="{ row: a }">
+          <span class="row-actions">
+            <button class="btn btn-sm" @click="openSwap(a)">Tukar driver</button>
+            <RowMenu label="Aksi lain penugasan">
+              <button class="row-menu-item" type="button" @click="openRemark(a)">
+                <Icon name="edit" :size="14" /> Catatan kendaraan
+              </button>
+              <button class="row-menu-item danger" type="button" :disabled="busy" @click="release(a)">
+                <Icon name="arrow-left" :size="14" /> Lepas kendaraan
+              </button>
+            </RowMenu>
+          </span>
+        </template>
+      </DataTable>
     </div>
 
-    <div class="card" v-else-if="tab === 'swap'">
-      <div class="table-wrap">
-        <table class="tbl">
-          <thead><tr>
-            <th>Waktu</th><th>Nopol</th><th>Perubahan</th><th>Kategori</th><th>Alasan</th><th>GA</th>
-          </tr></thead>
-          <tbody>
-            <tr v-for="s in swaps" :key="s.id">
-              <td>{{ s.created_at }}</td>
-              <td><b>{{ s.nopol }}</b></td>
-              <td>{{ s.old_driver || '—' }} → <b>{{ s.new_driver || '—' }}</b></td>
-              <td>{{ categoryLabel(s.category) }}</td>
-              <td>{{ s.reason || '—' }}</td>
-              <td>{{ s.ga_name || '—' }}</td>
-            </tr>
-            <tr v-if="!swaps.length"><td colspan="6" class="empty">Belum ada riwayat tukar driver.</td></tr>
-          </tbody>
-        </table>
-      </div>
+    <div v-else-if="tab === 'pengajuan'" class="card">
+      <DataTable :columns="REQUEST_COLUMNS" :rows="swapRequests" row-key="id"
+                 :loading="loading" loading-label="Memuat penugasan…"
+                 caption="Pengajuan tukar dan pindah kendaraan"
+                 empty-text="Belum ada pengajuan driver."
+                 @retry="load()">
+        <template #cell-created_at="{ row: r }">
+          {{ r.created_at }}<br><span class="muted">{{ r.request_code }}</span>
+        </template>
+        <template #cell-swap_type="{ row: r }">{{ r.swap_type === 'move' ? 'Pindah' : 'Tukar' }}</template>
+        <template #cell-requester="{ row: r }">
+          <b>{{ r.requester_driver }}</b><br><span class="muted">{{ r.requester_nopol }}</span>
+        </template>
+        <template #cell-target="{ row: r }">
+          <template v-if="r.swap_type === 'move'"><span class="muted">kosong</span></template>
+          <template v-else><b>{{ r.target_driver }}</b><br><span class="muted">{{ r.target_nopol }}</span></template>
+        </template>
+        <template #cell-category="{ row: r }">{{ categoryLabel(r.category) }}</template>
+        <template #cell-status="{ row: r }">
+          <StatusBadge :tone="reqStatusTone(r.status)" :label="reqStatusLabel(r.status)" />
+        </template>
+        <template #cell-actions="{ row: r }">
+          <span class="row-actions">
+            <template v-if="r.status === 'pending'">
+              <button class="btn btn-sm btn-primary" @click="openApprove(r)">Setujui</button>
+              <button class="btn btn-sm btn-danger" @click="openReject(r)">Tolak</button>
+            </template>
+            <span v-else class="muted">{{ r.ga_name || '—' }}</span>
+          </span>
+        </template>
+      </DataTable>
+    </div>
+
+    <div v-else class="card">
+      <DataTable :columns="SWAP_COLUMNS" :rows="swaps" row-key="id"
+                 :loading="loading" loading-label="Memuat penugasan…"
+                 caption="Riwayat tukar driver" empty-text="Belum ada riwayat tukar driver."
+                 @retry="load()">
+        <template #cell-created_at="{ row: s }">{{ s.created_at }}</template>
+        <template #cell-nopol="{ row: s }"><b>{{ s.nopol }}</b></template>
+        <template #cell-change="{ row: s }">
+          {{ s.old_driver || '—' }} → <b>{{ s.new_driver || '—' }}</b>
+        </template>
+        <template #cell-category="{ row: s }">{{ categoryLabel(s.category) }}</template>
+        <template #cell-reason="{ row: s }">{{ s.reason || '—' }}</template>
+        <template #cell-ga_name="{ row: s }">{{ s.ga_name || '—' }}</template>
+      </DataTable>
     </div>
 
     <!-- Modal Tukar Driver (v2.73.0) -->
-    <div v-if="swapOpen" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Tukar driver" @click.self="swapOpen = false" @keydown.esc="swapOpen = false">
-      <div class="card card-pad" style="max-width:460px;width:92vw;">
-        <h3>🔄 Tukar Driver</h3>
-        <div class="field" style="margin-bottom:8px;">
-          <label>Nopol (kendaraan aktif)</label>
-          <select class="select" v-model="swapForm.nopol">
-            <option value="">— Pilih kendaraan —</option>
-            <option v-for="a in active" :key="a.nopol" :value="a.nopol">{{ a.nopol }} · {{ a.driver_name }}</option>
-          </select>
-        </div>
-        <div class="field" style="margin-bottom:8px;">
-          <label>Driver baru</label>
-          <select class="select" v-model="swapForm.new_driver">
-            <option value="">— Pilih driver —</option>
-            <option v-for="dr in drivers.filter((x) => x.is_active)" :key="dr.name" :value="dr.name">{{ dr.name }}</option>
-          </select>
-        </div>
-        <div class="field" style="margin-bottom:8px;">
-          <label>Kategori</label>
-          <select class="select" v-model="swapForm.category">
-            <option v-for="c in CATEGORIES" :key="c.value" :value="c.value">{{ c.label }}</option>
-          </select>
-        </div>
-        <div class="field" style="margin-bottom:10px;">
-          <label>Alasan <span class="req">*</span></label>
-          <input class="input" v-model="swapForm.reason" placeholder="cth: driver lama cuti, kendaraan bermasalah…" />
-        </div>
-        <div class="row" style="justify-content:flex-end;gap:6px;">
-          <button class="btn" @click="swapOpen = false">Batal</button>
-          <button class="btn btn-primary" :disabled="busy || !swapForm.nopol || !swapForm.new_driver || !swapForm.reason" @click="submitSwap">{{ busy ? '⏳ Menyimpan…' : '✅ Tukar' }}</button>
-        </div>
+    <Modal v-if="swapOpen" title="Tukar Driver" @close="swapOpen = false">
+      <div class="field" style="margin-bottom:8px;">
+        <label>Nopol (kendaraan aktif)</label>
+        <select class="select" v-model="swapForm.nopol">
+          <option value="">— Pilih kendaraan —</option>
+          <option v-for="a in active" :key="a.nopol" :value="a.nopol">{{ a.nopol }} · {{ a.driver_name }}</option>
+        </select>
       </div>
-    </div>
+      <div class="field" style="margin-bottom:8px;">
+        <label>Driver baru</label>
+        <select class="select" v-model="swapForm.new_driver">
+          <option value="">— Pilih driver —</option>
+          <option v-for="dr in drivers.filter((x) => x.is_active)" :key="dr.name" :value="dr.name">{{ dr.name }}</option>
+        </select>
+      </div>
+      <div class="field" style="margin-bottom:8px;">
+        <label>Kategori</label>
+        <select class="select" v-model="swapForm.category">
+          <option v-for="c in CATEGORIES" :key="c.value" :value="c.value">{{ c.label }}</option>
+        </select>
+      </div>
+      <div class="field" style="margin-bottom:10px;">
+        <label>Alasan <span class="req">*</span></label>
+        <input class="input" v-model="swapForm.reason" placeholder="cth: driver lama cuti, kendaraan bermasalah…" />
+      </div>
+      <div class="row" style="justify-content:flex-end;gap:6px;">
+        <button class="btn" @click="swapOpen = false">Batal</button>
+        <button class="btn btn-primary" :disabled="busy || !swapForm.nopol || !swapForm.new_driver || !swapForm.reason" @click="submitSwap">{{ busy ? 'Menyimpan…' : 'Tukar' }}</button>
+      </div>
+    </Modal>
 
     <!-- Modal keputusan pengajuan driver (v2.132.0) -->
-    <div v-if="reqModal" class="modal-overlay" role="dialog" aria-modal="true"
-         aria-label="Keputusan pengajuan" @click.self="reqModal = null">
-      <div class="card card-pad" style="max-width:480px;width:92vw;">
-        <h3>{{ reqModal.mode === 'approve' ? '✅ Setujui Pengajuan' : '✕ Tolak Pengajuan' }}</h3>
-        <p class="muted" style="font-size:12px;margin-top:2px;">
-          {{ reqModal.row.request_code || ('#' + reqModal.row.id) }} ·
-          {{ reqModal.row.swap_type === 'move' ? 'Pindah kendaraan' : 'Tukar kendaraan' }} ·
-          <b>{{ reqModal.row.requester_driver }}</b> ({{ reqModal.row.requester_nopol }})
-          → {{ requestTarget(reqModal.row) }}
+    <Modal v-if="reqModal" title="Keputusan pengajuan" @close="reqModal = null">
+      <p class="muted" style="font-size:12px;margin-top:2px;">
+        {{ reqModal.row.request_code || ('#' + reqModal.row.id) }} ·
+        {{ reqModal.row.swap_type === 'move' ? 'Pindah kendaraan' : 'Tukar kendaraan' }} ·
+        <b>{{ reqModal.row.requester_driver }}</b> ({{ reqModal.row.requester_nopol }})
+        → {{ requestTarget(reqModal.row) }}
+      </p>
+      <p style="font-size:12px;">Alasan: {{ reqModal.row.reason }}</p>
+
+      <template v-if="reqModal.mode === 'approve'">
+        <p class="muted" style="font-size:12px;">
+          <template v-if="reqModal.row.swap_type === 'move'">
+            Kendaraan {{ reqModal.row.requester_nopol }} akan masuk pool dan
+            {{ reqModal.row.requester_driver }} menerima {{ reqModal.row.target_nopol }}.
+          </template>
+          <template v-else>
+            Kedua kendaraan langsung bertukar pengemudi setelah disetujui.
+          </template>
         </p>
-        <p style="font-size:12px;">Alasan: {{ reqModal.row.reason }}</p>
-
-        <template v-if="reqModal.mode === 'approve'">
-          <p class="muted" style="font-size:12px;">
-            <template v-if="reqModal.row.swap_type === 'move'">
-              Kendaraan {{ reqModal.row.requester_nopol }} akan masuk pool dan
-              {{ reqModal.row.requester_driver }} menerima {{ reqModal.row.target_nopol }}.
-            </template>
-            <template v-else>
-              Kedua kendaraan langsung bertukar pengemudi setelah disetujui.
-            </template>
-          </p>
-          <div v-if="reqConflict" class="alert alert-error" style="font-size:12px;">
-            Ada serah terima lain yang belum selesai:
-            <b>{{ (reqConflict.conflicts || []).join(', ') }}</b>.
-            Pengajuan lama akan ditutup bila Anda lanjutkan.
-          </div>
-          <label v-if="reqConflict" style="display:flex;gap:8px;align-items:center;font-size:12px;margin:8px 0;">
-            <input type="checkbox" v-model="ackSupersede" />
-            Ya, tutup serah terima sebelumnya dan setujui pengajuan ini
-          </label>
-        </template>
-        <template v-else>
-          <div class="field" style="margin-bottom:10px;">
-            <label>Catatan penolakan <span class="req">*</span></label>
-            <textarea class="textarea" rows="3" v-model="reqNote"
-                      placeholder="cth: kendaraan masih dipakai untuk shift malam…"></textarea>
-          </div>
-        </template>
-
-        <div class="row" style="justify-content:flex-end;gap:6px;">
-          <button class="btn" @click="reqModal = null">Batal</button>
-          <button v-if="reqModal.mode === 'approve'" class="btn btn-primary"
-                  :disabled="reqBusy || (reqConflict && !ackSupersede)" @click="submitDecision">
-            {{ reqBusy ? '⏳ Memproses…' : '✅ Setujui' }}
-          </button>
-          <button v-else class="btn btn-danger"
-                  :disabled="reqBusy || !reqNote.trim()" @click="submitDecision">
-            {{ reqBusy ? '⏳ Memproses…' : '✕ Tolak' }}
-          </button>
+        <div v-if="reqConflict" class="alert alert-error" style="font-size:12px;">
+          Ada serah terima lain yang belum selesai:
+          <b>{{ (reqConflict.conflicts || []).join(', ') }}</b>.
+          Pengajuan lama akan ditutup bila Anda lanjutkan.
         </div>
+        <label v-if="reqConflict" style="display:flex;gap:8px;align-items:center;font-size:12px;margin:8px 0;">
+          <input type="checkbox" v-model="ackSupersede" />
+          Ya, tutup serah terima sebelumnya dan setujui pengajuan ini
+        </label>
+      </template>
+      <template v-else>
+        <div class="field" style="margin-bottom:10px;">
+          <label>Catatan penolakan <span class="req">*</span></label>
+          <textarea class="textarea" rows="3" v-model="reqNote"
+                    placeholder="cth: kendaraan masih dipakai untuk shift malam…"></textarea>
+        </div>
+        <p v-if="!reqNote.trim()" class="alert alert-error" role="status"
+           style="font-size:12px;margin:0 0 10px;">Catatan penolakan wajib diisi</p>
+      </template>
+
+      <div class="row" style="justify-content:flex-end;gap:6px;">
+        <button class="btn" @click="reqModal = null">Batal</button>
+        <button v-if="reqModal.mode === 'approve'" class="btn btn-primary"
+                :disabled="reqBusy || (reqConflict && !ackSupersede)" @click="submitDecision">
+          {{ reqBusy ? 'Memproses…' : 'Setujui' }}
+        </button>
+        <button v-else class="btn btn-danger"
+                :disabled="reqBusy || !reqNote.trim()" @click="submitDecision">
+          {{ reqBusy ? 'Memproses…' : 'Tolak' }}
+        </button>
       </div>
-    </div>
+    </Modal>
 
     <!-- Modal Catatan (v2.73.0) -->
-    <div v-if="remarkTarget" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Catatan kendaraan" @click.self="remarkTarget = null" @keydown.esc="remarkTarget = null">
-      <div class="card card-pad" style="max-width:460px;width:92vw;">
-        <h3>✍️ Catatan Kendaraan — {{ remarkTarget.nopol }}</h3>
-        <p class="muted" style="font-size:12px;margin-top:2px;">Catatan GA untuk <b>{{ remarkTarget.driver_name }}</b> — dibaca di laporan PDF cross-check.</p>
-        <textarea class="textarea" v-model="remarkText" rows="4" placeholder="cth: kaca depan retak, tarik periksa bengkel…" style="margin-bottom:10px;"></textarea>
-        <div class="row" style="justify-content:flex-end;gap:6px;">
-          <button class="btn" @click="remarkTarget = null">Batal</button>
-          <button class="btn btn-primary" :disabled="busy || !remarkText.trim()" @click="saveRemark">{{ busy ? '⏳ Menyimpan…' : '💾 Simpan' }}</button>
-        </div>
+    <Modal v-if="remarkTarget" :title="'Catatan Kendaraan — ' + remarkTarget.nopol" @close="remarkTarget = null">
+      <p class="muted" style="font-size:12px;margin-top:2px;">Catatan GA untuk <b>{{ remarkTarget.driver_name }}</b> — dibaca di laporan PDF cross-check.</p>
+      <textarea class="textarea" v-model="remarkText" rows="4" placeholder="cth: kaca depan retak, tarik periksa bengkel…" style="margin-bottom:10px;"></textarea>
+      <div class="row" style="justify-content:flex-end;gap:6px;">
+        <button class="btn" @click="remarkTarget = null">Batal</button>
+        <button class="btn btn-primary" :disabled="busy || !remarkText.trim()" @click="saveRemark">{{ busy ? 'Menyimpan…' : 'Simpan' }}</button>
       </div>
-    </div>
+    </Modal>
+
+    <ConfirmDialog ref="confirmRef" />
   </div>
 </template>
+
+<style scoped>
+.filter-field { display: flex; flex-direction: column; gap: 3px; }
+.filter-label { font-size: 10.5px; font-weight: 600; color: var(--text-3); }
+.row-actions { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+</style>
