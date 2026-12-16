@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# ============================================================
+# Smoke test staging — BPF WorkHub
+# ------------------------------------------------------------
+# Memeriksa satu hal yang menentukan kelayakan uji: aplikasi hidup, DB
+# staging terhubung, kode di container tidak "stale" terhadap repo, dan
+# halaman SPA benar-benar tersaji.
+#
+#   bash scripts/staging_smoke.sh
+#   BASE_URL=http://127.0.0.1:5002 bash scripts/staging_smoke.sh
+#
+# Exit 0 hanya bila semua syarat lolos; cetak running_version untuk
+# dicocokkan dengan kandidat rilis.
+# ============================================================
+set -euo pipefail
+
+BASE_URL="${BASE_URL:-http://127.0.0.1:5002}"
+
+fail() {
+  echo "SMOKE GAGAL: $*" >&2
+  exit 1
+}
+
+health=$(curl -fsS --max-time 10 "$BASE_URL/api/health") \
+  || fail "health tidak bisa diakses ($BASE_URL/api/health)"
+
+parsed=$(printf '%s' "$health" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+checks = d.get("checks") or {}
+deploy = checks.get("deploy") or {}
+print(
+    d.get("status", "?"),
+    checks.get("database", "?"),
+    str(deploy.get("stale", "?")).lower(),
+    deploy.get("running_version") or "?",
+)' 2>/dev/null) || fail "respons health bukan JSON yang dikenal"
+
+read -r status database stale version <<< "$parsed"
+
+[ "$status" = "ok" ] || fail "status=$status (harus ok)"
+[ "$database" = "ok" ] || fail "database=$database (harus ok)"
+[ "$stale" = "false" ] || fail "deploy.stale=$stale (harus false)"
+
+for path in /app/ /app/app/; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE_URL$path") \
+    || fail "tidak bisa menghubungi $BASE_URL$path"
+  [ "$code" = "200" ] || fail "$path -> HTTP $code (harus 200)"
+done
+
+echo "SMOKE OK — running_version $version ($BASE_URL)"
