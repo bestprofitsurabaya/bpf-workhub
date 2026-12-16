@@ -104,6 +104,21 @@ describe('OpsMapView', () => {
     expect(w.text()).toContain('Tiba')
     // Stop tanpa koordinat tetap tampil di daftar, dengan penanda.
     expect(w.text()).toContain('Tanpa koordinat')
+    // Legenda peta menjelaskan warna penanda dan garis rute.
+    const legend = w.find('.map-legend')
+    expect(legend.exists()).toBe(true)
+    for (const label of ['Rencana', 'Realisasi', 'Riwayat', 'Garis rute']) {
+      expect(legend.text()).toContain(label)
+    }
+    // KPI memakai ikon registri, bukan emoji.
+    const historyCard = w.findAll('.stat-card').find((c) => c.text().toLowerCase().includes('riwayat'))
+    expect(historyCard).toBeTruthy()
+    expect(historyCard.find('svg').exists()).toBe(true)
+    // Atribut filter lama tetap ada untuk deep link dan tes.
+    for (const field of ['driver', 'nopol', 'show-history', 'hist-from', 'hist-to',
+      'hist-marketing', 'hist-q', 'hist-result', 'hist-nopol']) {
+      expect(w.find(`[data-field="${field}"]`).exists()).toBe(true)
+    }
     w.unmount()
   })
 
@@ -262,6 +277,8 @@ describe('OpsMapView', () => {
     expect(w.text()).toContain('120 km')
     expect(w.text()).toContain('BUDI')
     expect(w.text()).toContain('TRIP-7')
+    // Riwayat memakai DataTable standar (caption + pembungkus gulir).
+    expect(w.find('.table-wrap table.tbl').exists()).toBe(true)
     w.unmount()
   })
 

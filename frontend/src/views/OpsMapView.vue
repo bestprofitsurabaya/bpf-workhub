@@ -5,8 +5,14 @@ import 'leaflet/dist/leaflet.css'
 import { api } from '../api'
 import { buildMapModel, resultLabel } from '../utils/opsMap'
 import PageHeader from '../components/PageHeader.vue'
+import TabsNav from '../components/TabsNav.vue'
+import StatCard from '../components/StatCard.vue'
+import FilterBar from '../components/FilterBar.vue'
+import DataTable from '../components/DataTable.vue'
+import StatusBadge from '../components/StatusBadge.vue'
 import LoadingState from '../components/LoadingState.vue'
 import ErrorState from '../components/ErrorState.vue'
+import Icon from '../components/Icon.vue'
 
 const today = new Date().toISOString().slice(0, 10)
 const date = ref(today)
@@ -33,6 +39,19 @@ const histQ = ref('')
 const histAutoRange = ref(true)
 const vehicleFilterActive = computed(
   () => !!(driver.value.trim() || nopol.value.trim()))
+
+const routes = computed(() => payload.value.routes || [])
+const stopCount = computed(
+  () => routes.value.reduce((n, r) => n + (r.stops || []).length, 0))
+const checkinCount = computed(
+  () => routes.value.reduce(
+    (n, r) => n + (r.stops || []).filter((s) => checkinState(s)).length, 0))
+const historyCount = computed(() => (payload.value.history || []).length)
+
+const tabs = computed(() => [
+  { key: 'peta', label: 'Peta', icon: 'map' },
+  { key: 'riwayat', label: 'Riwayat', icon: 'history', count: histRows.value.length },
+])
 
 watch(date, (value) => {
   if (!histAutoRange.value) return
@@ -78,7 +97,7 @@ function renderMap() {
   let plannedNo = 0
   for (const m of model.markers) {
     if (m.kind === 'planned') plannedNo += 1
-    const html = m.kind === 'planned' ? String(plannedNo) : '✓'
+    const html = m.kind === 'planned' ? String(plannedNo) : ''
     const icon = L.divIcon({
       className: 'ops-pin ops-pin-' + m.kind,
       html,
@@ -217,6 +236,15 @@ async function load() {
   renderMap()
 }
 
+function resetFilters() {
+  driver.value = ''
+  nopol.value = ''
+  histMarketing.value = ''
+  histResult.value = ''
+  histQ.value = ''
+  load()
+}
+
 async function loadHistory() {
   histLoading.value = true
   histErr.value = ''
@@ -251,12 +279,22 @@ function hasCoord(stop) {
     && stop.lng !== null && stop.lng !== undefined && stop.lng !== ''
 }
 
-function checkinBadge(stop) {
+function checkinState(stop) {
   const c = stop.checkins || {}
-  if (c.done) return '✅ Selesai'
-  if (c.arrive) return '📍 Tiba'
-  return ''
+  if (c.done) return { label: 'Selesai', tone: 'success' }
+  if (c.arrive) return { label: 'Tiba', tone: 'info' }
+  return null
 }
+
+const HISTORY_COLUMNS = [
+  { key: 'date', label: 'Tanggal' },
+  { key: 'nopol', label: 'Nopol' },
+  { key: 'driver_name', label: 'Driver' },
+  { key: 'display_id', label: 'Perjalanan' },
+  { key: 'km', label: 'KM' },
+  { key: 'stops', label: 'Stop' },
+  { key: 'checked_in', label: 'Check-in' },
+]
 
 onMounted(load)
 onUnmounted(() => {
@@ -266,32 +304,38 @@ onUnmounted(() => {
 
 <template>
   <div>
-    <PageHeader icon="🗺️" title="Peta Rute"
+    <PageHeader icon="map" title="Peta Rute"
       subtitle="Rencana kunjungan vs posisi aktual driver per tanggal" />
 
-    <div class="ops-tabs">
-      <button class="btn" :class="{ 'btn-primary': tab === 'peta' }" @click="switchTab('peta')">🗺️ Peta</button>
-      <button class="btn" :class="{ 'btn-primary': tab === 'riwayat' }" @click="switchTab('riwayat')">🕘 Riwayat</button>
-    </div>
+    <TabsNav :items="tabs" :model-value="tab" aria-label="Peta rute dan riwayat"
+             @update:model-value="switchTab" />
 
     <!-- Tab Peta -->
-    <div v-show="tab === 'peta'">
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <div class="row">
-          <div class="field" style="margin:0;"><label>Tanggal</label>
-            <input class="input" type="date" v-model="date" />
-          </div>
-          <div class="field" style="margin:0;"><label>Driver</label>
-            <input class="input" data-field="driver" v-model="driver" placeholder="Semua driver" />
-          </div>
-          <div class="field" style="margin:0;"><label>Nopol</label>
-            <input class="input" data-field="nopol" v-model="nopol" placeholder="Semua kendaraan" />
-          </div>
-          <button class="btn btn-primary" @click="load">Tampilkan</button>
-        </div>
-      </div>
+    <section v-show="tab === 'peta'" id="panel-peta" role="tabpanel" aria-labelledby="tab-peta">
+      <FilterBar :result-count="routes.length" unit="rute" show-reset @reset="resetFilters">
+        <label class="filter-field" style="min-width:150px;">
+          <span class="filter-label">Tanggal</span>
+          <input class="input" type="date" v-model="date" />
+        </label>
+        <label class="filter-field" style="min-width:160px;">
+          <span class="filter-label">Driver</span>
+          <input class="input" data-field="driver" v-model="driver" placeholder="Semua driver" />
+        </label>
+        <label class="filter-field" style="min-width:160px;">
+          <span class="filter-label">Nopol</span>
+          <input class="input" data-field="nopol" v-model="nopol" placeholder="Semua kendaraan" />
+        </label>
+        <button class="btn btn-primary" @click="load">Tampilkan</button>
+        <template #meta>
+          <span class="muted" style="font-size:12px;">
+            <span class="tnum">{{ stopCount }}</span> stop ·
+            <span class="tnum">{{ checkinCount }}</span> check-in ·
+            <span class="tnum">{{ historyCount }}</span> riwayat
+          </span>
+        </template>
+      </FilterBar>
 
-      <div class="card card-pad" style="margin-bottom:16px;">
+      <div class="card card-pad filter-layer" style="margin-bottom:16px;">
         <div class="row" style="align-items:flex-end;">
           <label class="muted" style="display:flex;gap:6px;align-items:center;">
             <input type="checkbox" data-field="show-history"
@@ -299,19 +343,23 @@ onUnmounted(() => {
               @change="renderMap" />
             Tampilkan riwayat kunjungan
           </label>
-          <div class="field" style="margin:0;"><label>Dari</label>
+          <label class="filter-field" style="min-width:140px;">
+            <span class="filter-label">Dari</span>
             <input class="input" type="date" data-field="hist-from"
               v-model="histFrom" @change="histAutoRange = false" />
-          </div>
-          <div class="field" style="margin:0;"><label>Sampai</label>
+          </label>
+          <label class="filter-field" style="min-width:140px;">
+            <span class="filter-label">Sampai</span>
             <input class="input" type="date" data-field="hist-to"
               v-model="histTo" @change="histAutoRange = false" />
-          </div>
-          <div class="field" style="margin:0;"><label>Marketing</label>
+          </label>
+          <label class="filter-field" style="min-width:150px;">
+            <span class="filter-label">Marketing</span>
             <input class="input" data-field="hist-marketing" v-model="histMarketing"
               placeholder="Semua marketing" />
-          </div>
-          <div class="field" style="margin:0;"><label>Hasil</label>
+          </label>
+          <label class="filter-field" style="min-width:140px;">
+            <span class="filter-label">Hasil</span>
             <select class="input" data-field="hist-result" v-model="histResult">
               <option value="">Semua hasil</option>
               <option value="ditemui">Ditemui</option>
@@ -319,11 +367,12 @@ onUnmounted(() => {
               <option value="gagal">Gagal</option>
               <option value="none">Belum ada hasil</option>
             </select>
-          </div>
-          <div class="field" style="margin:0;"><label>Cari</label>
+          </label>
+          <label class="filter-field" style="min-width:180px;">
+            <span class="filter-label">Cari</span>
             <input class="input" data-field="hist-q" v-model="histQ"
               placeholder="Nasabah / alamat / ID" />
-          </div>
+          </label>
         </div>
         <div class="muted" style="font-size:11px;margin-top:8px;">
           Maks. 31 hari · hanya kunjungan selesai berkoordinat.
@@ -336,28 +385,38 @@ onUnmounted(() => {
       <LoadingState v-if="loading" />
       <ErrorState v-else-if="err" :message="err" @retry="load" />
       <template v-else>
-        <div class="card card-pad" style="margin-bottom:16px;display:flex;gap:18px;flex-wrap:wrap;">
-          <span>🧭 {{ (payload.routes || []).length }} rute</span>
-          <span>📍 {{ (payload.routes || []).reduce((n, r) => n + (r.stops || []).length, 0) }} stop</span>
-          <span>✅ {{ (payload.routes || []).reduce((n, r) => n + (r.stops || []).filter((s) => checkinBadge(s)).length, 0) }} check-in</span>
-          <span>🕓 {{ (payload.unassigned || []).length }} belum ditugaskan</span>
-          <span>🕘 {{ (payload.history || []).length }} riwayat</span>
+        <div class="stat-grid" style="margin-bottom:16px;">
+          <StatCard icon="truck" label="Rute" :value="routes.length" color="#2563eb" />
+          <StatCard icon="pin" label="Stop" :value="stopCount" color="#0891b2" />
+          <StatCard icon="check-circle" label="Check-in" :value="checkinCount" color="#059669" />
+          <StatCard icon="inbox" label="Belum ditugaskan"
+                    :value="(payload.unassigned || []).length" color="#d97706" />
+          <StatCard icon="history" label="Riwayat" :value="historyCount" color="#6b7280" />
         </div>
 
         <div class="ops-layout">
           <div class="card ops-map-card">
+            <div class="map-legend" aria-label="Legenda peta">
+              <span class="lg-item"><i class="lg-dot lg-planned"></i>Rencana</span>
+              <span class="lg-item"><i class="lg-dot lg-actual"></i>Realisasi</span>
+              <span class="lg-item"><i class="lg-dot lg-history"></i>Riwayat</span>
+              <span class="lg-item"><i class="lg-line"></i>Garis rute</span>
+            </div>
             <div ref="mapEl" class="ops-map" role="img" aria-label="Peta rute operasional"></div>
           </div>
 
           <div class="ops-side">
-            <div v-if="!(payload.routes || []).length" class="card card-pad muted">
+            <div v-if="!routes.length" class="card card-pad muted">
               Belum ada rute untuk tanggal ini.
             </div>
-            <div v-for="route in payload.routes || []" :key="route.driver_name + '|' + route.nopol"
+            <div v-for="route in routes" :key="route.driver_name + '|' + route.nopol"
               class="card card-pad" style="margin-bottom:12px;">
               <div class="row" style="justify-content:space-between;">
-                <h4 style="margin:0;">🚛 {{ route.driver_name || 'Tanpa driver' }}</h4>
-                <span class="badge badge-blue">{{ route.nopol || 'Tanpa kendaraan' }}</span>
+                <h4 class="ops-route-title">
+                  <Icon name="truck" :size="15" />
+                  {{ route.driver_name || 'Tanpa driver' }}
+                </h4>
+                <StatusBadge tone="info" :label="route.nopol || 'Tanpa kendaraan'" />
               </div>
               <div v-if="route.trip" class="muted" style="font-size:12px;margin:2px 0 8px;">
                 {{ route.trip.display_id }} · {{ tripKm(route.trip) }}
@@ -369,18 +428,23 @@ onUnmounted(() => {
                 <span class="ops-stop-no">{{ i + 1 }}</span>
                 <div style="min-width:0;">
                   <strong>{{ stop.nasabah_name || stop.display_id }}</strong>
-                  <span v-if="checkinBadge(stop)" class="badge badge-green" style="margin-left:6px;">{{ checkinBadge(stop) }}</span>
-                  <span v-if="!hasCoord(stop)" class="badge" style="margin-left:6px;">Tanpa koordinat</span>
+                  <StatusBadge v-if="checkinState(stop)" style="margin-left:6px;"
+                               :tone="checkinState(stop).tone" :label="checkinState(stop).label" />
+                  <StatusBadge v-if="!hasCoord(stop)" tone="neutral" style="margin-left:6px;"
+                               label="Tanpa koordinat" />
                   <div class="muted" style="font-size:11px;">
                     {{ stop.display_id }} · Sesi {{ stop.sesi || '-' }} {{ stop.visit_time || '' }}
                   </div>
-                  <div style="font-size:12px;">📍 {{ stop.alamat }}</div>
+                  <div style="font-size:12px;">{{ stop.alamat }}</div>
                 </div>
               </div>
             </div>
 
             <div v-if="(payload.unassigned || []).length" class="card card-pad">
-              <h4 style="margin:0 0 8px;">🕓 Belum ditugaskan ({{ payload.unassigned.length }})</h4>
+              <h4 class="ops-route-title" style="margin-bottom:8px;">
+                <Icon name="inbox" :size="15" />
+                Belum ditugaskan ({{ payload.unassigned.length }})
+              </h4>
               <div v-for="a in payload.unassigned" :key="a.id" class="muted" style="font-size:12px;">
                 {{ a.display_id }} · {{ a.nasabah_name || '-' }}
               </div>
@@ -388,59 +452,54 @@ onUnmounted(() => {
           </div>
         </div>
       </template>
-    </div>
+    </section>
 
     <!-- Tab Riwayat -->
-    <div v-show="tab === 'riwayat'">
+    <section v-show="tab === 'riwayat'" id="panel-riwayat" role="tabpanel" aria-labelledby="tab-riwayat">
       <div class="card card-pad" style="margin-bottom:16px;">
-        <div class="row">
-          <div class="field" style="margin:0;"><label>Nopol</label>
+        <div class="row" style="align-items:flex-end;">
+          <label class="filter-field" style="min-width:170px;">
+            <span class="filter-label">Nopol</span>
             <input class="input" data-field="hist-nopol" v-model="histNopol" placeholder="Semua kendaraan" />
-          </div>
-          <div class="field" style="margin:0;"><label>Dari</label>
+          </label>
+          <label class="filter-field" style="min-width:150px;">
+            <span class="filter-label">Dari</span>
             <input class="input" type="date" v-model="histFrom" />
-          </div>
-          <div class="field" style="margin:0;"><label>Sampai</label>
+          </label>
+          <label class="filter-field" style="min-width:150px;">
+            <span class="filter-label">Sampai</span>
             <input class="input" type="date" v-model="histTo" />
-          </div>
+          </label>
           <button class="btn btn-primary" @click="loadHistory">Muat</button>
         </div>
       </div>
 
-      <LoadingState v-if="histLoading" />
-      <ErrorState v-else-if="histErr" :message="histErr" @retry="loadHistory" />
-      <div v-else class="card card-pad">
-        <div v-if="!histRows.length" class="muted">Belum ada riwayat rute pada rentang ini.</div>
-        <table v-else class="table">
-          <thead>
-            <tr>
-              <th>Tanggal</th><th>Nopol</th><th>Driver</th><th>Perjalanan</th>
-              <th>KM</th><th>Stop</th><th>Check-in</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(row, i) in histRows" :key="row.display_id || i">
-              <td>{{ row.date }}</td>
-              <td>{{ row.nopol }}</td>
-              <td>{{ row.driver_name }}</td>
-              <td>{{ row.display_id }}</td>
-              <td>{{ fmtKm(row.km_total) }}</td>
-              <td>{{ row.stops }}</td>
-              <td>{{ row.checked_in }} / {{ row.stops }}</td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="card">
+        <DataTable :columns="HISTORY_COLUMNS" :rows="histRows"
+                   row-key="display_id" :loading="histLoading" :error="histErr"
+                   loading-label="Memuat riwayat rute…"
+                   caption="Riwayat rute per kendaraan"
+                   empty-text="Belum ada riwayat rute pada rentang ini."
+                   @retry="loadHistory">
+          <template #cell-date="{ row }"><span class="tnum">{{ row.date }}</span></template>
+          <template #cell-nopol="{ row }"><b>{{ row.nopol }}</b></template>
+          <template #cell-driver_name="{ row }">{{ row.driver_name || '—' }}</template>
+          <template #cell-display_id="{ row }">{{ row.display_id || '—' }}</template>
+          <template #cell-km="{ row }"><span class="tnum">{{ fmtKm(row.km_total) }}</span></template>
+          <template #cell-stops="{ row }"><span class="tnum">{{ row.stops }}</span></template>
+          <template #cell-checked_in="{ row }">
+            <span class="tnum">{{ row.checked_in }} / {{ row.stops }}</span>
+          </template>
+        </DataTable>
       </div>
-    </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.ops-tabs {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
+.filter-field { display: flex; flex-direction: column; gap: 3px; }
+.filter-label { font-size: 10.5px; font-weight: 600; color: var(--text-3); }
+.filter-layer { margin-bottom: 16px; }
 .ops-layout {
   display: grid;
   grid-template-columns: minmax(320px, 1fr) minmax(300px, 420px);
@@ -457,7 +516,44 @@ onUnmounted(() => {
   border-radius: 10px;
   overflow: hidden;
 }
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  padding: 4px 6px 10px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.lg-item { display: inline-flex; align-items: center; gap: 6px; }
+.lg-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.lg-planned { background: #2563eb; }
+.lg-actual { background: #16a34a; }
+.lg-history { background: #6b7280; }
+.lg-line {
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  display: inline-block;
+  background: #2563eb;
+  opacity: 0.7;
+}
 .ops-side { min-width: 0; }
+.ops-route-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 700;
+}
 .ops-stop {
   display: flex;
   gap: 10px;
