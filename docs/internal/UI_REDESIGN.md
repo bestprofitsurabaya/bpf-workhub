@@ -232,3 +232,5 @@ screenshot 1440/768/390 + dark → tes → deploy.
 4. State kosong, memuat, gagal, berhasil semuanya punya tampilan.
 5. `npm run test` hijau; tidak ada perubahan perilaku API.
 6. Tangkapan layar sebelum/sesudah dilampirkan.
+7. Batch 2 dan seterusnya wajib lulus staging sebelum produksi — lihat
+   [STAGING.md](STAGING.md).

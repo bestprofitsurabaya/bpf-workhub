@@ -254,6 +254,11 @@ curl -s -o /dev/null -w 'health: %{http_code}\n' https://<host>:5000/api/health
 > `frontend/public/sw.js` (`CACHE = 'bpf-spa-…'`) lalu rebuild — pengguna otomatis membuang
 > shell lama saat service worker berikutnya.
 
+> 🔒 **Staging wajib sebelum produksi:** build image kandidat sekali, uji di
+> staging (`http://127.0.0.1:5002`, salinan data produksi, uploads read-only),
+> lalu promosikan **image yang sama** ke produksi tanpa build ulang. Prosedur
+> lengkap, batas, dan rollback: [STAGING.md](STAGING.md).
+
 ---
 
 ## 7. Cadangkan & Pulihkan Data (Backup & Restore)
