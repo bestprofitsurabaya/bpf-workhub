@@ -7,6 +7,35 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.148.0 — 16 Desember 2026 (Batch 2: aset, operasional, dan Cash penuh)
+
+- **Tujuh halaman menjadi meja kerja modul**: Aset & Pemeliharaan, Penugasan
+  Driver, Log Perjalanan, Peta Rute, Air Minum, ACC Atasan, serta
+  BBM/Kasbon/SPBU. Urutan seragam: header → tab → KPI → filter → tabel →
+  menu baris → modal/konfirmasi, satu aksi primer per layar.
+- **Cash penuh**: KPI periode dan antrean "Perlu Tindakan" memakai kartu
+  standar, tab BBM/Kasbon/Voucher/Subsidi/Laporan, panel verifikasi klaim,
+  subsidi tepat, dan voucher rekanan memakai tabel, filter bar, lencana status,
+  serta dialog konfirmasi. Laporan Rekap, Realisasi, dan Analisis memakai
+  `DataTable` dengan ekspor CSV.
+- **Komponen `TabsNav`**: tablist aksesibel (role tab, `aria-selected`,
+  navigasi panah/Home/End, roving tabindex) untuk Aset, Penugasan, Peta, Air
+  Minum, dan Cash.
+- **Alur lepas kendaraan berubah**: pelepasan tidak lagi lewat input nopol
+  bebas, melainkan aksi baris `Lepas kendaraan` di menu baris dengan dialog
+  alasan (default "Dilepas"). API tetap `{nopol, reason, ga_name}`; perilaku
+  dan izin tidak berubah.
+- **Aksi destruktif terkonfirmasi**: hapus pengajuan/merk air minum, hapus
+  rekomendasi/komponen, hapus kasbon/voucher, dan putus rantai subsidi memakai
+  label teks + `ConfirmDialog`; `alert()`/`confirm()` native di halaman ini
+  diganti banner dan galat inline.
+- **Tanpa emoji di cakupan Batch 2**; ikon memakai registri `Icon`, deklarasi
+  lokal `.card/.btn/.badge` dihapus, state memuat/gagal/kosong konsisten, angka
+  dan jam memakai angka tabular, peta tetap muat 390 px tanpa gulir horizontal,
+  dan mode gelap utuh. `ReportMeta` ikut memakai ikon registri.
+- **Tanpa perubahan API, izin, atau data.** Artefak sebelum/sesudah ada di
+  `docs/internal/ui/batch2/`.
+
 ## v2.147.0 — 16 Desember 2026 (Batch 1: kerangka, login, dan halaman inti)
 
 - **Ikon garis menggantikan emoji** pada kerangka aplikasi, menu, tombol, dan

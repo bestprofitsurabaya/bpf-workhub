@@ -136,10 +136,10 @@ untuk persetujuan.
 |---|---|---|
 | 0 (pilot) | `CctvView` | Timeline, job, konsistensi token |
 | 1 | `AppLayout`, `HomeView`, `LoginView`, `ProfileView`, `SettingsView`, `UsersView`, `AccessMatrixView`, `LogsView` | Kerangka aplikasi + halaman tersibuk |
-| 2 | `ItEfView`, `ItInventoryView`, `ItAssetDetailView`, `ItScanView`, `OpsMapView`, `TranscoderView` | Aset & operasi |
-| 3 | `RecruitmentHubView`, `RecruitmentCasesView`, `RecruitmentLinksView`, `RecruitmentPortalView`, `CvOnlineView`, `CvOnlineFormView`, `ApplyView`, `TrainingFormView`, `FirstWorkView`, `FirstWorkFormView`, `AgendaView` | Pipeline rekrutmen |
-| 4 | `OvertimeMeView`, `OvertimeFormView`, `TripsView`, `WaterView`, `AssignmentsView`, `ApprovalsView`, `AnalyticsView`, `RekapView` | HR & persetujuan |
-| 5 | `CashView`, `ExpensesView`, `PdfKitView`, `TkdView`, `TkdBankPanel`, `TkdResultsPanel`, `TkdSettingsPanel`, `MfaView`, `AccessReviewView`, `ForbiddenView`, `NotFoundView` | Keuangan, admin, status |
+| 2 (selesai) | `AssetsView`, `AssignmentsView`, `TripsView`, `OpsMapView`, `WaterView`, `ApprovalsView`, `CashView` (+ panel BBM/kasbon/voucher/klaim), `RekapView`, `ExpensesView`, `AnalyticsView` | Aset & operasional, Cash penuh |
+| 3 | `ItEfView`, `ItInventoryView`, `ItAssetDetailView`, `ItScanView`, `TranscoderView` | Inventaris IT & utilitas |
+| 4 | `RecruitmentHubView`, `RecruitmentCasesView`, `RecruitmentLinksView`, `RecruitmentPortalView`, `CvOnlineView`, `CvOnlineFormView`, `ApplyView`, `TrainingFormView`, `FirstWorkView`, `FirstWorkFormView`, `AgendaView` | Pipeline rekrutmen |
+| 5 | `OvertimeMeView`, `OvertimeFormView`, `PdfKitView`, `TkdView`, `TkdBankPanel`, `TkdResultsPanel`, `TkdSettingsPanel`, `MfaView`, `AccessReviewView`, `ForbiddenView`, `NotFoundView` | HR, keuangan & status |
 
 Setiap halaman: audit → brief Stitch → 2 alternatif → pilih → port →
 screenshot 1440/768/390 + dark → tes → deploy.
@@ -234,3 +234,30 @@ screenshot 1440/768/390 + dark → tes → deploy.
 6. Tangkapan layar sebelum/sesudah dilampirkan.
 7. Batch 2 dan seterusnya wajib lulus staging sebelum produksi — lihat
    [STAGING.md](STAGING.md).
+
+## 11. Hasil Batch 2 (16 Desember 2026)
+
+- **Rilis:** v2.148.0 (Batch 2: aset, operasional, dan Cash penuh); gerbang
+  staging wajib lulus sebelum promosi produksi.
+- **Cakupan:** tujuh halaman — Aset & Pemeliharaan, Penugasan Driver, Log
+  Perjalanan, Peta Rute, Air Minum, ACC Atasan, BBM/Kasbon/SPBU — plus Cash
+  penuh (KPI, antrean tindakan, panel BBM/kasbon, voucher rekanan, subsidi
+  tepat, laporan Rekap/Realisasi/Analisis). Tanpa perubahan API, izin, atau
+  data.
+- **Komponen:** `TabsNav.vue` untuk tablist aksesibel lintas halaman; panel
+  Cash memakai `SectionCard`, `FilterBar`, `DataTable`, `StatCard`,
+  `StatusBadge`, `EmptyState`, `Modal`, dan `ConfirmDialog`; `ReportMeta`
+  memakai ikon registri.
+- **Perubahan alur:** pelepasan kendaraan pindah ke aksi baris `Lepas
+  kendaraan` + dialog alasan (default "Dilepas"); destructive action lain di
+  cakupan ini berlabel teks dan terkonfirmasi.
+- **Artefak visual** (`docs/internal/ui/batch2/`): `before-*` dan `after-*`
+  untuk 7 halaman × 1440/768/390 × terang/gelap = 84 PNG.
+- **Verifikasi:** 769 tes Vitest lulus (93 berkas), `npm run lint` bersih,
+  `npm run build` sukses, 14 tes Playwright Batch 2 lulus (tanpa gulir
+  horizontal di semua viewport dan kelas dark aktif pada varian gelap).
+- **Temuan:** KPI Cash dipertahankan lima kartu agar tidak ada angka yang
+  hilang; ambang kesehatan aset 50/70 dengan fixture uji di 55; tombol Tolak
+  tetap nonaktif tanpa catatan sambil menampilkan petunjuk inline.
+- **Batch berikutnya:** inventaris IT & utilitas, pipeline rekrutmen, lalu
+  HR/keuangan/status; emoji di luar cakupan Batch 2 masih ada.
