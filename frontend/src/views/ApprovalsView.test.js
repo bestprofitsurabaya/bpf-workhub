@@ -37,12 +37,28 @@ describe('ApprovalsView', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('antrean kosong → pesan ramah tanpa tabel', async () => {
+  it('antrean kosong → EmptyState tanpa tabel', async () => {
     apiMock.mockResolvedValue({ status: 'success', data: [] })
     const w = await mountView()
     expect(w.text()).toContain('Approval Berjenjang')
     expect(w.text()).toContain('Tidak ada pengajuan')
+    expect(w.find('.empty').exists()).toBe(true)
     expect(w.find('table').exists()).toBe(false)
+  })
+
+  it('memuat antrean memakai skeleton LoadingState', async () => {
+    let resolveLoad = null
+    apiMock.mockImplementation(() => new Promise((resolve) => { resolveLoad = resolve }))
+    const w = mount(ApprovalsView)
+    await flushPromises()
+    expect(w.find('.skeleton').exists()).toBe(true)
+    expect(w.html()).toContain('Memuat')
+    resolveLoad({ status: 'success', data: ITEMS })
+    await flushPromises()
+    expect(w.find('.skeleton').exists()).toBe(false)
+    expect(w.text()).toContain('CASH-SBY-20260906-0001')
+    expect(w.text()).toContain('Keputusan')
+    w.unmount()
   })
 
   it('menampilkan pengajuan pending + rantai ACC + langkah', async () => {
@@ -127,10 +143,12 @@ describe('ApprovalsView', () => {
     )
   })
 
-  it('gagal memuat → pesan error', async () => {
+  it('gagal memuat → alert error, bukan alert sukses', async () => {
     apiMock.mockRejectedValue(new Error('DB error'))
     const w = await mountView()
     expect(w.text()).toContain('DB error')
+    expect(w.find('.alert.alert-error').exists()).toBe(true)
+    expect(w.find('.alert.alert-success').exists()).toBe(false)
   })
 })
 
