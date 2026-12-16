@@ -1,21 +1,33 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api } from '../../api'
 import StatCard from '../../components/StatCard.vue'
 import Modal from '../../components/Modal.vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import PageHeader from '../../components/PageHeader.vue'
-import LoadingState from '../../components/LoadingState.vue'
-import ErrorState from '../../components/ErrorState.vue'
+import TabsNav from '../../components/TabsNav.vue'
+import SectionCard from '../../components/SectionCard.vue'
+import FilterBar from '../../components/FilterBar.vue'
+import DataTable from '../../components/DataTable.vue'
+import RowMenu from '../../components/RowMenu.vue'
+import StatusBadge from '../../components/StatusBadge.vue'
+import Icon from '../../components/Icon.vue'
 
 const confirmRef = ref(null)
 const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
 
 const tab = ref('ac') // ac | vehicles | recommendations | components
 const summary = ref(null)
+const summaryErr = ref('')
 const loading = ref(true)
 const err = ref('')
 const msg = ref('')
+const msgOk = ref(true)
+
+function notify(text, ok = true) {
+  msg.value = text
+  msgOk.value = ok
+}
 
 // Filter
 const f = ref({ search: '', status: '' })
@@ -27,7 +39,13 @@ const recList = ref([])
 const compList = ref([])
 
 async function loadSummary() {
-  try { summary.value = await api('/api/assets/summary') } catch { summary.value = null }
+  summaryErr.value = ''
+  try {
+    summary.value = await api('/api/assets/summary')
+  } catch {
+    summary.value = null
+    summaryErr.value = 'Ringkasan gagal dimuat. Angka ringkas dan rekomendasi mendesak belum tersedia.'
+  }
 }
 
 async function loadTab() {
@@ -50,6 +68,11 @@ function switchTab(t) {
   tab.value = t; f.value = { search: '', status: '' }; loadTab()
 }
 
+function resetAcFilter() {
+  f.value = { search: '', status: '' }
+  loadTab()
+}
+
 // ---- Modal AC ----
 const acModal = ref(false)
 const acForm = ref({})
@@ -65,16 +88,16 @@ async function saveAc() {
     } else {
       await api('/api/assets/ac', { method: 'POST', body })
     }
-    msg.value = '✅ Data AC disimpan'
+    notify('Data AC disimpan')
     acModal.value = false; loadTab(); loadSummary()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { notify(e.message, false) }
 }
 async function delAc(a) {
   if (!(await ask(`Hapus AC ${a.asset_id} beserta seluruh log servisnya?`, { confirmText: 'Ya, lanjutkan', danger: true }))) return
   try {
     const r = await api(`/api/assets/ac/${encodeURIComponent(a.asset_id)}`, { method: 'DELETE' })
-    msg.value = '✅ ' + (r.msg || 'Dihapus'); loadTab(); loadSummary()
-  } catch (e) { msg.value = '❌ ' + e.message }
+    notify(r.msg || 'Dihapus'); loadTab(); loadSummary()
+  } catch (e) { notify(e.message, false) }
 }
 
 // ---- Modal Log Servis AC ----
@@ -91,16 +114,16 @@ async function openAcLog(a) {
 async function saveAcLog() {
   try {
     const r = await api(`/api/assets/ac/${encodeURIComponent(acLogTarget.value.asset_id)}/logs`, { method: 'POST', body: acLogForm.value })
-    msg.value = '✅ ' + (r.msg || 'Log tercatat') + (r.health_score != null ? ` (health: ${r.health_score}/100)` : '')
+    notify((r.msg || 'Log tercatat') + (r.health_score != null ? ` (health: ${r.health_score}/100)` : ''))
     openAcLog(acLogTarget.value) // reload list
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { notify(e.message, false) }
 }
 async function delAcLog(log) {
   if (!(await ask('Hapus log servis ini?', { confirmText: 'Ya, lanjutkan', danger: true }))) return
   try {
     await api(`/api/assets/ac-logs/${log.id}`, { method: 'DELETE' })
     openAcLog(acLogTarget.value)
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { notify(e.message, false) }
 }
 
 // ---- Modal Kendaraan ----
@@ -118,16 +141,16 @@ async function saveVeh() {
     } else {
       await api('/api/assets/vehicles', { method: 'POST', body })
     }
-    msg.value = '✅ Data kendaraan disimpan'
+    notify('Data kendaraan disimpan')
     vehModal.value = false; loadTab(); loadSummary()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { notify(e.message, false) }
 }
 async function delVeh(v) {
   if (!(await ask(`Hapus kendaraan ${v.nopol} beserta seluruh log servisnya?`, { confirmText: 'Ya, lanjutkan', danger: true }))) return
   try {
     const r = await api(`/api/assets/vehicles/${v.id}`, { method: 'DELETE' })
-    msg.value = '✅ ' + (r.msg || 'Dihapus'); loadTab(); loadSummary()
-  } catch (e) { msg.value = '❌ ' + e.message }
+    notify(r.msg || 'Dihapus'); loadTab(); loadSummary()
+  } catch (e) { notify(e.message, false) }
 }
 
 // ---- Modal Log Servis Kendaraan ----
@@ -144,16 +167,16 @@ async function openVehSvc(v) {
 async function saveVehSvc() {
   try {
     const r = await api(`/api/assets/vehicles/${vehSvcTarget.value.id}/services`, { method: 'POST', body: vehSvcForm.value })
-    msg.value = '✅ ' + (r.msg || 'Log tercatat')
+    notify(r.msg || 'Log tercatat')
     openVehSvc(vehSvcTarget.value); loadTab()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { notify(e.message, false) }
 }
 async function delVehSvc(svc) {
   if (!(await ask('Hapus log servis ini?', { confirmText: 'Ya, lanjutkan', danger: true }))) return
   try {
     await api(`/api/assets/vehicle-services/${svc.id}`, { method: 'DELETE' })
     openVehSvc(vehSvcTarget.value); loadTab()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { notify(e.message, false) }
 }
 
 // ---- Rekomendasi ----
@@ -161,15 +184,15 @@ async function refreshRecs() {
   busy.value = true
   try {
     const r = await api('/api/assets/recommendations/refresh', { method: 'POST' })
-    msg.value = '✅ ' + (r.msg || 'Diperbarui'); loadTab()
-  } catch (e) { msg.value = '❌ ' + e.message }
+    notify(r.msg || 'Rekomendasi diperbarui'); loadTab(); loadSummary()
+  } catch (e) { notify(e.message, false) }
   finally { busy.value = false }
 }
 async function setRecStatus(rec, status) {
   try {
     await api(`/api/assets/recommendations/${rec.id}`, { method: 'PATCH', body: { status } })
     loadTab()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { notify(e.message, false) }
 }
 
 // ---- Komponen ----
@@ -187,8 +210,8 @@ async function saveComp() {
     } else {
       await api('/api/assets/components', { method: 'POST', body })
     }
-    msg.value = '✅ Komponen disimpan'; compModal.value = false; loadTab()
-  } catch (e) { msg.value = '❌ ' + e.message }
+    notify('Komponen disimpan'); compModal.value = false; loadTab()
+  } catch (e) { notify(e.message, false) }
 }
 
 // ---- PDF ----
@@ -197,8 +220,66 @@ function reportUrl(kind) {
 }
 
 const busy = ref(false)
-const badge = (s) => ({ Aktif: 'badge-green', Rusak: 'badge-red', Maintenance: 'badge-orange', Nonaktif: 'badge-gray' })[s] || 'badge-gray'
-const recBadge = (p) => ({ Kritis: 'badge-red', Tinggi: 'badge-orange', Sedang: 'badge-yellow', Rutin: 'badge-gray' })[p] || 'badge-gray'
+
+const tabs = computed(() => [
+  { key: 'ac', label: 'AC', icon: 'wrench', count: acList.value.length },
+  { key: 'vehicles', label: 'Kendaraan', icon: 'car', count: vehList.value.length },
+  {
+    key: 'recommendations',
+    label: 'Rekomendasi',
+    icon: 'chart',
+    badge: summary.value?.pending ?? recList.value.filter((r) => r.status === 'Pending').length,
+  },
+  { key: 'components', label: 'Komponen', icon: 'box', count: compList.value.length },
+])
+
+const AC_COLUMNS = [
+  { key: 'asset_id', label: 'Asset ID' },
+  { key: 'merk', label: 'Merk / Tipe' },
+  { key: 'kapasitas', label: 'Kapasitas' },
+  { key: 'lokasi', label: 'Lokasi' },
+  { key: 'last_maintenance', label: 'Servis Terakhir' },
+  { key: 'health', label: 'Health' },
+  { key: 'status', label: 'Status' },
+  { key: 'actions', label: 'Aksi', width: '170px' },
+]
+
+const VEHICLE_COLUMNS = [
+  { key: 'nopol', label: 'Nopol' },
+  { key: 'vehicle_type', label: 'Tipe' },
+  { key: 'model', label: 'Merk / Model' },
+  { key: 'year', label: 'Tahun' },
+  { key: 'odometer', label: 'Odometer' },
+  { key: 'last_service', label: 'Servis Terakhir' },
+  { key: 'status', label: 'Status' },
+  { key: 'actions', label: 'Aksi', width: '170px' },
+]
+
+const REC_COLUMNS = [
+  { key: 'priority', label: 'Prioritas' },
+  { key: 'asset_ref', label: 'Aset' },
+  { key: 'actions', label: 'Tindakan' },
+  { key: 'urgency_days', label: 'Batas (hari)' },
+  { key: 'status', label: 'Status' },
+  { key: 'row_actions', label: 'Aksi' },
+]
+
+const COMP_COLUMNS = [
+  { key: 'component_name', label: 'Komponen' },
+  { key: 'category', label: 'Kategori' },
+  { key: 'life', label: 'Umur Standar' },
+  { key: 'estimated_cost', label: 'Estimasi Biaya' },
+  { key: 'status', label: 'Status' },
+  { key: 'actions', label: 'Aksi' },
+]
+
+const STATUS_TONE = { Aktif: 'success', Rusak: 'danger', Maintenance: 'warning', Nonaktif: 'neutral' }
+const statusTone = (s) => STATUS_TONE[s] || 'neutral'
+const healthTone = (score) => (score >= 70 ? 'success' : score >= 50 ? 'warning' : 'danger')
+const healthLabel = (score) => (score >= 70 ? 'Sehat' : score >= 50 ? 'Perlu servis' : 'Kritis')
+const REC_TONE = { Kritis: 'danger', Tinggi: 'warning', Sedang: 'warning', Rutin: 'neutral' }
+const recTone = (p) => REC_TONE[p] || 'neutral'
+const recStatusTone = (s) => (s === 'Pending' ? 'warning' : s === 'Selesai' ? 'success' : 'neutral')
 const fmtMoney = (v) => v ? 'Rp ' + Number(v).toLocaleString('id-ID') : '—'
 const fmtDate = (v) => v ? String(v).slice(0, 10) : '—'
 
@@ -207,190 +288,205 @@ onMounted(() => { loadSummary(); loadTab() })
 
 <template>
   <div>
-    <PageHeader icon="🔧" title="Aset & Pemeliharaan" subtitle="Pemeliharaan unit AC kantor & kendaraan — data hasil migrasi dari sistem aset lama.">
-      <span v-if="summary" class="badge badge-blue">{{ summary.ac_total }} AC · {{ summary.vehicle_total }} kendaraan</span>
-      <span v-if="summary && summary.urgent" class="badge badge-red">⚠️ {{ summary.urgent }} rekomendasi mendesak</span>
-      <button class="btn" :class="tab==='ac' ? 'btn-primary' : ''" @click="switchTab('ac')">❄️ AC ({{ acList.length }})</button>
-      <button class="btn" :class="tab==='vehicles' ? 'btn-primary' : ''" @click="switchTab('vehicles')">🚗 Kendaraan ({{ vehList.length }})</button>
-      <button class="btn" :class="tab==='recommendations' ? 'btn-primary' : ''" @click="switchTab('recommendations')">📋 Rekomendasi ({{ recList.filter(r=>r.status==='Pending').length }})</button>
-      <button class="btn" :class="tab==='components' ? 'btn-primary' : ''" @click="switchTab('components')">🧩 Komponen ({{ compList.length }})</button>
+    <PageHeader icon="wrench" title="Aset & Pemeliharaan" subtitle="Pemeliharaan unit AC kantor & kendaraan — data hasil migrasi dari sistem aset lama.">
+      <StatusBadge v-if="summary" tone="info"
+                   :label="`${summary.ac_total} AC · ${summary.vehicle_total} kendaraan`" />
+      <StatusBadge v-if="summary && summary.urgent" tone="danger" icon="alert-triangle"
+                   :label="`${summary.urgent} rekomendasi mendesak`" />
+      <RowMenu v-if="tab === 'ac' || tab === 'vehicles'" label="Ekspor laporan">
+        <a class="row-menu-item" :href="reportUrl(tab === 'ac' ? 'ac' : 'vehicle')" target="_blank" rel="noopener">
+          Ekspor PDF
+        </a>
+      </RowMenu>
+      <button v-if="tab === 'ac'" class="btn btn-primary" @click="openAcModal(null)">
+        <Icon name="plus" :size="14" /> Tambah AC
+      </button>
+      <button v-else-if="tab === 'vehicles'" class="btn btn-primary" @click="openVehModal(null)">
+        <Icon name="plus" :size="14" /> Tambah kendaraan
+      </button>
+      <button v-else-if="tab === 'recommendations'" class="btn btn-primary" :disabled="busy" @click="refreshRecs">
+        <Icon name="refresh" :size="14" /> {{ busy ? 'Memperbarui…' : 'Perbarui rekomendasi' }}
+      </button>
+      <button v-else class="btn btn-primary" @click="openCompModal(null)">
+        <Icon name="plus" :size="14" /> Tambah komponen
+      </button>
     </PageHeader>
 
-    <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : 'alert-error'" style="margin-bottom:16px;">{{ msg }}</div>
+    <TabsNav :items="tabs" :model-value="tab" aria-label="Modul aset dan pemeliharaan"
+             @update:model-value="switchTab" />
+
+    <div v-if="summaryErr" class="alert alert-error" role="status"
+         style="margin-bottom:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span style="flex:1;">{{ summaryErr }}</span>
+      <button class="btn btn-sm" @click="loadSummary">Coba lagi</button>
+    </div>
+
+    <div v-if="msg" class="alert" :class="msgOk ? 'alert-success' : 'alert-error'"
+         style="margin-bottom:16px;" role="status" aria-live="polite">{{ msg }}</div>
 
     <!-- ============ TAB AC ============ -->
-    <template v-if="tab === 'ac'">
+    <section v-if="tab === 'ac'" id="panel-ac" role="tabpanel" aria-labelledby="tab-ac">
       <div class="stat-grid" style="margin-bottom:16px;" v-if="summary">
-        <StatCard icon="❄️" label="Total Unit AC" :value="summary.ac_total" color="#0ea5e9" />
-        <StatCard icon="✅" label="Aktif" :value="summary.ac_aktif" color="#059669" />
-        <StatCard icon="⚠️" label="Rusak / Maintenance" :value="summary.ac_total - summary.ac_aktif" color="#dc2626" />
-        <StatCard icon="📋" label="Rekomendasi Pending" :value="summary.pending" color="#d97706" />
+        <StatCard icon="wrench" label="Total unit AC" :value="summary.ac_total" color="#0891b2" />
+        <StatCard icon="check-circle" label="Aktif" :value="summary.ac_aktif" color="#059669" />
+        <StatCard icon="alert-triangle" label="Rusak / maintenance" :value="summary.ac_total - summary.ac_aktif" color="#dc2626" />
+        <StatCard icon="chart" label="Rekomendasi tertunda" :value="summary.pending" color="#d97706" />
       </div>
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;">
-          <div class="field" style="margin:0;flex:1;min-width:200px;"><label>🔍 Cari (ID/merk/lokasi)</label>
-            <input class="input" v-model="f.search" placeholder="cth: AC-01 atau Lounge…" @keyup.enter="loadTab" /></div>
-          <div class="field" style="margin:0;"><label>Status</label>
-            <select class="select" v-model="f.status" @change="loadTab" style="min-width:130px;">
-              <option value="">Semua</option>
-              <option v-for="s in ['Aktif','Rusak','Maintenance','Nonaktif']" :key="s" :value="s">{{ s }}</option>
-            </select></div>
-          <button class="btn" @click="loadTab">🔍 Cari</button>
-          <div class="spacer"></div>
-          <a class="btn btn-primary" :href="reportUrl('ac')" target="_blank">📄 Laporan PDF AC</a>
-          <button class="btn btn-primary" @click="openAcModal(null)">＋ Tambah AC</button>
-        </div>
+      <FilterBar :result-count="acList.length" unit="unit AC" show-reset @reset="resetAcFilter">
+        <label class="filter-field" style="flex:1;min-width:200px;">
+          <span class="filter-label">Cari (ID/merk/lokasi)</span>
+          <input class="input" v-model="f.search" placeholder="cth: AC-01 atau Lounge…" @keyup.enter="loadTab" />
+        </label>
+        <label class="filter-field" style="min-width:140px;">
+          <span class="filter-label">Status</span>
+          <select class="select" v-model="f.status" @change="loadTab">
+            <option value="">Semua</option>
+            <option v-for="s in ['Aktif','Rusak','Maintenance','Nonaktif']" :key="s" :value="s">{{ s }}</option>
+          </select>
+        </label>
+        <button class="btn btn-sm" @click="loadTab">Terapkan</button>
+      </FilterBar>
+      <div class="card">
+        <DataTable :columns="AC_COLUMNS" :rows="acList" row-key="asset_id"
+                   :loading="loading" :error="err" loading-label="Memuat aset & pemeliharaan…"
+                   caption="Daftar unit AC" empty-text="Belum ada unit AC dengan filter ini."
+                   @retry="loadTab">
+          <template #cell-asset_id="{ row: a }"><b>{{ a.asset_id }}</b></template>
+          <template #cell-merk="{ row: a }">{{ a.merk }} · {{ a.tipe || '—' }}</template>
+          <template #cell-kapasitas="{ row: a }">{{ a.kapasitas || '—' }}</template>
+          <template #cell-last_maintenance="{ row: a }">
+            <span class="muted tnum">{{ fmtDate(a.last_maintenance) }}</span>
+          </template>
+          <template #cell-health="{ row: a }">
+            <StatusBadge v-if="a.last_log && a.last_log.health_score != null"
+                         :tone="healthTone(a.last_log.health_score)"
+                         :label="`${a.last_log.health_score} · ${healthLabel(a.last_log.health_score)}`" />
+            <span v-else class="muted">—</span>
+          </template>
+          <template #cell-status="{ row: a }">
+            <StatusBadge :tone="statusTone(a.status)" :label="a.status" />
+          </template>
+          <template #cell-actions="{ row: a }">
+            <span class="row-actions">
+              <button class="btn btn-sm" @click="openAcLog(a)">Log servis</button>
+              <RowMenu label="Aksi lain unit AC">
+                <button class="row-menu-item" type="button" @click="openAcModal(a)">
+                  <Icon name="edit" :size="14" /> Edit
+                </button>
+                <button class="row-menu-item danger" type="button" @click="delAc(a)">
+                  <Icon name="trash" :size="14" /> Hapus
+                </button>
+              </RowMenu>
+            </span>
+          </template>
+        </DataTable>
       </div>
-      <div v-if="loading"><LoadingState :rows="4" label="Memuat aset & pemeliharaan…" /></div>
-      <div v-else-if="err"><ErrorState :message="err" @retry="loadTab" /></div>
-      <div v-else class="card">
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead>
-              <tr><th>Asset ID</th><th>Merk / Tipe</th><th>Kapasitas</th><th>Lokasi</th><th>Servis Terakhir</th><th>Health</th><th>Status</th><th style="min-width:170px;">Aksi</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="a in acList" :key="a.asset_id">
-                <td><b>{{ a.asset_id }}</b></td>
-                <td>{{ a.merk }} · {{ a.tipe || '—' }}</td>
-                <td>{{ a.kapasitas || '—' }}</td>
-                <td>{{ a.lokasi }}</td>
-                <td style="font-size:11px;">{{ fmtDate(a.last_maintenance) }}</td>
-                <td>
-                  <span v-if="a.last_log && a.last_log.health_score != null" class="badge" :class="a.last_log.health_score >= 70 ? 'badge-green' : a.last_log.health_score >= 50 ? 'badge-orange' : 'badge-red'">{{ a.last_log.health_score }}</span>
-                  <span v-else class="muted" style="font-size:11px;">—</span>
-                </td>
-                <td><span class="badge" :class="badge(a.status)">{{ a.status }}</span></td>
-                <td style="white-space:nowrap;">
-                  <button class="btn btn-sm" title="Log servis AC" @click="openAcLog(a)">🛠️</button>
-                  <button class="btn btn-sm" title="Edit" @click="openAcModal(a)">✏️</button>
-                  <button class="btn btn-sm btn-danger" title="Hapus" @click="delAc(a)">🗑</button>
-                </td>
-              </tr>
-              <tr v-if="!acList.length"><td colspan="8" class="empty">Belum ada unit AC dengan filter ini.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </template>
+    </section>
 
     <!-- ============ TAB KENDARAAN ============ -->
-    <template v-else-if="tab === 'vehicles'">
+    <section v-else-if="tab === 'vehicles'" id="panel-vehicles" role="tabpanel" aria-labelledby="tab-vehicles">
       <div class="stat-grid" style="margin-bottom:16px;" v-if="summary">
-        <StatCard icon="🚗" label="Total Kendaraan" :value="summary.vehicle_total" color="#2563eb" />
-        <StatCard icon="✅" label="Aktif" :value="summary.vehicle_aktif" color="#059669" />
-        <StatCard icon="🔧" label="Rusak" :value="summary.vehicle_total - summary.vehicle_aktif" color="#dc2626" />
-        <StatCard icon="📋" label="Rekomendasi Pending" :value="summary.pending" color="#d97706" />
+        <StatCard icon="car" label="Total kendaraan" :value="summary.vehicle_total" color="#2563eb" />
+        <StatCard icon="check-circle" label="Aktif" :value="summary.vehicle_aktif" color="#059669" />
+        <StatCard icon="wrench" label="Tidak aktif" :value="summary.vehicle_total - summary.vehicle_aktif" color="#dc2626" />
+        <StatCard icon="chart" label="Rekomendasi tertunda" :value="summary.pending" color="#d97706" />
       </div>
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:flex-end;">
-          <a class="btn btn-primary" :href="reportUrl('vehicle')" target="_blank">📄 Laporan PDF Kendaraan</a>
-          <button class="btn btn-primary" @click="openVehModal(null)">＋ Tambah Kendaraan</button>
-        </div>
+      <div class="card">
+        <DataTable :columns="VEHICLE_COLUMNS" :rows="vehList" row-key="id"
+                   :loading="loading" :error="err" loading-label="Memuat aset & pemeliharaan…"
+                   caption="Daftar kendaraan" empty-text="Belum ada kendaraan terdaftar."
+                   @retry="loadTab">
+          <template #cell-nopol="{ row: v }"><b>{{ v.nopol }}</b></template>
+          <template #cell-vehicle_type="{ row: v }">{{ v.vehicle_type || '—' }}</template>
+          <template #cell-model="{ row: v }">{{ v.brand || '—' }} {{ v.model || '' }}</template>
+          <template #cell-year="{ row: v }">{{ v.year || '—' }}</template>
+          <template #cell-odometer="{ row: v }">
+            <span class="tnum">{{ Number(v.last_odometer || 0).toLocaleString('id-ID') }} km</span>
+          </template>
+          <template #cell-last_service="{ row: v }">
+            <span class="muted">{{ fmtDate(v.last_service?.service_date) }} · {{ v.last_service?.component_name || '—' }}</span>
+          </template>
+          <template #cell-status="{ row: v }">
+            <StatusBadge :tone="statusTone(v.status)" :label="v.status" />
+          </template>
+          <template #cell-actions="{ row: v }">
+            <span class="row-actions">
+              <button class="btn btn-sm" @click="openVehSvc(v)">Log servis</button>
+              <RowMenu label="Aksi lain kendaraan">
+                <button class="row-menu-item" type="button" @click="openVehModal(v)">
+                  <Icon name="edit" :size="14" /> Edit
+                </button>
+                <button class="row-menu-item danger" type="button" @click="delVeh(v)">
+                  <Icon name="trash" :size="14" /> Hapus
+                </button>
+              </RowMenu>
+            </span>
+          </template>
+        </DataTable>
       </div>
-      <div v-if="loading"><LoadingState :rows="4" label="Memuat aset & pemeliharaan…" /></div>
-      <div v-else-if="err"><ErrorState :message="err" @retry="loadTab" /></div>
-      <div v-else class="card">
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead>
-              <tr><th>Nopol</th><th>Tipe</th><th>Merk / Model</th><th>Tahun</th><th>Odometer</th><th>Servis Terakhir</th><th>Status</th><th style="min-width:170px;">Aksi</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="v in vehList" :key="v.id">
-                <td><b>{{ v.nopol }}</b></td>
-                <td>{{ v.vehicle_type || '—' }}</td>
-                <td>{{ v.brand || '—' }} {{ v.model || '' }}</td>
-                <td>{{ v.year || '—' }}</td>
-                <td>{{ Number(v.last_odometer || 0).toLocaleString('id-ID') }} km</td>
-                <td style="font-size:11px;">{{ fmtDate(v.last_service?.service_date) }} · {{ v.last_service?.component_name || '—' }}</td>
-                <td><span class="badge" :class="badge(v.status)">{{ v.status }}</span></td>
-                <td style="white-space:nowrap;">
-                  <button class="btn btn-sm" title="Log servis kendaraan" @click="openVehSvc(v)">🛠️</button>
-                  <button class="btn btn-sm" title="Edit" @click="openVehModal(v)">✏️</button>
-                  <button class="btn btn-sm btn-danger" title="Hapus" @click="delVeh(v)">🗑</button>
-                </td>
-              </tr>
-              <tr v-if="!vehList.length"><td colspan="8" class="empty">Belum ada kendaraan terdaftar.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </template>
+    </section>
 
     <!-- ============ TAB REKOMENDASI ============ -->
-    <template v-else-if="tab === 'recommendations'">
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <div class="row" style="gap:8px;align-items:center;">
-          <div class="grow">
-            <p class="muted" style="font-size:12px;margin:0;">
-              Rekomendasi otomatis dari aturan pemeliharaan: AC yang sudah &gt; 90 hari tanpa servis, health score rendah, dan komponen kendaraan yang melewati umur pakai (km/bulan).
-            </p>
-          </div>
-          <button class="btn btn-primary" :disabled="busy" @click="refreshRecs">{{ busy ? '⏳…' : '🔄 Perbarui Rekomendasi' }}</button>
-        </div>
-      </div>
-      <div v-if="loading"><LoadingState :rows="4" label="Memuat aset & pemeliharaan…" /></div>
-      <div v-else-if="err"><ErrorState :message="err" @retry="loadTab" /></div>
-      <div v-else class="card">
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead>
-              <tr><th>Prioritas</th><th>Aset</th><th>Tindakan</th><th>Batas (hari)</th><th>Status</th><th>Aksi</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="r in recList" :key="r.id">
-                <td><span class="badge" :class="recBadge(r.priority)">{{ r.priority }}</span></td>
-                <td>{{ r.asset_ref }}</td>
-                <td style="max-width:340px;">{{ r.actions }}</td>
-                <td>{{ r.urgency_days }}</td>
-                <td><span class="badge" :class="r.status === 'Pending' ? 'badge-orange' : r.status === 'Selesai' ? 'badge-green' : 'badge-gray'">{{ r.status }}</span></td>
-                <td style="white-space:nowrap;">
-                  <button v-if="r.status === 'Pending'" class="btn btn-sm" title="Tandai selesai" @click="setRecStatus(r, 'Selesai')">✅ Selesai</button>
-                  <button v-if="r.status === 'Pending'" class="btn btn-sm" title="Batalkan" @click="setRecStatus(r, 'Dibatalkan')">✕</button>
-                  <button v-if="r.status !== 'Pending'" class="btn btn-sm" title="Kembalikan ke pending" @click="setRecStatus(r, 'Pending')">↩</button>
-                </td>
-              </tr>
-              <tr v-if="!recList.length"><td colspan="6" class="empty">Belum ada rekomendasi. Klik 🔄 Perbarui Rekomendasi.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </template>
+    <section v-else-if="tab === 'recommendations'" id="panel-recommendations" role="tabpanel" aria-labelledby="tab-recommendations">
+      <SectionCard title="Rekomendasi otomatis" icon="chart"
+                   description="Aturan pemeliharaan: AC yang sudah lebih dari 90 hari tanpa servis, health score rendah, dan komponen kendaraan yang melewati umur pakai (km/bulan).">
+        <DataTable :columns="REC_COLUMNS" :rows="recList" row-key="id"
+                   :loading="loading" :error="err" loading-label="Memuat aset & pemeliharaan…"
+                   caption="Daftar rekomendasi pemeliharaan"
+                   empty-text="Belum ada rekomendasi. Klik Perbarui rekomendasi."
+                   @retry="loadTab">
+          <template #cell-priority="{ row: r }">
+            <StatusBadge :tone="recTone(r.priority)" :label="r.priority" />
+          </template>
+          <template #cell-actions="{ row: r }">{{ r.actions }}</template>
+          <template #cell-urgency_days="{ row: r }"><span class="tnum">{{ r.urgency_days }}</span></template>
+          <template #cell-status="{ row: r }">
+            <StatusBadge :tone="recStatusTone(r.status)" :label="r.status" />
+          </template>
+          <template #cell-row_actions="{ row: r }">
+            <span class="row-actions">
+              <button v-if="r.status === 'Pending'" class="btn btn-sm" @click="setRecStatus(r, 'Selesai')">Selesai</button>
+              <RowMenu label="Aksi lain rekomendasi">
+                <button v-if="r.status === 'Pending'" class="row-menu-item" type="button"
+                        @click="setRecStatus(r, 'Dibatalkan')">Batalkan</button>
+                <button v-else class="row-menu-item" type="button"
+                        @click="setRecStatus(r, 'Pending')">Kembalikan ke pending</button>
+              </RowMenu>
+            </span>
+          </template>
+        </DataTable>
+      </SectionCard>
+    </section>
 
     <!-- ============ TAB KOMPONEN ============ -->
-    <template v-else>
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <div class="row" style="justify-content:flex-end;">
-          <button class="btn btn-primary" @click="openCompModal(null)">＋ Tambah Komponen</button>
-        </div>
+    <section v-else id="panel-components" role="tabpanel" aria-labelledby="tab-components">
+      <div class="card">
+        <DataTable :columns="COMP_COLUMNS" :rows="compList" row-key="id"
+                   :loading="loading" :error="err" loading-label="Memuat aset & pemeliharaan…"
+                   caption="Daftar komponen kendaraan" empty-text="Belum ada komponen."
+                   @retry="loadTab">
+          <template #cell-component_name="{ row: c }"><b>{{ c.component_name }}</b></template>
+          <template #cell-category="{ row: c }">{{ c.category || '—' }}</template>
+          <template #cell-life="{ row: c }">
+            {{ c.standard_life_km ? c.standard_life_km.toLocaleString('id-ID') + ' km' : '—' }} / {{ c.standard_life_months || '—' }} bln
+          </template>
+          <template #cell-estimated_cost="{ row: c }"><span class="tnum">{{ fmtMoney(c.estimated_cost) }}</span></template>
+          <template #cell-status="{ row: c }">
+            <StatusBadge :tone="c.is_active ? 'success' : 'neutral'" :label="c.is_active ? 'Aktif' : 'Nonaktif'" />
+          </template>
+          <template #cell-actions="{ row: c }">
+            <RowMenu label="Aksi komponen">
+              <button class="row-menu-item" type="button" @click="openCompModal(c)">
+                <Icon name="edit" :size="14" /> Edit
+              </button>
+            </RowMenu>
+          </template>
+        </DataTable>
       </div>
-      <div v-if="loading"><LoadingState :rows="4" label="Memuat aset & pemeliharaan…" /></div>
-      <div v-else-if="err"><ErrorState :message="err" @retry="loadTab" /></div>
-      <div v-else class="card">
-        <div class="table-wrap">
-          <table class="tbl">
-            <thead>
-              <tr><th>Komponen</th><th>Kategori</th><th>Umur Standar</th><th>Estimasi Biaya</th><th>Status</th><th>Aksi</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="c in compList" :key="c.id">
-                <td><b>{{ c.component_name }}</b></td>
-                <td>{{ c.category || '—' }}</td>
-                <td>{{ c.standard_life_km ? c.standard_life_km.toLocaleString('id-ID') + ' km' : '—' }} / {{ c.standard_life_months || '—' }} bln</td>
-                <td>{{ fmtMoney(c.estimated_cost) }}</td>
-                <td><span class="badge" :class="c.is_active ? 'badge-green' : 'badge-gray'">{{ c.is_active ? 'Aktif' : 'Nonaktif' }}</span></td>
-                <td><button class="btn btn-sm" title="Edit" @click="openCompModal(c)">✏️</button></td>
-              </tr>
-              <tr v-if="!compList.length"><td colspan="6" class="empty">Belum ada komponen.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </template>
+    </section>
 
     <!-- Modal AC -->
-    <Modal v-if="acModal" :title="(acForm.id ? '✏️ Edit' : '＋ Tambah') + ' Unit AC'" @close="acModal = false">
+    <Modal v-if="acModal" :title="(acForm.id ? 'Edit' : 'Tambah') + ' Unit AC'" @close="acModal = false">
       <div class="form-grid">
         <div class="field"><label>Asset ID <span class="req">*</span></label><input class="input" v-model="acForm.asset_id" placeholder="cth: AC-01-R. BEST 8" :disabled="!!acForm.id" /></div>
         <div class="field"><label>Merk <span class="req">*</span></label><input class="input" v-model="acForm.merk" placeholder="cth: Daikin" /></div>
@@ -406,12 +502,12 @@ onMounted(() => { loadSummary(); loadTab() })
       </div>
       <div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px;">
         <button class="btn" @click="acModal = false">Batal</button>
-        <button class="btn btn-primary" @click="saveAc">💾 Simpan</button>
+        <button class="btn btn-primary" @click="saveAc">Simpan</button>
       </div>
     </Modal>
 
     <!-- Modal Log Servis AC -->
-    <Modal v-if="acLogModal" :title="'🛠️ Log Servis — ' + acLogTarget.asset_id" @close="acLogModal = false">
+    <Modal v-if="acLogModal" :title="'Log Servis — ' + acLogTarget.asset_id" @close="acLogModal = false">
       <p class="muted" style="font-size:12px;margin-bottom:8px;">{{ acLogTarget.lokasi }} · servis terakhir {{ fmtDate(acLogTarget.last_maintenance) }}</p>
       <div class="form-grid">
         <div class="field"><label>Tanggal Servis</label><input class="input" type="date" v-model="acLogForm.tanggal" /></div>
@@ -432,24 +528,26 @@ onMounted(() => { loadSummary(); loadTab() })
       </div>
       <div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px;">
         <button class="btn" @click="acLogModal = false">Tutup</button>
-        <button class="btn btn-primary" @click="saveAcLog">💾 Simpan Log</button>
+        <button class="btn btn-primary" @click="saveAcLog">Simpan log</button>
       </div>
       <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
       <div class="att-edit-list">
         <div v-for="lg in acLogList" :key="lg.id" class="att-edit-row">
-          <span class="badge badge-blue">{{ fmtDate(lg.tanggal) }}</span>
+          <StatusBadge tone="info" :label="fmtDate(lg.tanggal)" />
           <span style="font-size:12px;">{{ lg.teknisi }}</span>
-          <span v-if="lg.health_score != null" class="badge" :class="lg.health_score >= 70 ? 'badge-green' : lg.health_score >= 50 ? 'badge-orange' : 'badge-red'">H {{ lg.health_score }}</span>
-          <span v-if="lg.sparepart_cost" class="muted" style="font-size:11px;">{{ fmtMoney(lg.sparepart_cost) }}</span>
+          <StatusBadge v-if="lg.health_score != null" :tone="healthTone(lg.health_score)"
+                       :label="`Health ${lg.health_score}`" />
+          <span v-if="lg.sparepart_cost" class="muted tnum" style="font-size:11px;">{{ fmtMoney(lg.sparepart_cost) }}</span>
           <div class="spacer"></div>
-          <button class="btn btn-sm btn-danger" @click="delAcLog(lg)">🗑</button>
+          <button class="btn btn-sm btn-danger" aria-label="Hapus log servis" title="Hapus log servis"
+                  @click="delAcLog(lg)">Hapus</button>
         </div>
         <div v-if="!acLogList.length" class="empty">Belum ada log servis untuk unit ini.</div>
       </div>
     </Modal>
 
     <!-- Modal Kendaraan -->
-    <Modal v-if="vehModal" :title="(vehForm.id ? '✏️ Edit' : '＋ Tambah') + ' Kendaraan'" @close="vehModal = false">
+    <Modal v-if="vehModal" :title="(vehForm.id ? 'Edit' : 'Tambah') + ' Kendaraan'" @close="vehModal = false">
       <div class="form-grid">
         <div class="field"><label>No. Polisi <span class="req">*</span></label><input class="input" v-model="vehForm.nopol" placeholder="cth: B 1126 DFC" /></div>
         <div class="field"><label>Tipe <span class="req">*</span></label><input class="input" v-model="vehForm.vehicle_type" placeholder="cth: AVANZA" /></div>
@@ -471,12 +569,12 @@ onMounted(() => { loadSummary(); loadTab() })
       </div>
       <div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px;">
         <button class="btn" @click="vehModal = false">Batal</button>
-        <button class="btn btn-primary" @click="saveVeh">💾 Simpan</button>
+        <button class="btn btn-primary" @click="saveVeh">Simpan</button>
       </div>
     </Modal>
 
     <!-- Modal Log Servis Kendaraan -->
-    <Modal v-if="vehSvcModal" :title="'🛠️ Log Servis — ' + vehSvcTarget.nopol" @close="vehSvcModal = false">
+    <Modal v-if="vehSvcModal" :title="'Log Servis — ' + vehSvcTarget.nopol" @close="vehSvcModal = false">
       <p class="muted" style="font-size:12px;margin-bottom:8px;">{{ vehSvcTarget.vehicle_type }} · odometer {{ Number(vehSvcTarget.last_odometer || 0).toLocaleString('id-ID') }} km</p>
       <div class="form-grid">
         <div class="field"><label>Tanggal Servis</label><input class="input" type="date" v-model="vehSvcForm.service_date" /></div>
@@ -496,24 +594,25 @@ onMounted(() => { loadSummary(); loadTab() })
       </div>
       <div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px;">
         <button class="btn" @click="vehSvcModal = false">Tutup</button>
-        <button class="btn btn-primary" @click="saveVehSvc">💾 Simpan Log</button>
+        <button class="btn btn-primary" @click="saveVehSvc">Simpan log</button>
       </div>
       <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
       <div class="att-edit-list">
         <div v-for="svc in vehSvcList" :key="svc.id" class="att-edit-row">
-          <span class="badge badge-blue">{{ fmtDate(svc.service_date) }}</span>
+          <StatusBadge tone="info" :label="fmtDate(svc.service_date)" />
           <span style="font-size:12px;">{{ svc.component_name }}</span>
-          <span class="muted" style="font-size:11px;">{{ Number(svc.odometer || 0).toLocaleString('id-ID') }} km</span>
-          <span v-if="svc.cost" class="muted" style="font-size:11px;">{{ fmtMoney(svc.cost) }}</span>
+          <span class="muted tnum" style="font-size:11px;">{{ Number(svc.odometer || 0).toLocaleString('id-ID') }} km</span>
+          <span v-if="svc.cost" class="muted tnum" style="font-size:11px;">{{ fmtMoney(svc.cost) }}</span>
           <div class="spacer"></div>
-          <button class="btn btn-sm btn-danger" @click="delVehSvc(svc)">🗑</button>
+          <button class="btn btn-sm btn-danger" aria-label="Hapus log servis" title="Hapus log servis"
+                  @click="delVehSvc(svc)">Hapus</button>
         </div>
         <div v-if="!vehSvcList.length" class="empty">Belum ada log servis untuk kendaraan ini.</div>
       </div>
     </Modal>
 
     <!-- Modal Komponen -->
-    <Modal v-if="compModal" :title="(compForm.id ? '✏️ Edit' : '＋ Tambah') + ' Komponen'" @close="compModal = false">
+    <Modal v-if="compModal" :title="(compForm.id ? 'Edit' : 'Tambah') + ' Komponen'" @close="compModal = false">
       <div class="form-grid">
         <div class="field"><label>Nama Komponen <span class="req">*</span></label><input class="input" v-model="compForm.component_name" /></div>
         <div class="field"><label>Kategori</label><input class="input" v-model="compForm.category" placeholder="cth: Mesin" /></div>
@@ -525,7 +624,7 @@ onMounted(() => { loadSummary(); loadTab() })
       </div>
       <div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px;">
         <button class="btn" @click="compModal = false">Batal</button>
-        <button class="btn btn-primary" @click="saveComp">💾 Simpan</button>
+        <button class="btn btn-primary" @click="saveComp">Simpan</button>
       </div>
     </Modal>
   </div>
@@ -533,6 +632,9 @@ onMounted(() => { loadSummary(); loadTab() })
 </template>
 
 <style scoped>
+.filter-field { display: flex; flex-direction: column; gap: 3px; }
+.filter-label { font-size: 10.5px; font-weight: 600; color: var(--text-3); }
+.row-actions { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .att-edit-list { display: grid; gap: 6px; }
 .att-edit-row {
   display: flex; align-items: center; gap: 10px; padding: 8px 10px;
