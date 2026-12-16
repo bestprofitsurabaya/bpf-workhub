@@ -52,6 +52,14 @@ diakses dari luar NAS.
 Repo produksi (`/home/it-ef/bpf-workhub`) tetap di `main`; worktree staging
 dipakai agar file staging tidak mengubah checkout yang dipakai produksi.
 
+Worktree staging (`chore/staging`) selalu diperbarui ke `main` sebelum uji —
+memakai `merge --ff-only` karena `chore/staging` adalah leluhur `main`:
+
+```bash
+git -C /home/it-ef/bpf-workhub-staging-src fetch origin
+git -C /home/it-ef/bpf-workhub-staging-src merge --ff-only origin/main
+```
+
 Pembuatan folder root `/srv/bpf-workhub-staging` butuh sudo sekali:
 
 ```bash
