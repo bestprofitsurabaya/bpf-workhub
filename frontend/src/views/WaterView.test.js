@@ -60,9 +60,9 @@ describe('WaterView', () => {
   it('finance melihat tombol verifikasi & tolak untuk pengajuan pending', async () => {
     const w = await mountView()
     const btns = w.findAll('button').map((b) => b.text())
-    expect(btns).toContain('✅ Verifikasi')
-    expect(btns).toContain('✖ Tolak')
-    expect(btns).toContain('📄 PDF')
+    expect(btns).toContain('Verifikasi')
+    expect(btns).toContain('Tolak')
+    expect(btns).toContain('PDF')
   })
 
   it('finance melihat master merk per tipe di tab Master Merk', async () => {
@@ -87,7 +87,7 @@ describe('WaterView', () => {
     const w = mount(WaterView)
     await flushPromises()
     // Buka detail pengajuan TERVERIFIKASI (indeks 1) — punya remark
-    const detailBtns = w.findAll('button').filter((b) => b.text() === '👁️ Detail')
+    const detailBtns = w.findAll('button').filter((b) => b.text() === 'Detail')
     await detailBtns[1].trigger('click')
     await flushPromises()
     expect(w.text()).toContain('Remark')
@@ -98,43 +98,92 @@ describe('WaterView', () => {
     editEnabled = false
     const w = await mountView()
     const btns = w.findAll('button').map((b) => b.text())
-    expect(btns).not.toContain('✏️ Edit')
-    expect(btns).not.toContain('🗑️')
+    expect(btns).not.toContain('Edit')
+    expect(btns).not.toContain('Hapus')
   })
 
   it('fitur aktif: tombol edit & hapus tampil untuk pending & verified', async () => {
     editEnabled = true
     const w = await mountView()
     const btns = w.findAll('button').map((b) => b.text())
-    expect(btns).toContain('✏️ Edit')
-    expect(btns.filter((t) => t === '🗑️').length).toBe(PURCHASES.length)
+    expect(btns).toContain('Edit')
+    expect(btns.filter((t) => t === 'Hapus').length).toBe(PURCHASES.length)
   })
 
   it('modal edit membuka form terisi & PUT ke endpoint edit', async () => {
     editEnabled = true
     const w = await mountView()
-    await w.findAll('button').find((b) => b.text() === '✏️ Edit').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Edit').trigger('click')
     await flushPromises()
     expect(w.text()).toContain('Edit Pengajuan')
-    await w.findAll('button').find((b) => b.text() === '💾 Simpan Perubahan').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Simpan perubahan').trigger('click')
     await flushPromises()
     const putCall = apiMock.mock.calls.find((c) => c[0] === '/api/water/purchases/1' && c[1]?.method === 'PUT')
     expect(putCall).toBeTruthy()
     expect(putCall[1].body.items[0]).toEqual(expect.objectContaining({ brand: 'AQUA', quantity: 3 }))
   })
 
-  it('hapus memanggil DELETE dengan konfirmasi', async () => {
-    vi.stubGlobal('confirm', vi.fn(() => true))
+  it('hapus lewat RowMenu minta konfirmasi sebelum DELETE', async () => {
     editEnabled = true
     const w = await mountView()
-    await w.findAll('button').find((b) => b.text() === '🗑️').trigger('click')
+    const del = w.findAll('button').find((b) => b.text() === 'Hapus')
+    expect(del).toBeTruthy()
+    await del.trigger('click')
     await flushPromises()
+    expect(apiMock).not.toHaveBeenCalledWith('/api/water/purchases/1', { method: 'DELETE' })
     const yes = w.findAll('button').find((b) => b.text() === 'Ya, lanjutkan')
     expect(yes).toBeTruthy()
     await yes.trigger('click')
     await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('/api/water/purchases/1', { method: 'DELETE' })
-    vi.unstubAllGlobals()
+  })
+
+  it('nonaktifkan merk memakai tombol berlabel dan ConfirmDialog', async () => {
+    editEnabled = false
+    const w = await mountView()
+    await w.find('[data-testid="water-tab-master"]').trigger('click')
+    const off = w.findAll('button').find((b) => b.text() === 'Nonaktifkan')
+    expect(off).toBeTruthy()
+    await off.trigger('click')
+    await flushPromises()
+    const dialog = w.find('.modal-box')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('Nonaktifkan merk')
+    await dialog.findAll('button').find((b) => b.text() === 'Ya, nonaktifkan').trigger('click')
+    await flushPromises()
+    const call = apiMock.mock.calls.find((c) => c[0] === '/api/water/brands/1' && c[1]?.method === 'DELETE')
+    expect(call).toBeTruthy()
+  })
+
+  it('verifikasi tanpa remark → galat inline, bukan window.alert', async () => {
+    const alertSpy = vi.fn()
+    vi.stubGlobal('alert', alertSpy)
+    try {
+      const w = await mountView()
+      await w.findAll('button').find((b) => b.text() === 'Verifikasi').trigger('click')
+      await flushPromises()
+      const modal = w.find('.modal-box')
+      await modal.findAll('button').find((b) => b.text() === 'Verifikasi').trigger('click')
+      await flushPromises()
+      expect(w.text()).toContain('Remark verifikasi wajib diisi')
+      expect(alertSpy).not.toHaveBeenCalled()
+      expect(apiMock).not.toHaveBeenCalledWith('/api/water/purchases/1/verify', expect.anything())
+      w.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('tab Master hanya tersedia untuk finance', async () => {
+    authMock.role = 'ob'
+    try {
+      const w = await mountView()
+      expect(w.find('[data-testid="water-tab-pengajuan"]').exists()).toBe(false)
+      expect(w.find('[data-testid="water-tab-master"]').exists()).toBe(false)
+      w.unmount()
+    } finally {
+      authMock.role = 'finance'
+    }
   })
 })
 
@@ -155,7 +204,7 @@ describe('WaterView — bukti foto di verifikasi (v2.37.2)', () => {
   }
 
   async function openVerify(w) {
-    await w.findAll('button').find((b) => b.text() === '✅ Verifikasi').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Verifikasi').trigger('click')
     await flushPromises()
   }
 
@@ -178,7 +227,7 @@ describe('WaterView — bukti foto di verifikasi (v2.37.2)', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/water/purchases/1')
   })
 
-  it('klik bukti foto membuka lightbox perbesar, ✖ menutupnya', async () => {
+  it('klik bukti foto membuka lightbox perbesar, tombol Tutup menutupnya', async () => {
     mockWithFoto()
     const w = mount(WaterView)
     await flushPromises()
@@ -186,7 +235,7 @@ describe('WaterView — bukti foto di verifikasi (v2.37.2)', () => {
     expect(w.find('img[alt="Preview bukti"]').exists()).toBe(false)
     await w.find('img[alt="Bukti sebelum diisi"]').trigger('click')
     expect(w.find('img[alt="Preview bukti"]').exists()).toBe(true)
-    await w.findAll('button').find((b) => b.text() === '✖ Tutup').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Tutup').trigger('click')
     expect(w.find('img[alt="Preview bukti"]').exists()).toBe(false)
   })
 
@@ -194,7 +243,7 @@ describe('WaterView — bukti foto di verifikasi (v2.37.2)', () => {
     mockWithFoto()
     const w = mount(WaterView)
     await flushPromises()
-    await w.findAll('button').find((b) => b.text() === '👁️ Detail').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Detail').trigger('click')
     await flushPromises()
     expect(w.find('img[alt="Sebelum"]').exists()).toBe(true)
     await w.find('img[alt="Sebelum"]').trigger('click')
@@ -208,7 +257,7 @@ describe('WaterView — bukti foto di verifikasi (v2.37.2)', () => {
     await openVerify(w)
     const img = w.find('img[alt="Bukti sebelum diisi"]')
     await img.trigger('error')
-    expect(w.text()).toContain('⚠️ Foto gagal dimuat')
+    expect(w.text()).toContain('Foto gagal dimuat')
     expect(w.find('img[alt="Bukti sebelum diisi"]').exists()).toBe(false)
   })
 
@@ -253,7 +302,7 @@ describe('WaterView — filter rentang tanggal (v2.37.4)', () => {
     await inputs[1].setValue('2026-08-31'); await flushPromises()
     const sel = w.findAll('select')[0] // satu-satunya select saat modal tertutup
     await sel.setValue('pending'); await flushPromises()
-    await w.findAll('button').find((b) => b.text() === '🔍 Tampilkan').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Tampilkan').trigger('click')
     await flushPromises()
     const calls = apiMock.mock.calls.filter((c) => c[0] === '/api/water/purchases')
     const last = calls[calls.length - 1]
@@ -305,18 +354,18 @@ describe('WaterView — export rekap (v2.37.5)', () => {
     })
   }
 
-  it('finance melihat tombol Export PDF & Excel', async () => {
+  it('finance melihat aksi Ekspor PDF & Excel di menu ekspor', async () => {
     mockExport()
     const w = await mountView()
     const btns = w.findAll('button').map((b) => b.text())
-    expect(btns).toContain('📄 Export PDF')
-    expect(btns).toContain('📊 Export Excel')
+    expect(btns).toContain('Ekspor PDF')
+    expect(btns).toContain('Ekspor Excel')
   })
 
-  it('klik Export PDF → GET export dengan filter aktif + format=pdf', async () => {
+  it('klik Ekspor PDF → GET export dengan filter aktif + format=pdf', async () => {
     mockExport()
     const w = await mountView()
-    await w.findAll('button').find((b) => b.text() === '📄 Export PDF').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Ekspor PDF').trigger('click')
     await flushPromises()
     const call = apiMock.mock.calls.find((c) => c[0].startsWith('/api/water/purchases/export'))
     expect(call).toBeTruthy()
@@ -325,23 +374,23 @@ describe('WaterView — export rekap (v2.37.5)', () => {
     expect(call[1]?.raw).toBe(true)
   })
 
-  it('klik Export Excel → format=xlsx', async () => {
+  it('klik Ekspor Excel → format=xlsx', async () => {
     mockExport()
     const w = await mountView()
-    await w.findAll('button').find((b) => b.text() === '📊 Export Excel').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Ekspor Excel').trigger('click')
     await flushPromises()
     const call = apiMock.mock.calls.find((c) => c[0].startsWith('/api/water/purchases/export'))
     expect(call[0]).toContain('format=xlsx')
   })
 
-  it('OB tidak melihat tombol export', async () => {
+  it('OB tidak melihat menu ekspor', async () => {
     authMock.role = 'ob'
     try {
       mockExport()
       const w = await mountView()
       const btns = w.findAll('button').map((b) => b.text())
-      expect(btns).not.toContain('📄 Export PDF')
-      expect(btns).not.toContain('📊 Export Excel')
+      expect(btns).not.toContain('Ekspor PDF')
+      expect(btns).not.toContain('Ekspor Excel')
     } finally {
       authMock.role = 'finance'
     }
