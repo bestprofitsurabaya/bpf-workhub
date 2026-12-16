@@ -78,6 +78,15 @@ describe('BbmWorkspaceKpi — KPI yang bisa diklik ke daftar baris', () => {
     expect(events[3][0]).toMatchObject({ tab: 'kasbon', filters: { kasbon: 'outstanding' } })
   })
 
+  it('merender KPI sebagai StatCard berikon registri tanpa emoji', async () => {
+    const w = mountView()
+    await flushPromises()
+    const cards = w.findAll('.stat-card')
+    expect(cards).toHaveLength(5)
+    for (const card of cards) expect(card.find('svg').exists()).toBe(true)
+    expect(w.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
+  })
+
   it('gagal memuat summary tidak merusak halaman', async () => {
     apiMock.mockRejectedValue(Object.assign(new Error('boom'), { data: { error: 'DB error' } }))
     const w = mountView()

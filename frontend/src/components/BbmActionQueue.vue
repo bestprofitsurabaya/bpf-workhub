@@ -16,6 +16,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
+import SectionCard from './SectionCard.vue'
+import StatusBadge from './StatusBadge.vue'
 
 const emit = defineEmits(['open', 'act'])
 const props = defineProps({ reloadKey: { type: Number, default: 0 } })
@@ -31,6 +33,11 @@ const expanded = ref({})
 const thresholds = computed(() => data.value?.thresholds || {
   claim_days: 2, driver_days: 14, lpj_days: 7,
 })
+const thresholdText = computed(() =>
+  `Ambang: klaim > ${thresholds.value.claim_days} hari · `
+  + `dana di driver > ${thresholds.value.driver_days} hari · `
+  + `LPJ > ${thresholds.value.lpj_days} hari`
+)
 const items = computed(() => (Array.isArray(data.value?.items) ? data.value.items : []))
 const total = computed(() => items.value.reduce((a, i) => a + (Number(i.count) || 0), 0))
 const fmt = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID')
@@ -38,12 +45,12 @@ const fmt = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID')
 /** Aksi yang boleh ditampilkan untuk sebuah item antrean. */
 function actionsFor(item) {
   if (item.key === 'claim_pending' && isGa.value) {
-    return [{ kind: 'verify_claim', label: '✅ Verifikasi GA', cls: 'btn-primary' }]
+    return [{ kind: 'verify_claim', label: 'Verifikasi GA', cls: 'btn-primary' }]
   }
   if (item.key === 'lpj_pending' && isGa.value) {
     return [
-      { kind: 'approve_lpj', label: '✅ Approve LPJ', cls: 'btn-success' },
-      { kind: 'reject_lpj', label: '❌ Tolak LPJ', cls: 'btn-danger' },
+      { kind: 'approve_lpj', label: 'Approve LPJ', cls: 'btn-success' },
+      { kind: 'reject_lpj', label: 'Tolak LPJ', cls: 'btn-danger' },
     ]
   }
   return []
@@ -72,40 +79,36 @@ onMounted(load)
 </script>
 
 <template>
-  <div v-if="!loading && data" class="card card-pad action-queue" data-testid="action-queue">
-    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center;">
-      <b>🚨 Perlu Tindakan</b>
-      <span v-if="!items.length" class="badge badge-green" data-testid="action-clear">✅ Tidak ada antrean menua</span>
-      <span v-else class="badge badge-amber">{{ total }} item menunggu</span>
-      <div class="spacer"></div>
-      <span class="muted" style="font-size:11px;">
-        Ambang: klaim &gt; {{ thresholds.claim_days }} hari ·
-        dana di driver &gt; {{ thresholds.driver_days }} hari ·
-        LPJ &gt; {{ thresholds.lpj_days }} hari
-      </span>
-    </div>
+  <SectionCard v-if="!loading && data" data-testid="action-queue" title="Perlu Tindakan" icon="bell"
+              :description="thresholdText">
+    <template #actions>
+      <StatusBadge v-if="!items.length" tone="success" label="Tidak ada antrean menua"
+                   data-testid="action-clear" />
+      <StatusBadge v-else tone="warning" :label="`${total} item menunggu`" />
+    </template>
 
-    <div v-if="items.length" class="row" style="gap:10px;flex-wrap:wrap;margin-top:10px;">
+    <div v-if="items.length" class="aq-list">
       <div v-for="it in items" :key="it.key" class="aq-item" :data-testid="'action-' + it.key">
-        <div class="row" style="gap:6px;align-items:baseline;">
-          <b style="font-size:18px;">{{ it.count }}</b>
-          <span class="muted" style="font-size:12px;">{{ it.label }}</span>
-        </div>
-        <div class="muted" style="font-size:11px;margin-top:2px;">
-          {{ fmt(it.amount) }} · paling lama {{ it.oldest_days ?? '—' }} hari
-        </div>
-
-        <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap;">
-          <button class="btn btn-sm btn-primary" :data-testid="'action-open-' + it.key"
-                  @click="emit('open', it.target)">
-            Buka antrean →
-          </button>
-          <button v-if="it.rows && it.rows.length" class="btn btn-sm"
-                  :data-testid="'action-rows-' + it.key"
-                  :aria-expanded="expanded[it.key] ? 'true' : 'false'"
-                  @click="toggle(it.key)">
-            {{ expanded[it.key] ? '▲ Sembunyikan baris' : '▾ Lihat baris (' + it.rows.length + ')' }}
-          </button>
+        <div class="aq-head">
+          <b class="aq-count tnum">{{ it.count }}</b>
+          <div class="grow">
+            <div class="aq-label">{{ it.label }}</div>
+            <div class="muted" style="font-size:11px;">
+              {{ fmt(it.amount) }} · paling lama {{ it.oldest_days ?? '—' }} hari
+            </div>
+          </div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm btn-primary" :data-testid="'action-open-' + it.key"
+                    @click="emit('open', it.target)">
+              Buka antrean
+            </button>
+            <button v-if="it.rows && it.rows.length" class="btn btn-sm"
+                    :data-testid="'action-rows-' + it.key"
+                    :aria-expanded="expanded[it.key] ? 'true' : 'false'"
+                    @click="toggle(it.key)">
+              {{ expanded[it.key] ? 'Sembunyikan baris' : 'Lihat baris (' + it.rows.length + ')' }}
+            </button>
+          </div>
         </div>
 
         <div v-if="expanded[it.key] && it.rows.length" class="aq-rows" :data-testid="'action-rows-list-' + it.key">
@@ -132,15 +135,17 @@ onMounted(load)
         </div>
       </div>
     </div>
-  </div>
+  </SectionCard>
 </template>
 
 <style scoped>
-.action-queue { margin-bottom: 14px; }
-.aq-item {
-  border: 1px solid var(--border, #e5e7eb); border-radius: 10px;
-  padding: 10px 12px; min-width: 190px; background: var(--surface, #fff);
-}
+.aq-list { display: flex; flex-direction: column; }
+.aq-item { padding: 10px 0; border-bottom: 1px solid var(--border, #e5e7eb); }
+.aq-item:first-child { padding-top: 0; }
+.aq-item:last-child { border-bottom: none; padding-bottom: 0; }
+.aq-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.aq-count { font-size: 20px; min-width: 28px; }
+.aq-label { font-size: 13px; font-weight: 600; }
 .aq-rows { margin-top: 8px; border-top: 1px dashed var(--border, #e5e7eb); padding-top: 8px; }
 .aq-row {
   display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
