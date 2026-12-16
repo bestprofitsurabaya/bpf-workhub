@@ -193,7 +193,38 @@ screenshot 1440/768/390 + dark → tes → deploy.
   menunggu persetujuan; rencana dipecah menjadi dokumen terpisah sebelum
   eksekusi.
 
-## 9. Definisi selesai (per halaman)
+## 9. Hasil Batch 1 (16 Desember 2026)
+
+- **Rilis produksi:** v2.147.0. `/api/health` → `status:ok`,
+  `database:ok`, `running_version v2.147.0`, `repo_version v2.147.0`,
+  `deploy.stale:false`.
+- **Stamp versi:** 9/9 konsisten (7 berkas + DB master +
+  `branches.system_version`, dijalankan di dalam container).
+- **Rollback:** image `bpf-workhub-web:pre-v2.147.0` tersimpan di NAS.
+- **Cakupan:** kerangka aplikasi (`AppLayout`, `config/menu.js`) dan tujuh
+  halaman inti — Beranda, Login, Profil, Pengaturan, User & Driver,
+  Matriks Akses, Audit Log. Tanpa perubahan API, izin, atau data.
+- **Komponen baru:** `Icon.vue` + registri `config/icons.js` (garis 24×24,
+  stroke 1,5 px, tanpa `v-html`), `RowMenu.vue` (aksi sekunder tabel),
+  `PageHeader`, `SectionCard`, `StatCard`, `EmptyState`, `ErrorState`, dan
+  dialog pencarian menu berbasis `Modal`.
+- **Artefak visual** (`docs/internal/ui/batch1/`): `before-*` dan `after-*`
+  untuk 1440/768/390, mode gelap, drawer ponsel, pencarian menu, snapshot
+  log, serta keadaan kosong dan gagal.
+- **Verifikasi:** 729 tes Vitest lulus (88 berkas), `npm run lint` bersih,
+  `npm run build` sukses, 10 tes Playwright lulus (termasuk tanpa gulir
+  horizontal di 390 px dan fokus drawer). Pytest backend: 2093 lulus,
+  41 dilewati; 4 gagal + 11 error seluruhnya karena sandbox tidak punya
+  host MySQL `db`/`SECRET_KEY` (bukan perubahan UI) — diulang dengan
+  `SECRET_KEY` tetap gagal pada `db:3306`.
+- **Temuan:** kolom tabel kosong tidak lagi memaksa lebar minimum 640 px;
+  `table.tbl.is-empty thead` disembunyikan agar EmptyState tidak memicu
+  gulir horizontal. Filter lanjutan log memakai tombol, bukan `<details>`,
+  karena Chromium mengabaikan `display:contents` pada ringkasan.
+- **Batch berikutnya:** halaman aset dan operasional (Batch 2) menunggu
+  persetujuan; emoji masih ada di halaman yang belum disentuh.
+
+## 10. Definisi selesai (per halaman)
 
 1. Tidak ada deklarasi lokal `.card` / `.btn` / `.badge`.
 2. Semua tombol ikon ber-`aria-label`; fokus keyboard terlihat.

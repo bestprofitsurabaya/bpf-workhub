@@ -7,7 +7,7 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
-## v2.147.0 — 14 Desember 2026 (Batch 1: kerangka, login, dan halaman inti)
+## v2.147.0 — 16 Desember 2026 (Batch 1: kerangka, login, dan halaman inti)
 
 - **Ikon garis menggantikan emoji** pada kerangka aplikasi, menu, tombol, dan
   tujuh halaman inti (Beranda, Login, Profil, Pengaturan, Manajemen User,
