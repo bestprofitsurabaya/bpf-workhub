@@ -113,6 +113,10 @@ describe('CashView — meja kerja BBM / Kasbon & LPJ / SPBU / Laporan', () => {
     expect(w.find('[data-testid="workspace-tab-voucher"]').exists()).toBe(true)
     expect(w.find('[data-testid="workspace-tab-subsidy"]').exists()).toBe(true)
     expect(w.find('[data-testid="workspace-tab-laporan"]').exists()).toBe(true)
+    // Tab memakai ikon registri (svg), bukan emoji.
+    for (const key of ['bbm', 'kasbon', 'voucher', 'subsidy', 'laporan']) {
+      expect(w.find(`[data-testid="workspace-tab-${key}"] svg`).exists()).toBe(true)
+    }
     expect(w.find('[data-testid="bbm-panel-stub"]').text()).toBe('bbm')
     expect(w.find('[data-testid="workspace-tab-bbm"]').attributes('aria-selected')).toBe('true')
   })
@@ -146,9 +150,42 @@ describe('CashView — meja kerja BBM / Kasbon & LPJ / SPBU / Laporan', () => {
 
     const row = w.findAll('.cash-item').find((r) => r.text().includes('KSB-1'))
     expect(row).toBeTruthy()
-    await row.findAll('button').find((b) => b.text().includes('📄 PDF')).trigger('click')
+    await row.findAll('button').find((b) => b.text() === 'PDF').trigger('click')
     expect(openSpy).toHaveBeenCalledWith('/api/cash/1/pdf', '_blank', 'noopener')
     openSpy.mockRestore()
+  })
+
+  it('hapus kasbon lewat RowMenu minta konfirmasi sebelum POST delete', async () => {
+    const w = mountView()
+    await flushPromises()
+    await w.find('[data-testid="workspace-tab-kasbon"]').trigger('click')
+
+    const row = w.findAll('.cash-item').find((r) => r.text().includes('KSB-3'))
+    expect(row).toBeTruthy()
+    const del = row.findAll('button').find((b) => b.text() === 'Hapus')
+    expect(del).toBeTruthy()
+    await del.trigger('click')
+    await flushPromises()
+    expect(apiMock).not.toHaveBeenCalledWith('/api/cash/delete/3', expect.anything())
+
+    const yes = w.findAll('button').find((b) => b.text() === 'Ya, hapus')
+    expect(yes).toBeTruthy()
+    await yes.trigger('click')
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledWith('/api/cash/delete/3', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('validasi kode harian gagal tampil inline tanpa window.alert', async () => {
+    const w = mountView()
+    await flushPromises()
+    await w.find('[data-testid="workspace-tab-kasbon"]').trigger('click')
+
+    const codeInput = w.findAll('input').find((i) => i.element.value === '321')
+    await codeInput.setValue('99')
+    await w.findAll('button').find((b) => b.text() === 'Simpan').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('Kode harus 100-2000')
+    expect(global.alert).not.toHaveBeenCalled()
   })
 
   it('tab Voucher Rekanan menampilkan panel voucher', async () => {
