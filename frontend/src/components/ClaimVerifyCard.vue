@@ -13,6 +13,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
 import LoadingState from './LoadingState.vue'
 import ErrorState from './ErrorState.vue'
+import Icon from './Icon.vue'
 import { formatDate, formatDateTime } from '../utils/format.js'
 
 const props = defineProps({
@@ -82,12 +83,12 @@ const hsColor = computed(() => {
 })
 
 const VERDICT_META = {
-  match: { cls: 'badge-green', label: '🟢 Cocok' },
-  close: { cls: 'badge-amber', label: '🟡 Dekat' },
-  mismatch: { cls: 'badge-amber', label: '🟡 Tidak pas' },
-  no_record: { cls: 'badge-red', label: '🔴 Tak ada riwayat SPBU' },
-  no_match: { cls: 'badge-amber', label: '🟡 Tak ada yang pas' },
-  linked: { cls: 'badge-green', label: '🟢 Tertaut' },
+  match: { cls: 'badge-green', label: 'Cocok' },
+  close: { cls: 'badge-amber', label: 'Dekat' },
+  mismatch: { cls: 'badge-amber', label: 'Tidak pas' },
+  no_record: { cls: 'badge-red', label: 'Tak ada riwayat SPBU' },
+  no_match: { cls: 'badge-amber', label: 'Tak ada yang pas' },
+  linked: { cls: 'badge-green', label: 'Tertaut' },
 }
 const verdictMeta = (v) => VERDICT_META[v || 'no_record'] || { cls: 'badge-gray', label: (v || '—').toUpperCase() }
 
@@ -128,7 +129,7 @@ onMounted(load)
     <template v-else-if="data">
       <!-- (1) Data Klaim -->
       <section class="cvc-block">
-        <h4 class="cvc-title">📋 Data Klaim</h4>
+        <h4 class="cvc-title"><Icon name="receipt" :size="15" /> Data Klaim</h4>
         <div class="cvc-data">
           <!-- wave-18A: grid thumbnail seluruh foto bukti (5 jenis) — klik untuk lightbox -->
           <div class="cvc-photos" data-testid="cvc-photos">
@@ -137,12 +138,12 @@ onMounted(load)
                 <div v-if="brokenPhotos.has(p.url)" class="cvc-photo-missing"
                      :title="'File tidak ditemukan di server: ' + p.url" role="img"
                      aria-label="File bukti tidak ditemukan">
-                  <span aria-hidden="true">⚠️</span>
+                  <Icon name="info" :size="18" />
                   <span>File bukti tidak ditemukan</span>
                 </div>
                 <a v-else-if="p.url.toLowerCase().split('?')[0].endsWith('.pdf')" class="cvc-photo-btn"
                    :href="p.url" target="_blank" rel="noopener" :aria-label="'Buka PDF ' + p.label">
-                  <span class="cvc-pdf-link">📄 Buka PDF sumber</span>
+                  <span class="cvc-pdf-link">Buka PDF sumber</span>
                 </a>
                 <button v-else type="button" class="cvc-photo-btn" :aria-label="'Perbesar foto ' + p.label"
                         :title="'Perbesar: ' + p.label" @click="zoomOn(p)">
@@ -154,7 +155,7 @@ onMounted(load)
                       class="cvc-photo" data-testid="finance-subsidy-evidence">
                 <div v-if="brokenPhotos.has('/uploads/' + encodeURIComponent(data.foto_mypertamina_admin))"
                      class="cvc-photo-missing" role="img" aria-label="File bukti tidak ditemukan">
-                  <span aria-hidden="true">⚠️</span>
+                  <Icon name="info" :size="18" />
                   <span>File bukti tidak ditemukan</span>
                 </div>
                 <a v-else class="cvc-photo-btn" :href="'/uploads/' + encodeURIComponent(data.foto_mypertamina_admin)"
@@ -163,7 +164,7 @@ onMounted(load)
                        :src="'/uploads/' + encodeURIComponent(data.foto_mypertamina_admin)"
                        alt="Bukti MyPertamina dari Finance" loading="lazy"
                        @error="markPhotoBroken('/uploads/' + encodeURIComponent(data.foto_mypertamina_admin))" />
-                  <span v-else class="cvc-pdf-link">📄 Buka PDF sumber</span>
+                  <span v-else class="cvc-pdf-link">Buka PDF sumber</span>
                 </a>
                 <figcaption>MyPertamina (Finance)</figcaption>
               </figure>
@@ -181,7 +182,7 @@ onMounted(load)
               <tr v-if="data.gps_address">
                 <th>Lokasi GPS</th>
                 <td>
-                  📍 {{ data.gps_address }}
+                  <Icon name="pin" :size="13" /> {{ data.gps_address }}
                   <span v-if="data.gps_accuracy" class="muted"> · akurasi ±{{ data.gps_accuracy }} m</span>
                   <span v-if="data.gps_at" class="muted"> · {{ formatDateTime(data.gps_at) }}</span>
                 </td>
@@ -189,8 +190,8 @@ onMounted(load)
               <tr v-if="data.ml_anomaly_flag || data.is_mypertamina_error">
                 <th>Penanda</th>
                 <td>
-                  <span v-if="data.ml_anomaly_flag" class="badge badge-red">⚠️ Anomali ML</span>
-                  <span v-if="data.is_mypertamina_error" class="badge badge-amber" style="margin-left:4px;">⚠️ Error MyPertamina</span>
+                  <span v-if="data.ml_anomaly_flag" class="badge badge-red">Anomali ML</span>
+                  <span v-if="data.is_mypertamina_error" class="badge badge-amber" style="margin-left:4px;">Error MyPertamina</span>
                 </td>
               </tr>
               <tr v-if="data.rejection_reason"><th>Alasan Tolak</th><td style="color:var(--danger, #dc2626);">{{ data.rejection_reason }}</td></tr>
@@ -201,7 +202,7 @@ onMounted(load)
 
       <!-- (2) Cross-Check Otomatis -->
       <section class="cvc-block">
-        <h4 class="cvc-title">🩺 Cross-Check Otomatis</h4>
+        <h4 class="cvc-title"><Icon name="chart" :size="15" /> Cross-Check Otomatis</h4>
         <template v-if="cross">
           <div class="cvc-hs">
             <span class="cvc-hs-val" :style="{ color: hsColor }">{{ fmtNum(cross.health_score || 0) }}<small>/100</small></span>
@@ -218,11 +219,13 @@ onMounted(load)
           </div>
           <ul class="cvc-flags">
             <li v-for="(f, i) in cross.flags || []" :key="'f' + i" :class="f.level === 'danger' ? 'alert-error' : f.level === 'warning' ? 'alert-info' : 'alert-success'">
-              {{ f.level === 'danger' ? '🔴' : f.level === 'warning' ? '🟡' : '🟢' }} {{ f.msg }}
+              <span class="cvc-flag-dot" :class="'is-' + (f.level || 'ok')" aria-hidden="true"></span> {{ f.msg }}
             </li>
-            <li v-if="!(cross.flags || [])?.length" class="muted" style="list-style:none;">Tidak ada flag — transaksi bersih ✅</li>
+            <li v-if="!(cross.flags || [])?.length" class="muted" style="list-style:none;">Tidak ada flag — transaksi bersih</li>
             <li v-for="(f, i) in cross.proof_signals || []" :key="'p' + i" :class="f.level === 'danger' ? 'alert-error' : f.level === 'warning' ? 'alert-info' : 'alert-success'">
-              {{ f.level === 'warning' ? '🟡' : '📷' }} {{ f.msg }}
+              <Icon v-if="f.level !== 'warning'" name="camera" :size="13" />
+              <span v-else class="cvc-flag-dot is-warning" aria-hidden="true"></span>
+              {{ f.msg }}
             </li>
           </ul>
           <p class="muted" style="font-size:11px;margin:6px 0 0;">
@@ -235,11 +238,11 @@ onMounted(load)
 
       <!-- (3) Subsidi Tepat -->
       <section class="cvc-block">
-        <h4 class="cvc-title">⛽ Subsidi Tepat</h4>
+        <h4 class="cvc-title"><Icon name="fuel" :size="15" /> Subsidi Tepat</h4>
         <template v-if="subsidy">
           <!-- Terpasang: tampilkan riwayat SPBU yang dijodohkan -->
           <div v-if="subsidy.linked" class="cvc-note" style="border-color:#05966933;background:#05966914;color:var(--success, #059669);">
-            <b>✅ Terpasang ke SPBU resmi:</b>
+            <b>Terpasang ke SPBU resmi:</b>
             <div style="color:var(--text);">
               <b>{{ subsidy.linked.transaction_id }}</b> · {{ fmtNum(subsidy.linked.volume) }} L · {{ fmtRp(subsidy.linked.amount) }}
               · {{ subsidy.linked.transaction_date }} · SPBU {{ subsidy.linked.spbu_id }}<span v-if="subsidy.linked.witel || subsidy.linked.city"> {{ subsidy.linked.witel || subsidy.linked.city }}</span>
@@ -253,14 +256,14 @@ onMounted(load)
             <div class="cvc-note"
                  :style="subsidy.verdict === 'no_record' ? 'border-color:#dc262633;background:#dc26260d;' : 'border-color:#d9770633;background:#d977060d;color:var(--text);'">
               <span v-if="subsidy.verdict === 'no_record' && outsideDataRange" style="color:#1d4ed8;">
-                🔵 Klaim ini di luar rentang data SPBU terimpor ({{ dataRangeLabel }}) — bukan berarti transaksi tidak ada.
+                Klaim ini di luar rentang data SPBU terimpor ({{ dataRangeLabel }}) — bukan berarti transaksi tidak ada.
               </span>
               <span v-else-if="subsidy.verdict === 'no_record'" style="color:var(--danger, #b91c1c);">
-                🔴 Tidak ada transaksi SPBU untuk nopol ini ±1 hari dari tanggal klaim.
+                Tidak ada transaksi SPBU untuk nopol ini ±1 hari dari tanggal klaim.
               </span>
-              <span v-else-if="subsidy.verdict === 'no_match'" style="color:#b45309;">🟡 Ada kandidat, tapi tidak ada yang sesuai liter/nominal.</span>
-              <span v-else-if="subsidy.verdict === 'close'" style="color:#b45309;">🟡 Kandidat mendekati (selisih kecil) — periksa sebelum menjodohkan.</span>
-              <span v-else style="color:var(--success, #059669);">🟢 Ada kandidat yang cocok (liter &amp; nominal).</span>
+              <span v-else-if="subsidy.verdict === 'no_match'" style="color:#b45309;">Ada kandidat, tapi tidak ada yang sesuai liter/nominal.</span>
+              <span v-else-if="subsidy.verdict === 'close'" style="color:#b45309;">Kandidat mendekati (selisih kecil) — periksa sebelum menjodohkan.</span>
+              <span v-else style="color:var(--success, #059669);">Ada kandidat yang cocok (liter &amp; nominal).</span>
             </div>
             <table v-if="candidates.length || subsidy.candidates?.length" class="tbl" style="margin-top:6px;font-size:12px;">
               <thead><tr><th>Transaksi SPBU</th><th>Waktu</th><th>Volume</th><th>Nominal</th><th>SPBU</th><th>Verifikasi</th><th v-if="canLink"></th></tr></thead>
@@ -290,13 +293,13 @@ onMounted(load)
 
       <!-- (4) Rantai Verifikasi — per-peran (wave-17) -->
       <section class="cvc-block">
-        <h4 class="cvc-title">⛓ Rantai Verifikasi</h4>
+        <h4 class="cvc-title"><Icon name="link" :size="15" /> Rantai Verifikasi</h4>
         <ul class="cvc-chain">
           <!-- 1: driver submit -->
           <li class="cvc-step">
             <span class="cvc-dot cvc-dot-done" aria-hidden="true"></span>
             <div class="cvc-step-body">
-              <b>🚗 Klaim diajukan driver</b>
+              <b>Klaim diajukan driver</b>
               <span class="muted">{{ data.driver_name }}<template v-if="data.display_id"> · {{ data.display_id }}</template> · {{ formatDateTime(data.created_at) }}</span>
             </div>
           </li>
@@ -306,7 +309,7 @@ onMounted(load)
             <div class="cvc-step-body">
               <template v-if="gaDone">
                 <div class="cvc-step-head">
-                  <b>🛡 Verifikasi GA</b>
+                  <b>Verifikasi GA</b>
                   <span class="badge badge-green" style="font-size:10px;">Selesai</span>
                 </div>
                 <span class="muted">
@@ -314,7 +317,7 @@ onMounted(load)
                   <template v-if="data.anomaly_cleared_by && data.anomaly_cleared_at"> · anomali diklarifikasi {{ formatDateTime(data.anomaly_cleared_at) }}</template>
                 </span>
               </template>
-              <template v-else><b class="muted">🛡 Verifikasi GA</b><span class="muted">Menunggu verifikasi GA…</span></template>
+              <template v-else><b class="muted">Verifikasi GA</b><span class="muted">Menunggu verifikasi GA…</span></template>
             </div>
           </li>
           <!-- 3: Finance -->
@@ -322,13 +325,13 @@ onMounted(load)
             <span class="cvc-dot" :class="finDone ? 'cvc-dot-done' : 'cvc-dot-pending'" aria-hidden="true"></span>
             <div class="cvc-step-body">
               <template v-if="finDone">
-                <b>🏦 Verifikasi &amp; Pencairan Finance</b>
+                <b>Verifikasi &amp; Pencairan Finance</b>
                 <span class="muted">{{ data.finance_payout_by }}<template v-if="data.finance_payout_at"> · {{ formatDateTime(data.finance_payout_at) }}</template></span>
                 <span v-if="subsidy?.linked" class="muted cvc-subrow">
-                  ⛽ Penjodohan SPBU: {{ data.subsidy_linked_by || '—' }}<template v-if="data.subsidy_linked_at"> · {{ formatDateTime(data.subsidy_linked_at) }}</template>
+                  Penjodohan SPBU: {{ data.subsidy_linked_by || '—' }}<template v-if="data.subsidy_linked_at"> · {{ formatDateTime(data.subsidy_linked_at) }}</template>
                 </span>
               </template>
-              <template v-else><b class="muted">🏦 Verifikasi &amp; Pencairan Finance</b><span class="muted">Menunggu Finance…</span></template>
+              <template v-else><b class="muted">Verifikasi &amp; Pencairan Finance</b><span class="muted">Menunggu Finance…</span></template>
             </div>
           </li>
           <!-- 4: Arsip -->
@@ -336,17 +339,17 @@ onMounted(load)
             <span class="cvc-dot" :class="archDone ? 'cvc-dot-done' : 'cvc-dot-pending'" aria-hidden="true"></span>
             <div class="cvc-step-body">
               <template v-if="archDone">
-                <b>🗄 Arsip</b>
+                <b>Arsip</b>
                 <span class="muted">{{ data.archived_by }}<template v-if="data.archived_at"> · {{ formatDateTime(data.archived_at) }}</template></span>
               </template>
-              <template v-else><b class="muted">🗄 Arsip</b><span class="muted">Belum diarsipkan…</span></template>
+              <template v-else><b class="muted">Arsip</b><span class="muted">Belum diarsipkan…</span></template>
             </div>
           </li>
           <!-- catatan modifikasi (jika ada) -->
           <li v-if="data.modified_by || data.modification_note" class="cvc-step">
             <span class="cvc-dot" aria-hidden="true"></span>
             <div class="cvc-step-body">
-              <b>✏️ Data dikoreksi</b>
+              <b>Data dikoreksi</b>
               <span class="muted">{{ data.modified_by || '—' }} — {{ data.modification_note || '—' }}</span>
             </div>
           </li>
@@ -354,16 +357,16 @@ onMounted(load)
           <li v-if="data.status === 'rejected' && data.rejection_reason" class="cvc-step cvc-step-rejected">
             <span class="cvc-dot cvc-dot-rejected" aria-hidden="true"></span>
             <div class="cvc-step-body">
-              <b>❌ Ditolak — {{ data.rejection_reason }}</b>
+              <b>Ditolak — {{ data.rejection_reason }}</b>
             </div>
           </li>
         </ul>
       </section>
     </template>
 
-    <!-- wave-18A: lightbox foto bukti — CSS murni (tanpa library); klik di luar / ✕ / Esc = tutup -->
+    <!-- wave-18A: lightbox foto bukti — CSS murni (tanpa library); klik di luar / tombol Tutup / Esc = tutup -->
     <div v-if="zoom" class="cvc-lightbox" data-testid="cvc-lightbox" @click.self="zoomOff">
-      <button type="button" class="cvc-lightbox-close" aria-label="Tutup foto" @click="zoomOff">✕ Tutup</button>
+      <button type="button" class="cvc-lightbox-close" aria-label="Tutup foto" @click="zoomOff">Tutup</button>
       <img :src="zoom.url" :alt="'Foto bukti besar — ' + zoom.label" />
       <span class="cvc-lightbox-label">{{ zoom.label }} · klik di luar gambar untuk menutup</span>
     </div>
@@ -373,7 +376,7 @@ onMounted(load)
 <style scoped>
 .cvc { display: flex; flex-direction: column; gap: 14px; }
 .cvc-block { border: 1px solid var(--border); border-radius: var(--radius, 12px); background: var(--surface-2, #f8fafc); padding: 10px 12px; }
-.cvc-title { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+.cvc-title { margin: 0 0 8px; font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
 .cvc-data { display: flex; gap: 12px; flex-wrap: wrap; }
 .muted { color: var(--text-3, #64748b); }
 
@@ -431,7 +434,10 @@ onMounted(load)
 .cvc-odo { border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); padding: 6px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
 .cvc-note { border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); padding: 8px 10px; font-size: 12px; }
 .cvc-flags { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
-.cvc-flags li { padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+.cvc-flags li { padding: 4px 8px; border-radius: 6px; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.cvc-flag-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success, #059669); flex: none; }
+.cvc-flag-dot.is-danger { background: var(--danger, #dc2626); }
+.cvc-flag-dot.is-warning { background: var(--warning, #d97706); }
 .muted { color: var(--text-3, #64748b); }
 
 /* wave-17: rantai verifikasi vertikal (dot + garis, CSS murni) */

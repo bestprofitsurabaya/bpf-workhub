@@ -59,6 +59,28 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
     return row
   }
 
+  it('tabel BBM memakai DataTable dan empty state standar', async () => {
+    apiMock.mockImplementation(financeImpl)
+    const w = mount(BbmKasbonPanel)
+    await flushPromises()
+    const card = w.find('[data-testid="bbm-quick"]')
+    expect(card.find('.data-table').exists()).toBe(true)
+    expect(card.find('.table-wrap table.tbl').exists()).toBe(true)
+    expect(card.find('.empty').exists()).toBe(true)
+    expect(card.text()).toContain('Belum ada transaksi pada daftar ini.')
+    expect(w.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
+  })
+
+  it('aksi transaksi siap cair memakai label teks tanpa emoji', async () => {
+    apiMock.mockImplementation(financeImpl)
+    const w = mount(BbmKasbonPanel)
+    await flushPromises()
+    await openReadyClaim(w)
+    expect(btnByText(w, 'Cairkan dana')).toBeTruthy()
+    expect(btnByText(w, 'PDF')).toBeTruthy()
+    expect(w.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
+  })
+
   it('tab SubsidiTepat menampilkan Data SPBU, akses OTP, dan Berita Acara', async () => {
     apiMock.mockImplementation((path) => {
       if (path === '/api/subsidy/otp/status') return Promise.resolve({ state: 'idle' })
@@ -115,15 +137,15 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
 
     expect(apiMock).toHaveBeenCalledWith('/api/transactions/detail/7')
     expect(apiMock).toHaveBeenCalledWith('/api/subsidy/match/7')
-    expect(w.text()).toContain('📋 Data Klaim')
-    expect(w.text()).toContain('🩺 Cross-Check Otomatis')
-    expect(w.text()).toContain('⛽ Subsidi Tepat')
+    expect(w.text()).toContain('Data Klaim')
+    expect(w.text()).toContain('Cross-Check Otomatis')
+    expect(w.text()).toContain('Subsidi Tepat')
     expect(w.text()).toContain('SPBU-0001')
 
     // Penjodohan: klik 🔗 Jodohkan → konfirmasi → POST /api/subsidy/link/7
-    await w.findAll('button').find((b) => b.text() === '🔗 Jodohkan').trigger('click')
+    await w.findAll('button').find((b) => b.text() === 'Jodohkan').trigger('click')
     await flushPromises()
-    const yes = w.findAll('button').find((b) => b.text() === 'Jodohkan' && !b.text().includes('🔗'))
+    const yes = w.findAll('button').find((b) => b.text() === 'Ya, jodohkan')
     await yes.trigger('click')
     await flushPromises()
     expect(apiMock).toHaveBeenCalledWith('/api/subsidy/link/7', {
@@ -216,7 +238,7 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
     const row = card.findAll('tbody tr').find((tr) => tr.text().includes('BBM-007'))
     expect(row).toBeTruthy()
     expect(row.text()).toContain('Bukti MyPertamina tersimpan')
-    await row.findAll('button').find((b) => b.text().includes('📄 PDF')).trigger('click')
+    await row.findAll('button').find((b) => b.text().includes('PDF')).trigger('click')
     await row.findAll('button').find((b) => b.text().includes('Buka bukti')).trigger('click')
     expect(openSpy).toHaveBeenCalledWith('/admin/report/7', '_blank')
     expect(openSpy).toHaveBeenCalledWith('/uploads/myptm.png', '_blank', 'noopener')
@@ -266,7 +288,7 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
     const uploadedFile = options.body.get('file')
     expect(uploadedFile.name).toBe(file.name)
     expect(uploadedFile.type).toBe(file.type)
-    expect(w.text()).toContain('✅ Lampiran MyPertamina tersimpan pada transaksi.')
+    expect(w.text()).toContain('Lampiran MyPertamina tersimpan pada transaksi.')
   })
 
   it('kartu atas: angka os_finance mengikuti isi antrean driver_confirm', async () => {
@@ -292,15 +314,15 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
     expect(chips[0].classes()).toContain('on') // 1 Verifikasi GA (selesai)
     expect(chips[1].classes()).toContain('on') // 2 Pencairan ← langkah aktif
     expect(chips[2].classes()).not.toContain('on')
-    expect(w.text()).toContain('2️⃣ Pencairan (Finance)')
+    expect(w.text()).toContain('Pencairan (Finance)')
 
     // aksi kontekstual: Disbursement, bukan Arsipkan
-    expect(btnByText(w, '💰 Disbursement — Cairkan')).toBeTruthy()
-    expect(btnByText(w, '📦 Arsipkan')).toBeFalsy()
+    expect(btnByText(w, 'Cairkan dana')).toBeTruthy()
+    expect(btnByText(w, 'Arsipkan klaim')).toBeFalsy()
 
     // 📄 PDF per transaksi (status bukan pending) — modal render paling akhir, jadi ambil tombol PDF terakhir
     const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
-    await w.findAll('button').filter((b) => b.text() === '📄 PDF').pop().trigger('click')
+    await w.findAll('button').filter((b) => b.text() === 'PDF').pop().trigger('click')
     await flushPromises()
     expect(openSpy).toHaveBeenCalledWith('/admin/report/7', '_blank')
   })
@@ -312,7 +334,7 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
     await openReadyClaim(w)
 
     const detailCallsBefore = apiMock.mock.calls.filter(([p]) => p === '/api/transactions/detail/7').length
-    await modalBtn(w, '💰 Disbursement — Cairkan').trigger('click')
+    await modalBtn(w, 'Cairkan dana').trigger('click')
     await flushPromises()
 
     // dialog konfirmasi dengan input opsional (PIN/catatan)
@@ -322,7 +344,7 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
     expect(note.attributes('placeholder')).toContain('PIN')
     await note.setValue('siap cair')
 
-    await modalBtn(w, '💰 Cairkan').trigger('click')
+    await modalBtn(w, 'Ya, cairkan').trigger('click')
     await flushPromises()
 
     expect(apiMock).toHaveBeenCalledWith('/api/queue/payout/7', { method: 'POST' })
@@ -330,7 +352,7 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
     const detailCallsAfter = apiMock.mock.calls.filter(([p]) => p === '/api/transactions/detail/7').length
     expect(detailCallsAfter).toBeGreaterThan(detailCallsBefore)
     // pesan hasil server di bawah modal
-    expect(w.text()).toContain('✅ Dana #7 dicairkan!')
+    expect(w.text()).toContain('Dana #7 dicairkan!')
   })
 
   it('daftar kosong mengarahkan ke tab Sudah diproses yang berisi arsip', async () => {
@@ -338,7 +360,7 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
     const w = mount(BbmKasbonPanel)
     await flushPromises()
 
-    const hint = w.findAll('button').find((b) => b.text().includes('Buka ✅ Sudah diproses'))
+    const hint = w.findAll('button').find((b) => b.text().includes('Buka Sudah diproses'))
     expect(hint).toBeTruthy()
     expect(hint.text()).toContain('(1)')
     await hint.trigger('click')
@@ -365,15 +387,17 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
 
     // v2.106.0: arsip final kini punya tombol — endpoint lama tidak pernah
     // dipanggil frontend, sehingga arsip praktis tidak bisa diselesaikan.
-    const archiveBtn = btnByText(w, '🗄 Arsipkan klaim')
+    const archiveBtn = btnByText(w, 'Arsipkan klaim')
     expect(archiveBtn).toBeTruthy()
     await archiveBtn.trigger('click')
     await flushPromises()
+    // Konfirmasi wajib: endpoint belum dipanggil sebelum pengguna setuju.
+    expect(apiMock).not.toHaveBeenCalledWith('/api/queue/archive/7', { method: 'POST' })
     await w.findAll('button').find((b) => b.text() === 'Ya, arsipkan').trigger('click')
     await flushPromises()
 
     expect(apiMock).toHaveBeenCalledWith('/api/queue/archive/7', { method: 'POST' })
-    expect(w.text()).toContain('✅ Transaksi #7 diarsipkan.')
+    expect(w.text()).toContain('Transaksi #7 diarsipkan.')
   })
 
   it('LPJ kasbon verified_ga tampil selesai dan tidak menawarkan pencairan kedua', async () => {
@@ -400,7 +424,7 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
     await flushPromises()
     expect(w.text()).toContain('LPJ kasbon disetujui')
     expect(w.text()).not.toContain('Disbursement — Cairkan')
-    expect(btnByText(w, '📄 PDF')).toBeTruthy()
+    expect(btnByText(w, 'PDF')).toBeTruthy()
   })
 
   it('status archived → chip 4️⃣ "Selesai — dokumen tersimpan", tanpa aksi payout/arsip', async () => {
@@ -414,8 +438,8 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
 
     expect(w.find('[data-testid="bbm-archived-chip"]').exists()).toBe(true)
     expect(w.text()).toContain('Selesai — dokumen tetap tersimpan')
-    expect(btnByText(w, '💰 Disbursement — Cairkan')).toBeFalsy()
-    expect(btnByText(w, '📦 Arsipkan')).toBeFalsy()
+    expect(btnByText(w, 'Cairkan dana')).toBeFalsy()
+    expect(btnByText(w, 'Arsipkan klaim')).toBeFalsy()
   })
 
   it('409 payout (klaim anomali belum clear GA) → pesan error tampil di bawah modal', async () => {
@@ -430,9 +454,9 @@ describe('BbmKasbonPanel (operasional BBM)', () => {
     const w = mount(BbmKasbonPanel)
     await flushPromises()
     await openReadyClaim(w)
-    await btnByText(w, '💰 Disbursement — Cairkan').trigger('click')
+    await btnByText(w, 'Cairkan dana').trigger('click')
     await flushPromises()
-    await btnByText(w, '💰 Cairkan').trigger('click')
+    await btnByText(w, 'Ya, cairkan').trigger('click')
     await flushPromises()
     expect(w.text()).toContain('Pencairan ditahan — Transaksi BBM-007 ber-flag anomali')
   })

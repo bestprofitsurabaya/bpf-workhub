@@ -4,6 +4,13 @@ import { api } from '../api'
 import Modal from './Modal.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import ClaimVerifyCard from './ClaimVerifyCard.vue'
+import DataTable from './DataTable.vue'
+import FilterBar from './FilterBar.vue'
+import RowMenu from './RowMenu.vue'
+import SectionCard from './SectionCard.vue'
+import StatusBadge from './StatusBadge.vue'
+import EmptyState from './EmptyState.vue'
+import Icon from './Icon.vue'
 import { useStepupStore } from '../stores/stepup'
 import { useAuthStore } from '../stores/auth'
 import { formatDateTime } from '../utils/format.js'
@@ -31,9 +38,9 @@ const TX_STATUS_LABEL = {
   pending: 'Menunggu GA', modified: 'Perlu review', verified_ga: 'Disetujui GA',
   os_finance: 'Dibayar · menunggu LPJ', archived: 'Selesai', rejected: 'Ditolak',
 }
-const TX_STATUS_BADGE = {
-  pending: 'badge-gray', modified: 'badge-amber', verified_ga: 'badge-blue',
-  os_finance: 'badge-amber', archived: 'badge-green', rejected: 'badge-red',
+const TX_STATUS_TONE = {
+  pending: 'neutral', modified: 'warning', verified_ga: 'info',
+  os_finance: 'warning', archived: 'success', rejected: 'danger',
 }
 const txStatusLabel = (t) => (
   t.transaction_type === 'CASH_LPJ' && t.status === 'verified_ga'
@@ -49,6 +56,15 @@ const bbmTab = ref('incoming')
 // vs "LPJ sah" membuka daftar yang benar-benar terpisah.
 const bbmType = ref('')
 const BBM_TABS = ['incoming', 'ready', 'confirm', 'history']
+const BBM_COLUMNS = [
+  { key: 'display_id', label: 'Nomor / Tanggal' },
+  { key: 'jenis', label: 'Jenis' },
+  { key: 'driver', label: 'Driver / Nopol' },
+  { key: 'bbm', label: 'BBM' },
+  { key: 'nominal', label: 'Nominal' },
+  { key: 'status', label: 'Status' },
+  { key: 'aksi', label: 'Aksi', align: 'right' },
+]
 const bbmBusy = ref(false)
 const bbmUpload = ref(null)
 const bbmUploadFile = ref(null)
@@ -80,6 +96,11 @@ async function loadBbm() {
 // Unified BBM workspace: incoming → ready → paid/completed history.
 // ============================================================
 const bbmMsg = ref('')
+const bbmMsgOk = ref(true)
+function setBbmMsg(text, ok = true) {
+  bbmMsg.value = text
+  bbmMsgOk.value = ok
+}
 
 const visibleBbm = computed(() => ({
   incoming: bbm.value.incomingList,
@@ -99,10 +120,9 @@ const bbmPageCount = computed(() => ({
   history: bbm.value.historyPages, confirm: 1,
 }[bbmTab.value] || 1))
 
-async function changeBbmPage(delta) {
-  const next = bbmPage.value + delta
-  if (next < 1 || next > bbmPageCount.value) return
-  bbmPage.value = next
+async function changeBbmPage(page) {
+  if (page < 1 || page > bbmPageCount.value) return
+  bbmPage.value = page
   await loadBbm()
 }
 
@@ -137,13 +157,13 @@ async function saveSubsidyEvidence() {
     })
     const result = await response.json().catch(() => null)
     if (!response.ok) throw new Error(result?.msg || result?.error || `HTTP ${response.status}`)
-    bbmMsg.value = '✅ ' + (result?.msg || 'Lampiran tersimpan')
+    setBbmMsg(result?.msg || 'Lampiran tersimpan')
     bbmUpload.value = null
     bbmUploadFile.value = null
     await loadBbm()
     openDetail(tx)
   } catch (e) {
-    bbmMsg.value = '❌ ' + (e.message || 'Gagal menyimpan lampiran')
+    setBbmMsg(e.message || 'Gagal menyimpan lampiran', false)
   } finally { bbmUploadBusy.value = false }
 }
 
@@ -159,7 +179,13 @@ const linkBusy = ref(false)
 // ============================================================
 const cardDetail = ref(null)   // payload detail (status terbaru) dari ClaimVerifyCard
 const detailMsg = ref('')      // hasil aksi server — ditampilkan di bawah modal
+const detailMsgOk = ref(true)
 const stageBusy = ref(false)
+
+function setDetailMsg(text, ok = true) {
+  detailMsg.value = text
+  detailMsgOk.value = ok
+}
 
 // Urutan pipeline: 1 Verifikasi GA → 2 Pencairan → 3 LPJ/Arsip (+4 selesai)
 const stageOn = computed(() => ({
@@ -172,19 +198,19 @@ const detailIsCashLpj = computed(() =>
 
 const STAGE_META = {
   verified_ga: {
-    label: '2️⃣ Pencairan (Finance)',
+    label: 'Pencairan (Finance)',
     hint: 'Klaim sudah ACC GA — jodohkan Subsidi Tepat (riwayat SPBU resmi) dulu bila belum, lalu cairkan.',
   },
   os_finance: {
-    label: '3️⃣ Menunggu LPJ',
+    label: 'Menunggu LPJ',
     hint: 'Dana sudah dicairkan. LPJ driver tampil di daftar LPJ halaman ini.',
   },
   archived: {
-    label: '✅ Selesai',
+    label: 'Selesai',
     hint: 'Transaksi selesai; tetap tersedia di daftar Sudah diproses dan PDF dapat diunduh.',
   },
   pending: {
-    label: '1️⃣ Verifikasi GA',
+    label: 'Verifikasi GA',
     hint: 'Klaim masih menunggu verifikasi GA — belum masuk kewenangan Finance.',
   },
 }
@@ -192,14 +218,14 @@ const STAGE_META = {
 const activeStageMeta = computed(() => {
   if (detailIsCashLpj.value && detailStatus.value === 'verified_ga') {
     return {
-      label: '✅ LPJ disetujui',
+      label: 'LPJ disetujui',
       hint: 'LPJ kasbon sudah disetujui GA dan kasbon ditandai selesai. Ini bukan pencairan klaim baru.',
     }
   }
   return STAGE_META[detailStatus.value] || null
 })
 
-// Tombol 📄 PDF per transaksi — hanya bila status bukan 'pending'
+// Tombol PDF per transaksi — hanya bila status bukan 'pending'
 const showPdf = computed(() => !!detailStatus.value && detailStatus.value !== 'pending')
 
 // v2.106.0: arsip kini bisa diselesaikan dari UI (sebelumnya endpoint
@@ -221,11 +247,11 @@ async function archiveTx() {
   detailMsg.value = ''
   try {
     const result = await api(`/api/queue/archive/${tx.id}`, { method: 'POST' })
-    detailMsg.value = '✅ ' + (result?.msg || 'Transaksi diarsipkan')
+    setDetailMsg(result?.msg || 'Transaksi diarsipkan')
     if (cardRef.value?.reload) await cardRef.value.reload()
     await loadBbm()
   } catch (e) {
-    detailMsg.value = '❌ ' + (e.message || 'Gagal mengarsipkan transaksi.')
+    setDetailMsg(e.message || 'Gagal mengarsipkan transaksi.', false)
   } finally {
     archiveBusy.value = false
   }
@@ -244,7 +270,7 @@ function onCardLoaded(payload) {
 }
 
 async function reloadAfterSubsidy(message) {
-  bbmMsg.value = message
+  setBbmMsg(message)
   if (cardRef.value?.reload) await cardRef.value.reload()
   await loadBbm()
 }
@@ -253,7 +279,7 @@ async function linkSubsidy(candidate) {
   if (!detailFor.value || !candidate || linkBusy.value) return
   const ok = await ask(
     `Tautkan bukti ini ke transaksi SPBU ${candidate.transaction_id} (${fmtNum(candidate.volume)} L, ${fmtRp(candidate.amount)})?`,
-    { title: 'Verifikasi Subsidi Tepat', confirmText: 'Jodohkan' },
+    { title: 'Verifikasi Subsidi Tepat', confirmText: 'Ya, jodohkan' },
   )
   if (!ok) return
   linkBusy.value = true
@@ -261,9 +287,9 @@ async function linkSubsidy(candidate) {
     const result = await api(`/api/subsidy/link/${detailFor.value.id}`, {
       method: 'POST', body: { subsidy_transaction_id: candidate.id },
     })
-    await reloadAfterSubsidy('✅ ' + (result?.msg || 'Transaksi Subsidi Tepat tertaut'))
+    await reloadAfterSubsidy(result?.msg || 'Transaksi Subsidi Tepat tertaut')
   } catch (e) {
-    bbmMsg.value = '❌ ' + (e.message || 'Gagal menautkan bukti Subsidi Tepat')
+    setBbmMsg(e.message || 'Gagal menautkan bukti Subsidi Tepat', false)
   } finally { linkBusy.value = false }
 }
 
@@ -276,9 +302,9 @@ async function unlinkSubsidy() {
   linkBusy.value = true
   try {
     await api(`/api/subsidy/unlink/${detailFor.value.id}`, { method: 'POST' })
-    await reloadAfterSubsidy('✅ Tautan Subsidi Tepat dilepas')
+    await reloadAfterSubsidy('Tautan Subsidi Tepat dilepas')
   } catch (e) {
-    bbmMsg.value = '❌ ' + (e.message || 'Gagal melepas tautan Subsidi Tepat')
+    setBbmMsg(e.message || 'Gagal melepas tautan Subsidi Tepat', false)
   } finally { linkBusy.value = false }
 }
 
@@ -291,7 +317,7 @@ async function doPayout() {
     + 'Klaim ber-flag anomali wajib di-clear GA dulu (sistem menolak bila belum).',
     {
       title: 'Disbursement — Pencairan klaim',
-      confirmText: '💰 Cairkan',
+      confirmText: 'Ya, cairkan',
       input: true,
       required: false,
       placeholder: 'PIN/Catatan disbursement (opsional)',
@@ -304,12 +330,12 @@ async function doPayout() {
       () => api(`/api/queue/payout/${d.id}`, { method: 'POST' }),
       `pencairan klaim ${d.display_id || d.id}`,
     )
-    detailMsg.value = '✅ ' + (r.msg || r.message || 'Dana dicairkan — lanjut ke tahap LPJ driver')
+    setDetailMsg(r.msg || r.message || 'Dana dicairkan — lanjut ke tahap LPJ driver')
     if (cardRef.value?.reload) await cardRef.value.reload()
     loadBbm()
   } catch (e) {
     // 409: klaim anomali belum di-clear GA (disampaikan backend) / sudah diproses
-    detailMsg.value = '❌ ' + (e.status === 409 ? 'Pencairan ditahan — ' : '') + (e.message || 'Gagal mencairkan.')
+    setDetailMsg((e.status === 409 ? 'Pencairan ditahan — ' : '') + (e.message || 'Gagal mencairkan.'), false)
   } finally { stageBusy.value = false }
 }
 
@@ -330,8 +356,11 @@ const OTP_LABELS = {
 const otpLabel = computed(() => OTP_LABELS[otp.value?.state] || 'Idle')
 const otpInputShown = computed(() => ['starting', 'waiting_otp'].includes(otp.value?.state))
 const otpReady = computed(() => /^\d{6}$/.test(otpCode.value))
-const otpTone = computed(() => (otp.value?.state === 'done' ? 'alert-success'
-  : otp.value?.state === 'error' ? 'alert-error' : ''))
+const otpTone = computed(() => {
+  if (otp.value?.error) return 'alert-error'
+  if (otp.value?.state === 'done') return 'alert-success'
+  return otp.value?.state === 'error' ? 'alert-error' : ''
+})
 // v2.77 — jangan minta OTP lagi sementara agen memproses (starting/verifying/
 // syncing) atau menunggu. Resend hanya via backend (cooldown 180s) bila state
 // masih waiting_otp — backend menolak cepat & mengingatkan inbox/spam.
@@ -370,7 +399,7 @@ async function otpRequest() {
       otp.value = { state: otp.value?.state || 'idle', msg: r?.msg || 'Gagal meminta login' }
     }
   } catch (e) {
-    otp.value = { state: otp.value?.state || 'idle', msg: '❌ ' + (e.message || 'Gagal meminta login') }
+    otp.value = { state: otp.value?.state || 'idle', msg: e.message || 'Gagal meminta login', error: true }
   } finally { otpBusy.value = false }
 }
 
@@ -386,7 +415,7 @@ async function otpSubmit() {
       otp.value = { ...otp.value, msg: r?.msg || 'Kode OTP ditolak' }
     }
   } catch (e) {
-    otp.value = { ...otp.value, msg: '❌ ' + (e.message || 'Kode OTP ditolak') }
+    otp.value = { ...otp.value, msg: e.message || 'Kode OTP ditolak', error: true }
   } finally { otpBusy.value = false }
 }
 
@@ -398,6 +427,11 @@ async function otpSubmit() {
 const subsidy = ref({ count: 0, last_pull: '', oldest: '', newest: '', coverage: {} })
 const subsidyBusy = ref(false)
 const subsidyMsg = ref('')
+const subsidyMsgOk = ref(true)
+function setSubsidyMsg(text, ok = true) {
+  subsidyMsg.value = text
+  subsidyMsgOk.value = ok
+}
 
 function parseDateTime(value) {
   if (!value) return null
@@ -430,14 +464,14 @@ async function autoMatch() {
   subsidyBusy.value = true; subsidyMsg.value = ''
   try {
     const r = await api('/api/subsidy/auto-match', { method: 'POST' })
-    subsidyMsg.value = '✅ ' + (r.msg || 'Pencocokan selesai')
+    setSubsidyMsg(r.msg || 'Pencocokan selesai')
     await Promise.all([loadSubsidy(), loadBbm()])
   } catch (e) {
-    subsidyMsg.value = '❌ ' + (e.message || 'Gagal pencocokan otomatis')
+    setSubsidyMsg(e.message || 'Gagal pencocokan otomatis', false)
   } finally { subsidyBusy.value = false }
 }
 
-const covLabel = { linked: '🔗 Dijodohkan', match: '✅ Match', close: '≈ Hampir', mismatch: '⚠ Selisih', no_record: '∅ Tanpa catatan', belum: '· Belum diproses' }
+const covLabel = { linked: 'Dijodohkan', match: 'Cocok', close: 'Hampir', mismatch: 'Selisih', no_record: 'Tanpa catatan', belum: 'Belum diproses' }
 const covOrder = ['linked', 'match', 'close', 'mismatch', 'no_record', 'belum']
 const covChips = computed(() =>
   covOrder.filter((k) => subsidy.value.coverage?.[k])
@@ -455,6 +489,14 @@ async function requestOtpFromBanner() {
 // ------------------------------------------------------------
 const attestList = ref([])
 const attestLoading = ref(false)
+const ATTEST_COLUMNS = [
+  { key: 'id', label: 'BA' },
+  { key: 'period', label: 'Periode' },
+  { key: 'record_count', label: 'Klaim' },
+  { key: 'generated_by', label: 'Dibuat oleh' },
+  { key: 'generated_at', label: 'Waktu' },
+  { key: 'pdf', label: '', align: 'right' },
+]
 
 async function loadAttest() {
   attestLoading.value = true
@@ -518,79 +560,126 @@ onMounted(() => {
 <template>
   <div>
       <!-- BBM: all incoming, ready, and processed claims stay findable here -->
-      <section v-if="props.activeSection === 'bbm'" class="card card-pad" style="margin-bottom:16px;" data-testid="bbm-quick">
-        <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap;">
-          <div class="ac-icon">⛽</div>
-          <div class="grow"><h2 style="margin:0;">BBM &amp; Kasbon</h2>
-            <p class="muted" style="margin:4px 0 0;">Klaim masuk otomatis, transaksi tetap bisa dicari setelah dibayar, tanpa arsip terpisah.</p>
-          </div>
-          <button class="btn" :disabled="bbmBusy" @click="loadBbm">{{ bbmBusy ? '⏳ Memuat…' : '🔄 Segarkan' }}</button>
+      <SectionCard v-if="props.activeSection === 'bbm'" data-testid="bbm-quick"
+                   title="BBM &amp; Kasbon" icon="fuel"
+                   description="Klaim masuk otomatis, transaksi tetap bisa dicari setelah dibayar, tanpa arsip terpisah.">
+        <template #actions>
+          <button class="btn" :disabled="bbmBusy" @click="loadBbm">
+            <Icon name="refresh" :size="14" /> {{ bbmBusy ? 'Memuat…' : 'Segarkan' }}
+          </button>
+        </template>
+
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;" data-testid="bbm-quick-figures">
+          <button class="btn btn-sm" :class="bbmTab === 'incoming' ? 'btn-primary' : ''"
+                  @click="switchBbmTab('incoming')">Masuk <b class="tnum">{{ bbm.incoming }}</b></button>
+          <button class="btn btn-sm" :class="bbmTab === 'ready' ? 'btn-primary' : ''"
+                  @click="switchBbmTab('ready')">Siap dicairkan <b class="tnum">{{ bbm.ready }}</b></button>
+          <button class="btn btn-sm" :class="bbmTab === 'confirm' ? 'btn-primary' : ''"
+                  @click="switchBbmTab('confirm')">Konfirmasi LPJ <b class="tnum">{{ bbm.confirm }}</b></button>
+          <button class="btn btn-sm" :class="bbmTab === 'history' ? 'btn-primary' : ''"
+                  @click="switchBbmTab('history')">Sudah diproses <b class="tnum">{{ bbm.history }}</b></button>
         </div>
-        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0;" data-testid="bbm-quick-figures">
-          <button class="btn btn-sm" :class="bbmTab === 'incoming' ? 'btn-primary' : ''" @click="switchBbmTab('incoming')">📥 Masuk <b>{{ bbm.incoming }}</b></button>
-          <button class="btn btn-sm" :class="bbmTab === 'ready' ? 'btn-primary' : ''" @click="switchBbmTab('ready')">💰 Siap dicairkan <b>{{ bbm.ready }}</b></button>
-          <button class="btn btn-sm" :class="bbmTab === 'confirm' ? 'btn-primary' : ''" @click="switchBbmTab('confirm')">🤝 Konfirmasi LPJ <b>{{ bbm.confirm }}</b></button>
-          <button class="btn btn-sm" :class="bbmTab === 'history' ? 'btn-primary' : ''" @click="switchBbmTab('history')">✅ Sudah diproses <b>{{ bbm.history }}</b></button>
-          <input v-model="bbmSearch" class="inp" type="search" placeholder="Cari nomor, driver, atau nopol" @keyup.enter="bbmPage = 1; loadBbm()" />
+
+        <FilterBar :result-count="bbm[bbmTab] || 0" unit="transaksi">
+          <input v-model="bbmSearch" class="inp" type="search" aria-label="Cari transaksi BBM"
+                 placeholder="Cari nomor, driver, atau nopol"
+                 @keyup.enter="bbmPage = 1; loadBbm()" />
           <button class="btn btn-sm" @click="bbmPage = 1; loadBbm()">Cari</button>
-          <span v-if="bbmType" class="badge badge-blue" data-testid="bbm-type-filter">
-            {{ bbmType === 'CASH_LPJ' ? 'LPJ Kasbon' : 'Klaim BBM' }}
-            <button type="button" class="btn-icon" aria-label="Hapus filter jenis"
-                    @click="bbmType = ''; bbmPage = 1; loadBbm()">✕</button>
-          </span>
-        </div>
-        <p v-if="bbmMsg" class="alert" :class="bbmMsg.startsWith('✅') ? 'alert-success' : 'alert-error'">{{ bbmMsg }}</p>
-        <div class="table-wrap" style="margin-top:8px;">
-          <table class="table">
-            <thead><tr><th>Nomor / Tanggal</th><th>Jenis</th><th>Driver / Nopol</th><th>BBM</th><th>Nominal</th><th>Status</th><th>Aksi</th></tr></thead>
-            <tbody>
-              <tr v-for="t in visibleBbm" :key="t.id">
-                <td><b>{{ t.display_id }}</b><div class="muted" style="font-size:10px;">{{ formatDateTime(t.created_at) }}</div></td>
-                <td>{{ t.transaction_type === 'CASH_LPJ' ? 'Kasbon · LPJ' : 'Klaim BBM' }}</td>
-                <td>{{ t.driver_name }}<div class="muted" style="font-size:10px;">{{ t.nopol }}</div></td>
-                <td>{{ t.bbm_type }} · {{ fmtNum(t.liter) }} L</td>
-                <td>{{ fmtRp(t.nominal) }}</td>
-                <td><span v-if="t.ml_anomaly_flag" class="badge badge-amber">⚠️ Anomali</span> <span class="badge" :class="TX_STATUS_BADGE[t.status] || 'badge-gray'">{{ txStatusLabel(t) }}</span><div v-if="t.foto_mypertamina_admin" class="muted" style="font-size:10px;">⛽ Bukti MyPertamina tersimpan</div></td>
-                <td class="row" style="gap:5px;">
-                  <button class="btn btn-sm" @click="openDetail(t)">👁 Detail</button>
-                  <button v-if="t.status !== 'pending' && t.status !== 'modified'" class="btn btn-sm" @click="openTxPdf(t)">📄 PDF</button>
-                  <button v-if="t.foto_mypertamina_admin" class="btn btn-sm" @click="openMyPertaminaEvidence(t)">🔎 Buka bukti</button>
-                  <button class="btn btn-sm" @click="openSubsidyUpload(t)">{{ t.foto_mypertamina_admin ? 'Ganti bukti' : '⛽ Lampirkan bukti' }}</button>
-                  <button v-if="bbmTab === 'ready'" class="btn btn-sm btn-primary" @click="openDetail(t)">💰 Tinjau / cairkan</button>
-                  <button v-if="bbmTab === 'confirm'" class="btn btn-sm" @click="openDetail(t)">📋 Periksa LPJ</button>
-                </td>
-              </tr>
-              <tr v-if="!visibleBbm.length"><td colspan="7" class="muted">
-                {{ bbmBusy ? 'Memuat transaksi…' : 'Belum ada transaksi pada daftar ini.' }}
-                <button v-if="!bbmBusy && bbmTab !== 'history' && bbm.history" type="button"
-                        class="btn btn-sm" style="margin-left:8px;" @click="switchBbmTab('history')">
-                  Buka ✅ Sudah diproses ({{ bbm.history }})
+          <template #meta>
+            <StatusBadge v-if="bbmType" data-testid="bbm-type-filter" tone="info"
+                         :label="bbmType === 'CASH_LPJ' ? 'LPJ Kasbon' : 'Klaim BBM'">
+            </StatusBadge>
+            <button v-if="bbmType" type="button" class="btn btn-sm" aria-label="Hapus filter jenis"
+                    @click="bbmType = ''; bbmPage = 1; loadBbm()">Hapus filter</button>
+          </template>
+        </FilterBar>
+
+        <p v-if="bbmMsg" class="alert" :class="bbmMsgOk ? 'alert-success' : 'alert-error'"
+           role="status">{{ bbmMsg }}</p>
+
+        <DataTable :columns="BBM_COLUMNS" :rows="visibleBbm" :loading="bbmBusy"
+                   :page="bbmPage" :page-count="bbmPageCount" :total="bbm[bbmTab] || 0"
+                   unit="transaksi" caption="Daftar transaksi BBM"
+                   empty-text="Belum ada transaksi pada daftar ini."
+                   @update:page="changeBbmPage">
+          <template #cell-display_id="{ row }">
+            <b>{{ row.display_id }}</b>
+            <div class="muted" style="font-size:10px;">{{ formatDateTime(row.created_at) }}</div>
+          </template>
+          <template #cell-jenis="{ row }">
+            {{ row.transaction_type === 'CASH_LPJ' ? 'Kasbon · LPJ' : 'Klaim BBM' }}
+          </template>
+          <template #cell-driver="{ row }">
+            {{ row.driver_name }}
+            <div class="muted" style="font-size:10px;">{{ row.nopol }}</div>
+          </template>
+          <template #cell-bbm="{ row }">
+            {{ row.bbm_type }} · {{ fmtNum(row.liter) }} L
+          </template>
+          <template #cell-nominal="{ row }">{{ fmtRp(row.nominal) }}</template>
+          <template #cell-status="{ row }">
+            <StatusBadge v-if="row.ml_anomaly_flag" tone="warning" label="Anomali" />
+            <StatusBadge :tone="TX_STATUS_TONE[row.status] || 'neutral'" :label="txStatusLabel(row)" />
+            <div v-if="row.foto_mypertamina_admin" class="muted" style="font-size:10px;">
+              Bukti MyPertamina tersimpan
+            </div>
+          </template>
+          <template #cell-aksi="{ row }">
+            <div class="row" style="gap:5px;flex-wrap:wrap;">
+              <button v-if="bbmTab === 'ready'" class="btn btn-sm btn-primary" @click="openDetail(row)">
+                Tinjau / cairkan
+              </button>
+              <button v-else-if="bbmTab === 'confirm'" class="btn btn-sm btn-primary" @click="openDetail(row)">
+                Periksa LPJ
+              </button>
+              <button v-else class="btn btn-sm" @click="openDetail(row)">Detail</button>
+              <RowMenu label="Aksi lain transaksi">
+                <button class="row-menu-item" type="button" @click="openDetail(row)">
+                  <Icon name="eye" :size="14" /> Detail
                 </button>
-              </td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div v-if="bbmPageCount > 1" class="row" style="justify-content:center;align-items:center;gap:10px;margin:10px 0;">
-          <button class="btn btn-sm" :disabled="bbmPage <= 1 || bbmBusy" @click="changeBbmPage(-1)">← Sebelumnya</button>
-          <span class="muted" style="font-size:12px;">Halaman {{ bbmPage }} / {{ bbmPageCount }}</span>
-          <button class="btn btn-sm" :disabled="bbmPage >= bbmPageCount || bbmBusy" @click="changeBbmPage(1)">Berikutnya →</button>
-        </div>
-        <p class="muted" style="font-size:11px;margin-bottom:0;">Klaim baru terlihat di sini (read-only) sambil menunggu GA. Setelah dicairkan, transaksi tetap ada di ‘Sudah diproses’; tidak perlu aksi arsip tambahan.</p>
-      </section>
+                <button v-if="row.status !== 'pending' && row.status !== 'modified'"
+                        class="row-menu-item" type="button" @click="openTxPdf(row)">
+                  <Icon name="file" :size="14" /> PDF
+                </button>
+                <button v-if="row.foto_mypertamina_admin" class="row-menu-item" type="button"
+                        @click="openMyPertaminaEvidence(row)">
+                  <Icon name="eye" :size="14" /> Buka bukti
+                </button>
+                <button class="row-menu-item" type="button" @click="openSubsidyUpload(row)">
+                  <Icon name="upload" :size="14" /> {{ row.foto_mypertamina_admin ? 'Ganti bukti' : 'Lampirkan bukti' }}
+                </button>
+              </RowMenu>
+            </div>
+          </template>
+          <template #empty>
+            <EmptyState :message="bbmBusy ? 'Memuat transaksi…' : 'Belum ada transaksi pada daftar ini.'"
+                        hint="Klaim baru muncul sambil menunggu GA. Setelah dicairkan, transaksi tetap ada di tab Sudah diproses." />
+            <button v-if="!bbmBusy && bbmTab !== 'history' && bbm.history" type="button"
+                    class="btn btn-sm" style="margin-top:8px;" @click="switchBbmTab('history')">
+              Buka Sudah diproses ({{ bbm.history }})
+            </button>
+          </template>
+        </DataTable>
+
+        <p class="muted" style="font-size:11px;margin:10px 0 0;">
+          Klaim baru terlihat di sini (read-only) sambil menunggu GA. Setelah dicairkan,
+          transaksi tetap ada di ‘Sudah diproses’; tidak perlu aksi arsip tambahan.
+        </p>
+      </SectionCard>
 
       <!-- Tab SubsidiTepat: kesiapan data SPBU, pencocokan advisory, OTP, dan Berita Acara. -->
       <section v-if="props.activeSection === 'subsidy'" class="workspace-section" aria-label="Data SPBU dan OTP SubsidiTepat">
         <div v-if="subsidyStale" class="alert alert-error subsidy-alert" data-testid="subsidy-stale-banner">
           <div class="row" style="align-items:center;gap:10px;">
             <div class="grow">
-              <b>⚠️ Data SPBU belum diperbarui {{ subsidyStaleDays }} hari.</b>
+              <b>Data SPBU belum diperbarui {{ subsidyStaleDays }} hari.</b>
               <div style="font-size:12px;margin-top:2px;">
                 Tarikan terakhir {{ subsidyLastPullLabel }}. Sesi agen kemungkinan kedaluwarsa —
                 minta OTP untuk menarik data terbaru sebelum mencocokkan klaim.
               </div>
             </div>
             <button class="btn btn-sm btn-primary" :disabled="otpRequestDisabled" data-testid="subsidy-stale-otp"
-                    @click="requestOtpFromBanner">✉ Minta OTP Email</button>
+                    @click="requestOtpFromBanner">Minta OTP Email</button>
           </div>
         </div>
         <div v-else-if="!subsidy.count" class="alert alert-info subsidy-alert" data-testid="subsidy-empty-banner">
@@ -598,60 +687,56 @@ onMounted(() => {
           <span style="font-size:12px;"> Jalankan login agen lewat OTP di bawah, lalu tarik data.</span>
         </div>
 
-        <div class="card card-pad subsidy-card" data-testid="subsidy-data-card">
-          <div class="row subsidy-card-head">
-            <div class="workspace-tab-icon" aria-hidden="true">⛽</div>
-            <div class="grow">
-              <h3 style="margin:0;">Data SPBU — SubsidiTepat</h3>
-              <p class="muted" style="margin:3px 0 0;font-size:12px;">
-                Riwayat transaksi resmi MyPertamina untuk mencocokkan klaim BBM.
-              </p>
-            </div>
-            <span v-if="subsidy.count" class="badge badge-blue" data-testid="subsidy-count">{{ subsidy.count }} transaksi</span>
-            <span v-else class="badge badge-amber">Belum ada data</span>
-            <span class="badge" :class="subsidyStale ? 'badge-red' : 'badge-green'" data-testid="subsidy-freshness">
-              {{ subsidyFreshness }}
-            </span>
-            <button class="btn btn-sm" :disabled="subsidyBusy" title="Muat ulang status data SPBU" @click="loadSubsidy">🔄</button>
+        <SectionCard data-testid="subsidy-data-card" title="Data SPBU — SubsidiTepat" icon="fuel"
+                     description="Riwayat transaksi resmi MyPertamina untuk mencocokkan klaim BBM.">
+          <template #actions>
+            <StatusBadge v-if="subsidy.count" tone="info" :label="`${subsidy.count} transaksi`"
+                         data-testid="subsidy-count" />
+            <StatusBadge v-else tone="warning" label="Belum ada data" />
+            <StatusBadge :tone="subsidyStale ? 'danger' : 'success'" :label="subsidyFreshness"
+                         data-testid="subsidy-freshness" />
+            <button class="btn btn-sm" :disabled="subsidyBusy" title="Muat ulang status data SPBU" @click="loadSubsidy">
+              <Icon name="refresh" :size="14" />
+            </button>
             <button class="btn btn-primary" :disabled="subsidyBusy" @click="autoMatch"
                     title="Bandingkan semua klaim BBM terbuka ke riwayat SPBU (advisory — putusan tetap saat verifikasi detail)">
-              {{ subsidyBusy ? '⏳ Mencocokkan…' : '🤝 Cocokkan Klaim Otomatis' }}
+              {{ subsidyBusy ? 'Mencocokkan…' : 'Cocokkan Klaim Otomatis' }}
             </button>
-          </div>
+          </template>
           <div class="subsidy-meta">
-            <span>📅 Rentang data: <b>{{ subsidy.oldest || '—' }}</b> s/d <b>{{ subsidy.newest || '—' }}</b></span>
-            <span>⏱️ Tarik terakhir: <b>{{ subsidyLastPullLabel }}</b> <span class="muted">(otomatis harian 06:15)</span></span>
+            <span>Rentang data: <b>{{ subsidy.oldest || '—' }}</b> s/d <b>{{ subsidy.newest || '—' }}</b></span>
+            <span>Tarik terakhir: <b>{{ subsidyLastPullLabel }}</b> <span class="muted">(otomatis harian 06:15)</span></span>
           </div>
           <div v-if="covChips.length" class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px;" data-testid="subsidy-coverage">
-            <span v-for="c in covChips" :key="c.k" class="badge badge-gray">{{ c.label }}: <b>{{ c.n }}</b></span>
+            <StatusBadge v-for="c in covChips" :key="c.k" tone="neutral" :label="`${c.label}: ${c.n}`" />
           </div>
           <span v-if="subsidyMsg" class="alert" style="margin-top:10px;font-size:12px;display:inline-block;"
-                :class="subsidyMsg.startsWith('✅') ? 'alert-success' : 'alert-error'">{{ subsidyMsg }}</span>
+                :class="subsidyMsgOk ? 'alert-success' : 'alert-error'" role="status">{{ subsidyMsg }}</span>
           <div class="mini-tips" style="margin-top:10px;">
-            💡 Kandidat kecocokan teperinci (nopol, tanggal, liter) tampil di modal <b>👁 Detail</b> klaim —
+            Kandidat kecocokan terperinci (nopol, tanggal, liter) tampil di modal Detail klaim —
             tautkan di sana agar nomor transaksi resmi Pertamina ikut ke Berita Acara.
           </div>
-        </div>
+        </SectionCard>
 
         <div ref="otpCardRef" class="card card-pad" data-testid="subsidy-otp-panel">
           <div data-testid="subsidy-otp">
           <div class="row subsidy-card-head">
-            <div class="workspace-tab-icon" aria-hidden="true">🔑</div>
+            <div class="workspace-tab-icon" aria-hidden="true"><Icon name="key" :size="16" /></div>
             <div class="grow">
               <h3 style="margin:0;">Akses OTP SubsidiTepat</h3>
               <p class="muted" style="margin:3px 0 0;font-size:12px;">
                 Login ulang hanya diperlukan bila sesi agen perlu diperbarui. Klaim dan kasbon tetap dikelola di tab BBM.
               </p>
             </div>
-            <span class="badge" :class="otp.state === 'done' ? 'badge-green' : otp.state === 'error' ? 'badge-red' : 'badge-gray'"
-                  data-testid="otp-state">{{ otpLabel }}</span>
+            <StatusBadge :tone="otp.state === 'done' ? 'success' : otp.state === 'error' ? 'danger' : 'neutral'"
+                         :label="otpLabel" data-testid="otp-state" />
             <button class="btn btn-sm" data-testid="otp-request" :disabled="otpRequestDisabled"
                     :title="otpRequestDisabled
                       ? 'Browser login agen sedang diproses'
                       : (otp.value?.state === 'waiting_otp'
                         ? 'Cek inbox + spam email akun Subsidi Tepat — kode berlaku singkat'
                         : 'Browser login agen dijalankan — OTP dikirim ke email akun Subsidi Tepat')"
-                    @click="otpRequest">✉ Minta OTP Email</button>
+                    @click="otpRequest">Minta OTP Email</button>
           </div>
           <div v-if="otpInputShown" class="row" style="gap:6px;margin-top:10px;align-items:center;flex-wrap:wrap;"
                data-testid="otp-input">
@@ -659,7 +744,7 @@ onMounted(() => {
                    maxlength="6" placeholder="6 digit OTP dari email" style="width:190px;"
                    @keyup.enter="otpSubmit" />
             <button class="btn btn-sm btn-primary" data-testid="otp-submit"
-                    :disabled="otpBusy || !otpReady" @click="otpSubmit">✔ Kirim OTP</button>
+                    :disabled="otpBusy || !otpReady" @click="otpSubmit">Kirim OTP</button>
             <span class="muted" style="font-size:11px;">Cek email akun Subsidi Tepat (cek juga folder spam) — kode berlaku singkat.</span>
           </div>
           <div v-if="otp.msg" class="alert" style="margin-top:8px;font-size:12px;display:inline-block;"
@@ -667,102 +752,100 @@ onMounted(() => {
           </div>
         </div>
 
-        <div class="card card-pad" data-testid="attest-card">
-          <div class="row subsidy-card-head">
-            <div class="workspace-tab-icon" aria-hidden="true">🖨</div>
-            <div class="grow">
-              <h3 style="margin:0;">Berita Acara Rekonsiliasi</h3>
-              <p class="muted" style="margin:3px 0 0;font-size:12px;">
-                Klaim yang dijodohkan ke nomor transaksi resmi SPBU diikat per periode (root hash SHA-256).
-              </p>
-            </div>
-            <button class="btn btn-sm" @click="loadAttest" title="Muat ulang daftar BA">🔄</button>
-          </div>
-          <div v-if="attestLoading" class="muted" style="font-size:12px;margin-top:10px;">⏳ Memuat daftar BA…</div>
-          <div v-else class="table-wrap" style="margin-top:10px;">
-            <table class="table">
-              <thead><tr><th>BA</th><th>Periode</th><th>Klaim</th><th>Dibuat oleh</th><th>Waktu</th><th></th></tr></thead>
-              <tbody>
-                <tr v-for="a in attestList" :key="a.id">
-                  <td><b>#{{ a.id }}</b></td>
-                  <td>{{ a.period_start }} s/d {{ a.period_end }}</td>
-                  <td>{{ a.record_count }}</td>
-                  <td>{{ a.generated_by }}</td>
-                  <td class="muted" style="font-size:11px;">{{ formatDateTime(a.generated_at) }}</td>
-                  <td><button class="btn btn-sm" :title="'Unduh PDF BA #' + a.id" @click="downloadAttest(a)">📄 PDF</button></td>
-                </tr>
-                <tr v-if="!attestList.length"><td colspan="6" class="muted">Belum ada BA diterbitkan.</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="mini-tips">
-            💡 Berita Acara per periode hanya diperlukan bila kantor pusat meminta dokumen konsolidasi.
-          </div>
-        </div>
+        <SectionCard data-testid="attest-card" title="Berita Acara Rekonsiliasi" icon="printer"
+                     description="Klaim yang dijodohkan ke nomor transaksi resmi SPBU diikat per periode (root hash SHA-256).">
+          <template #actions>
+            <button class="btn btn-sm" @click="loadAttest" title="Muat ulang daftar BA">
+              <Icon name="refresh" :size="14" />
+            </button>
+          </template>
+          <DataTable :columns="ATTEST_COLUMNS" :rows="attestList" :loading="attestLoading"
+                     unit="BA" caption="Daftar Berita Acara" empty-text="Belum ada BA diterbitkan.">
+            <template #cell-id="{ row }"><b>#{{ row.id }}</b></template>
+            <template #cell-period="{ row }">{{ row.period_start }} s/d {{ row.period_end }}</template>
+            <template #cell-record_count="{ row }">{{ row.record_count }}</template>
+            <template #cell-generated_by="{ row }">{{ row.generated_by }}</template>
+            <template #cell-generated_at="{ row }">
+              <span class="muted" style="font-size:11px;">{{ formatDateTime(row.generated_at) }}</span>
+            </template>
+            <template #cell-pdf="{ row }">
+              <button class="btn btn-sm" :title="'Unduh PDF BA #' + row.id" @click="downloadAttest(row)">PDF</button>
+            </template>
+            <template #empty>
+              <EmptyState message="Belum ada BA diterbitkan."
+                          hint="Berita Acara per periode hanya diperlukan bila kantor pusat meminta dokumen konsolidasi." />
+            </template>
+          </DataTable>
+        </SectionCard>
       </section>
 
     <!-- Modal instrumen Detail klaim — ClaimVerifyCard + penjodohan Subsidi Tepat -->
-    <Modal v-if="props.activeSection === 'bbm' && detailFor" :title="'⛽ ' + (detailFor.display_id || detailFor.id)" @close="detailFor = null">
+    <Modal v-if="props.activeSection === 'bbm' && detailFor" :title="'Detail klaim ' + (detailFor.display_id || detailFor.id)" @close="detailFor = null">
       <ClaimVerifyCard ref="cardRef" :tx-id="detailFor.id" can-link @loaded="onCardLoaded">
         <template #link="{ candidate }">
           <button class="btn btn-sm btn-primary" :disabled="linkBusy" :title="'Jodohkan ke SPBU ' + candidate.spbu_id"
-                  @click="linkSubsidy(candidate)">🔗 Jodohkan</button>
+                  @click="linkSubsidy(candidate)">Jodohkan</button>
         </template>
       </ClaimVerifyCard>
 
       <!-- wave-18A: verifikasi BERTINGKAT — chip sewarna pipeline, langkah aktif menyala -->
       <div v-if="stageOn" class="stage-chips" data-testid="bbm-stage-chips">
-        <span class="stage-chip" :class="{ on: stageOn >= 1 }">1️⃣ Verifikasi GA</span>
-        <span class="stage-chip" :class="{ on: stageOn >= 2 }">2️⃣ Pencairan</span>
-        <span class="stage-chip" :class="{ on: stageOn >= 3 }">3️⃣ LPJ</span>
+        <span class="stage-chip" :class="{ on: stageOn >= 1 }">1 Verifikasi GA</span>
+        <span class="stage-chip" :class="{ on: stageOn >= 2 }">2 Pencairan</span>
+        <span class="stage-chip" :class="{ on: stageOn >= 3 }">3 LPJ</span>
       </div>
       <p v-if="activeStageMeta" class="stage-active" data-testid="bbm-stage-active">
-        ⛓ Langkah aktif: <b>{{ activeStageMeta.label }}</b> — <span class="muted">{{ activeStageMeta.hint }}</span>
+        Langkah aktif: <b>{{ activeStageMeta.label }}</b> — <span class="muted">{{ activeStageMeta.hint }}</span>
       </p>
 
       <!-- hasil aksi server langsung di bawah modal -->
       <div v-if="detailMsg" style="margin-top:10px;">
-        <span class="alert" style="font-size:12px;" :class="detailMsg.startsWith('✅') ? 'alert-success' : 'alert-error'">{{ detailMsg }}</span>
+        <span class="alert" style="font-size:12px;" role="status"
+              :class="detailMsgOk ? 'alert-success' : 'alert-error'">{{ detailMsg }}</span>
       </div>
 
       <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px;flex-wrap:wrap;">
-        <button class="btn" @click="openSubsidyUpload({ ...detailFor, ...(cardDetail || {}) })">{{ cardDetail?.foto_mypertamina_admin ? '⛽ Ganti lampiran MyPertamina' : '⛽ Lampirkan bukti MyPertamina' }}</button>
-        <button v-if="cardDetail?.foto_mypertamina_admin" class="btn" @click="openMyPertaminaEvidence(cardDetail)">🔎 Buka bukti MyPertamina</button>
+        <button class="btn" @click="openSubsidyUpload({ ...detailFor, ...(cardDetail || {}) })">
+          {{ cardDetail?.foto_mypertamina_admin ? 'Ganti lampiran MyPertamina' : 'Lampirkan bukti MyPertamina' }}
+        </button>
+        <button v-if="cardDetail?.foto_mypertamina_admin" class="btn" @click="openMyPertaminaEvidence(cardDetail)">
+          Buka bukti MyPertamina
+        </button>
         <!-- langkah aktif: aksi bertingkat berdasarkan detail.status -->
         <template v-if="detailStatus === 'verified_ga' && !detailIsCashLpj">
           <button class="btn btn-primary" :disabled="stageBusy" title="Cairkan dana klaim (Disbursement) — wajib step-up PIN"
-                  @click="doPayout">💰 Disbursement — Cairkan</button>
+                  @click="doPayout">Cairkan dana</button>
         </template>
         <template v-else-if="detailStatus === 'verified_ga' && detailIsCashLpj">
-          <span class="badge badge-green">✅ LPJ kasbon disetujui · tidak ada pencairan tambahan</span>
+          <StatusBadge tone="success" label="LPJ kasbon disetujui · tidak ada pencairan tambahan" />
         </template>
         <template v-else-if="detailStatus === 'os_finance'">
-          <span class="badge badge-amber">💰 Dana sudah cair · LPJ driver tampil di daftar LPJ halaman ini</span>
+          <StatusBadge tone="warning" label="Dana sudah cair · LPJ driver tampil di daftar LPJ halaman ini" />
           <button v-if="canArchive && !detailIsCashLpj" class="btn btn-success" :disabled="archiveBusy"
                   title="Tutup klaim yang sudah dibayar menjadi arsip final"
-                  @click="archiveTx">{{ archiveBusy ? '⏳ Mengarsipkan…' : '🗄 Arsipkan klaim' }}</button>
+                  @click="archiveTx">{{ archiveBusy ? 'Mengarsipkan…' : 'Arsipkan klaim' }}</button>
         </template>
         <template v-else-if="detailStatus === 'archived'">
-          <span class="badge badge-green" data-testid="bbm-archived-chip">✅ Selesai — dokumen tetap tersimpan</span>
+          <StatusBadge tone="success" label="Selesai — dokumen tetap tersimpan" data-testid="bbm-archived-chip" />
         </template>
 
-        <!-- 📄 PDF per transaksi (tampil kecuali status pending) -->
-        <button v-if="showPdf" class="btn" @click="openTxPdf" title="Unduh PDF laporan transaksi ini">📄 PDF</button>
+        <!-- PDF per transaksi (tampil kecuali status pending) -->
+        <button v-if="showPdf" class="btn" @click="openTxPdf" title="Unduh PDF laporan transaksi ini">PDF</button>
 
-        <button v-if="cardSubsidy?.linked" class="btn btn-danger" :disabled="linkBusy" @click="unlinkSubsidy">🔓 Putuskan</button>
+        <button v-if="cardSubsidy?.linked" class="btn btn-danger" :disabled="linkBusy" @click="unlinkSubsidy">Putuskan</button>
         <button class="btn" @click="detailFor = null">Tutup</button>
       </div>
     </Modal>
 
-    <Modal v-if="props.activeSection === 'bbm' && bbmUpload" :title="'⛽ Lampiran MyPertamina · ' + (bbmUpload.display_id || bbmUpload.id)" @close="bbmUpload = null">
-      <p class="muted">Unggah bukti verifikasi dari MyPertamina untuk transaksi BBM ini. Screenshot gambar ikut tercetak di PDF transaksi; berkas PDF sumber bisa dibuka dari tombol <b>🔎 Buka bukti</b>. Data transaksi SPBU resmi juga bisa dicocokkan dari Detail.</p>
+    <Modal v-if="props.activeSection === 'bbm' && bbmUpload" :title="'Lampiran MyPertamina · ' + (bbmUpload.display_id || bbmUpload.id)" @close="bbmUpload = null">
+      <p class="muted">Unggah bukti verifikasi dari MyPertamina untuk transaksi BBM ini. Screenshot gambar ikut tercetak di PDF transaksi; berkas PDF sumber bisa dibuka dari tombol Buka bukti. Data transaksi SPBU resmi juga bisa dicocokkan dari Detail.</p>
       <p v-if="bbmUpload.foto_mypertamina_admin" class="alert alert-info" style="font-size:12px;">Bukti saat ini sudah tersimpan. Unggah file baru hanya jika ingin menggantinya.</p>
       <div class="field"><label>Screenshot atau PDF MyPertamina</label>
         <input type="file" accept="image/*,.pdf,application/pdf" @change="bbmUploadFile = $event.target.files?.[0] || null" />
       </div>
       <div class="row" style="justify-content:flex-end;gap:8px;">
         <button class="btn" @click="bbmUpload = null">Batal</button>
-        <button class="btn btn-primary" :disabled="bbmUploadBusy || !bbmUploadFile" @click="saveSubsidyEvidence">{{ bbmUploadBusy ? '⏳ Menyimpan…' : 'Simpan lampiran' }}</button>
+        <button class="btn btn-primary" :disabled="bbmUploadBusy || !bbmUploadFile" @click="saveSubsidyEvidence">{{ bbmUploadBusy ? 'Menyimpan…' : 'Simpan lampiran' }}</button>
       </div>
     </Modal>
 

@@ -51,10 +51,10 @@ describe('ClaimVerifyCard — ⛓ Rantai Verifikasi', () => {
 
   it('blok Rantai Verifikasi tampil setelah Subsidi Tepat, urutan judul benar', async () => {
     const w = await mountCard()
-    expect(w.text()).toContain('⛓ Rantai Verifikasi')
+    expect(w.text()).toContain('Rantai Verifikasi')
     const idxCross = w.text().indexOf('Cross-Check Otomatis')
     const idxSubsidi = w.text().indexOf('Subsidi Tepat')
-    const idxChain = w.text().indexOf('⛓ Rantai Verifikasi')
+    const idxChain = w.text().indexOf('Rantai Verifikasi')
     expect(idxSubsidi).toBeGreaterThan(idxCross)
     expect(idxChain).toBeGreaterThan(idxSubsidi)
   })
@@ -62,21 +62,21 @@ describe('ClaimVerifyCard — ⛓ Rantai Verifikasi', () => {
   it('langkah penuh: nama + waktu driver/GA/Finance/arsip tersaji', async () => {
     const w = await mountCard()
     const chain = w.find('.cvc-chain')
-    expect(chain.text()).toContain('🚗 Klaim diajukan driver')
+    expect(chain.text()).toContain('Klaim diajukan driver')
     expect(chain.text()).toContain('RIVAN')
     expect(chain.text()).toContain('BBM-012')
     expect(chain.text()).toContain('20 Okt 2026, 08.00')
-    expect(chain.text()).toContain('🛡 Verifikasi GA')
+    expect(chain.text()).toContain('Verifikasi GA')
     expect(chain.text()).toContain('ga_sby')
     expect(chain.text()).toContain('20 Okt 2026, 09.30')
     expect(chain.find('.badge-green').exists()).toBe(true)
-    expect(chain.text()).toContain('🏦 Verifikasi & Pencairan Finance')
+    expect(chain.text()).toContain('Verifikasi & Pencairan Finance')
     expect(chain.text()).toContain('fin_sby')
     expect(chain.text()).toContain('20 Okt 2026, 10.00')
     // sub-baris penjodohan SPBU (subsidy.linked ada, field Tugas 1 terisi)
     expect(chain.text()).toContain('Penjodohan SPBU: fin_sby')
     expect(chain.text()).toContain('20 Okt 2026, 10.05')
-    expect(chain.text()).toContain('🗄 Arsip')
+    expect(chain.text()).toContain('Arsip')
     expect(chain.text()).toContain('admin_ho')
     expect(chain.text()).toContain('21 Okt 2026, 06.00')
     // tidak ada baris menunggu
@@ -105,6 +105,18 @@ describe('ClaimVerifyCard — ⛓ Rantai Verifikasi', () => {
     const rej = w.find('.cvc-step-rejected')
     expect(rej.exists()).toBe(true)
     expect(rej.text()).toContain('Ditolak — Foto nota buram')
+  })
+
+  it('judul blok memakai ikon registri dan teks bebas emoji', async () => {
+    const w = await mountCard()
+    expect(w.findAll('.cvc-title svg')).toHaveLength(4)
+    expect(w.text()).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u)
+  })
+
+  it('label putusan Subsidi Tepat tanpa emoji', async () => {
+    mockApi({ ...LINKED, linked: null })
+    const w = await mountCard()
+    expect(w.find('.badge').text()).toBe('Cocok')
   })
 })
 
@@ -175,7 +187,7 @@ describe('ClaimVerifyCard — 📷 grid foto bukti + lightbox', () => {
     expect(grid.findAll('.cvc-photo').length).toBe(1)
   })
 
-  it('klik thumbnail → lightbox besar; tombol ✕ menutup', async () => {
+  it('klik thumbnail → lightbox besar; tombol Tutup menutup', async () => {
     const w = await mountCard()
     expect(w.find('[data-testid="cvc-lightbox"]').exists()).toBe(false)
     await w.findAll('.cvc-photo-btn')[2].trigger('click')

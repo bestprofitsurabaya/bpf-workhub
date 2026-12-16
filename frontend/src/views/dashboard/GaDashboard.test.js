@@ -192,9 +192,9 @@ describe('GaDashboard', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/cross-check/5')
     expect(apiMock).toHaveBeenCalledWith('/api/subsidy/match/5')
     // 3 blok instrumen tampil
-    expect(w.text()).toContain('📋 Data Klaim')
-    expect(w.text()).toContain('🩺 Cross-Check Otomatis')
-    expect(w.text()).toContain('⛽ Subsidi Tepat')
+    expect(w.text()).toContain('Data Klaim')
+    expect(w.text()).toContain('Cross-Check Otomatis')
+    expect(w.text()).toContain('Subsidi Tepat')
     expect(w.text()).toContain('RIVAN')
     // GA tidak boleh menjodohkan — hanya kandidat + teks delegasi
     expect(w.text()).toContain('Penjodohan klaim ↔ SPBU dilakukan oleh Finance')
