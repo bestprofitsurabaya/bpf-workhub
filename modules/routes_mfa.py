@@ -207,9 +207,21 @@ def _establish_session(user, branch_code, branch_name):
     return csrf, is_ho
 
 
-def _login_payload(user, branch_code, branch_name, extra=None):
+def _login_payload(user, branch_code, branch_name, extra=None, policy=None):
     csrf, is_ho = _establish_session(user, branch_code, branch_name)
     _post_login_sync(user)
+    flags = {
+        'mfa_disabled_by_admin': False,
+        'mfa_override': core.override_for_user(user),
+        'mfa_enrolled': core.mfa_enrolled(user),
+    }
+    try:
+        if policy is not None:
+            flags = core.mfa_admin_flags(user, policy)
+        else:
+            flags = core.mfa_admin_flags(user)
+    except Exception:
+        pass
     payload = {
         'status': 'success',
         'user': {
@@ -219,6 +231,7 @@ def _login_payload(user, branch_code, branch_name, extra=None):
             'branch_code': branch_code,
             'branch_name': branch_name,
             'is_ho_admin': is_ho,
+            **flags,
         },
         'csrf_token': csrf,
         'home': home_for_role(user['role']),
@@ -468,8 +481,14 @@ def register_mfa_routes(app):
             note('mfa.branch_recheck', exc, critical=True)
 
         _clear_pending()
-        payload = _login_payload(user, branch_code, branch_name,
-                                 {'mfa': True, 'recovery_used': used_recovery})
+        policy = None
+        try:
+            policy = core.policy_from_db(conn)
+        except Exception:
+            policy = None
+        payload = _login_payload(
+            user, branch_code, branch_name,
+            {'mfa': True, 'recovery_used': used_recovery}, policy=policy)
         if used_recovery:
             try:
                 conn2 = get_master_connection()
@@ -561,13 +580,19 @@ def register_mfa_routes(app):
                             'msg': 'MFA sudah aktif. Muat ulang halaman login.'}), 409
 
         cur = conn.cursor(dictionary=True)
+        policy = None
+        encrypted_secret = core.encrypt_secret(secret)
         try:
             cur.execute(
                 "UPDATE users SET mfa_enabled=1, mfa_secret=%s, "
                 "mfa_enrolled_at=NOW(), mfa_last_step=%s WHERE id=%s",
-                (core.encrypt_secret(secret), step, user['id']))
+                (encrypted_secret, step, user['id']))
             codes = _issue_recovery_codes(cur, user['id'])
             conn.commit()
+            try:
+                policy = core.policy_from_db(conn)
+            except Exception:
+                policy = None
         except Exception as exc:
             log.exception('[mfa] simpan pendaftaran gagal untuk %s', pend.get('username'))
             try:
@@ -587,12 +612,15 @@ def register_mfa_routes(app):
                 pass
 
         mfa_success(client_ip(), pend['username'])
+        user['mfa_enabled'] = 1
+        user['mfa_secret'] = encrypted_secret
         branch_code = pend.get('branch_code') or user.get('branch_code')
         branch_name = pend.get('branch_name') or ''
         _clear_pending()
-        payload = _login_payload(user, branch_code, branch_name,
-                                 {'mfa': True, 'enrolled': True,
-                                  'recovery_codes': codes})
+        payload = _login_payload(
+            user, branch_code, branch_name,
+            {'mfa': True, 'enrolled': True, 'recovery_codes': codes},
+            policy=policy)
         _audit('mfa_enroll', pend['username'], {'role': user.get('role')})
         _audit('login', pend['username'], {'mfa': True, 'enrolled': True})
         return jsonify(payload)

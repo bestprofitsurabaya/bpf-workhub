@@ -36,6 +36,71 @@ def _client_ip():
     return client_ip()
 
 
+_MFA_FLAG_DEFAULTS = {
+    'mfa_disabled_by_admin': False,
+    'mfa_override': 'inherit',
+    'mfa_enrolled': False,
+}
+
+
+def _mfa_flags_from_row(row, policy=None):
+    """Flag MFA aman untuk payload auth; gagal apa pun → default aman."""
+    default = dict(_MFA_FLAG_DEFAULTS)
+    try:
+        from modules import mfa as mfa_core
+        if not row:
+            return default
+        if isinstance(policy, str):
+            policy = {'policy': policy}
+        if not isinstance(policy, dict):
+            return default
+        flags = mfa_core.mfa_admin_flags(row, policy)
+        return {key: flags.get(key, default[key]) for key in default}
+    except Exception:
+        return default
+
+
+def _current_mfa_flags():
+    """Baca flag MFA user sesi dari master; error DB tidak memecah bootstrap."""
+    default = dict(_MFA_FLAG_DEFAULTS)
+    conn = None
+    try:
+        from modules import mfa as mfa_core
+        username = session.get('user_name')
+        if not username:
+            return default
+        conn = get_master_connection()
+        if not conn:
+            return default
+        cur = conn.cursor(dictionary=True)
+        try:
+            cur.execute(
+                "SELECT mfa_enabled, mfa_secret, mfa_override FROM users "
+                "WHERE username=%s", (username,))
+            row = cur.fetchone()
+        finally:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        if not row:
+            return default
+        pol = mfa_core.policy_from_db(conn)
+        return _mfa_flags_from_row(row, pol)
+    except Exception as exc:
+        try:
+            note('spa.mfa_flags', exc, critical=True)
+        except Exception:
+            pass
+        return default
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def notify_finance_task(row):
     """Beri tahu Finance (realtime) bahwa klaim sudah siap dicairkan.
 
@@ -112,6 +177,7 @@ def register_spa_routes(app):
                     'branch_code': session.get('branch_code'),
                     'branch_name': session.get('branch_name'),
                     'is_ho_admin': _is_ho,
+                    **_current_mfa_flags(),
                 },
                 'csrf_token': session.get('csrf_token'),
                 'home': home_for_role(session.get('user_role')),
@@ -265,11 +331,13 @@ def register_spa_routes(app):
                                             ip=client_ip())
         except Exception:
             pass  # sinkronisasi gagal tidak boleh menghalangi login
+        _mfa_flags = _mfa_flags_from_row(user, _mfa.get('policy'))
         return jsonify({
             'status': 'success',
             'user': {'role': user['role'], 'user_name': user['username'], 'full_name': user['full_name'],
                      'branch_code': branch['code'], 'branch_name': branch['name'],
-                     'is_ho_admin': is_ho},
+                     'is_ho_admin': is_ho,
+                     **_mfa_flags},
             'csrf_token': csrf,
             'home': home_for_role(user['role']),
         })
