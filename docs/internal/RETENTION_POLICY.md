@@ -112,6 +112,20 @@ memusnahkan kelas tertentu yang sudah lewat masa retensi:
 > 🚫 Jangan pernah menghapus data keuangan (transaksi BBM, air minum,
 > kasbon) tanpa backup terverifikasi & persetujuan tertulis.
 
+### Laporan backlog retensi (17 Des 2026)
+
+Sebelum pemusnahan kelas apa pun, Tim IT menjalankan laporan backlog
+tahunan/bulanan dan menyampaikannya ke pemilik untuk persetujuan:
+
+- **Foto KTP FirstWork** — `python3 scripts/first_work_ktp_retention.py --dry-run`
+  di staging (ambang 90 hari): **0 berkas** akan dipurge.
+- **Pelamar kerja (`applicants`) > 730 hari** — `SELECT COUNT(*)` pada DB
+  master produksi: **0 baris** dari 3.301 pelamar (data tertua 1 Mei 2026).
+
+Eksekusi pemusnahan pelamar yang melewati 730 hari baru dilakukan setelah
+persetujuan tertulis, dengan backup terverifikasi dan baris tercatat di
+`retention_actions` + audit log.
+
 ---
 
 ## 7️⃣ Peran & Tanggung Jawab

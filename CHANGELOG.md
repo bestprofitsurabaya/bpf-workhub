@@ -7,6 +7,34 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.151.0 — 17 Desember 2026 (Pengerasan P0–P3: backup, NIK, signed URL, SSRF)
+
+- **Backup terenkripsi GPG**: seluruh dump database dan arsip uploads
+  (termasuk arsip BW-15 berisi KTP) disimpan `.gpg` (mode 600, folder 700)
+  memakai kunci khusus WorkHub. `backup-freshness-check.sh` memverifikasi
+  struktur paket OpenPGP dengan `gpg --list-packets --list-only` tanpa
+  membutuhkan kunci privat; kunci privat tidak pernah ada di NAS. Drill
+  restore menjadi prosedur manual bulanan di `docs/internal/BACKUP.md`.
+- **NIK placeholder ditolak**: `normalize_nik` menolak NIK dummy produksi
+  (8 nilai placeholder) dan pola berulang (blok 2/3/4/8 digit diulang, digit
+  semua sama) di FirstWork, CV Online, dan impor karyawan; `nik_raw` tetap
+  disimpan untuk audit.
+- **Tautan berkas bertanda tangan**: `/uploads/overtime/...` dan
+  `/uploads/agenda/...` wajib membawa `?t=<exp>&s=<sig>` HMAC-SHA256
+  berumur 10 menit. Sesi + role tetap gerbang pertama; respons JSON overtime
+  merender URL bertanda tangan tanpa mengubah path di database. Kategori
+  uploads lain tidak berubah.
+- **SSRF anti-DNS-rebinding**: semua pengambilan HTTP eksternal memverifikasi
+  IP peer socket yang benar-benar terhubung sebelum membaca isi respons,
+  mengikuti redirect manual maksimal 3 hop dengan validasi ulang setiap
+  `Location`, serta menegakkan batas ukuran saat streaming.
+- **Retensi**: laporan backlog 17 Des 2026 — dry-run retensi foto KTP 0
+  berkas, pelamar `applicants` > 730 hari 0 baris; prosedur dilengkapi di
+  `docs/internal/RETENTION_POLICY.md`.
+- **Dokumentasi**: `docs/internal/SECURITY.md` dan
+  `docs/internal/BACKUP.md` diperbarui untuk backup terenkripsi, tautan
+  bertanda tangan, validasi SSRF, dan rotasi rahasia.
+
 ## v2.150.0 — 17 Desember 2026 (Perbaikan temuan audit keamanan)
 
 - **Kontrol konfigurasi sensitif**: `/api/system-config/<key>` memblokir key

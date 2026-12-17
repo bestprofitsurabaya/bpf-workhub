@@ -134,7 +134,10 @@ Berikut ringkasan seluruh lapisan perlindungan yang dimiliki BPF WorkHub:
 | 🔏 **Verifikasi Keaslian Dokumen** | Hash SHA-256 tiap PDF resmi (siapa menandatangani & kapan) — unggah file untuk membuktikan dokumen utuh / terdeteksi bila diubah. |
 | 📍 **Watermark Foto** | Foto bukti lapangan dilengkapi stempel lokasi GPS dan waktu — sulit dipalsukan. |
 | 🏰 **Pengaturan Keamanan Browser** | Standar pelindung aktif: CSP, X-Frame-Options, Referrer-Policy, dan Permissions-Policy (mencegah halaman disalahgunakan oleh situs lain). |
-| 💾 **Cadangan Data Harian** | Database dicadangkan otomatis setiap hari pukul **03.00 WIB**, dan disimpan selama **30 hari**. |
+| 💾 **Cadangan Data Harian** | Database dan arsip uploads dicadangkan otomatis setiap hari pukul **03.00 WIB**, dienkripsi GPG (OpenPGP), disimpan **30 hari**, dan kuncinya tidak pernah berada di server. |
+| 🔐 **Tautan Berkas Bertanda Tangan** | Foto bukti overtime dan media agenda hanya dapat dibuka lewat tautan HMAC berumur **10 menit** setelah lolos sesi dan hak akses peran. |
+| 🛡️ **Validasi SSRF & Peer IP** | Pengambilan HTTP eksternal (sheet, bridge, KTP) memvalidasi DNS/IP tujuan, memverifikasi IP peer socket setelah koneksi (anti DNS rebinding), membatasi redirect 3 hop, dan membatasi ukuran respons. |
+| 🔁 **Rotasi Rahasia** | Rahasia webhook Receptionist dirotasi lewat UI khusus Admin Pusat + step-up PIN + audit; nilai rahasia tidak ditampilkan plaintext dan tidak dicatat di log. Rahasia di environment (`SECRET_KEY`, kredensial DB, kunci MFA) tidak di-commit ke repo. |
 
 ---
 

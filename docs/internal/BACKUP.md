@@ -16,9 +16,9 @@ kunci, alur harian, dan cara drill restore.
 | Kunci privat | **Di luar NAS** — salinan offline milik pemilik |
 
 Kunci privat **tidak boleh** disimpan di NAS, image, repo, atau backup.
-Mesin agen yang dulu membuat kunci (`/root/bpf-backup-privat.asc`) harus
-menghapus salinannya setelah pemilik memverifikasi salinan offline dapat
-dipakai.
+Salinan offline milik pemilik disimpan terpisah dari NAS; salinan sementara
+di mesin agen dipindahkan ke penyimpanan offline dan tidak boleh disalin ke
+NAS.
 
 ## 2. Alur backup harian
 
