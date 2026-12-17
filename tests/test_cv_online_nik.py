@@ -304,3 +304,34 @@ class TestSkemaNIK:
         assert 'ensure_cv_online_nik_columns()' in app
         assert app.index('ensure_cv_online_nik_columns()') > app.index(
             'ensure_cv_online_schema()')
+
+
+class TestNikPlaceholderB4:
+    """BW-15/v2.151.0: NIK dummy & pola berulang ditolak di sumber."""
+
+    def test_pola_berulang_ditolak(self):
+        for value in ('1234567812345678', '3578357835783578',
+                      '1234123412341234', '2020202020202020'):
+            nik, raw = hp.normalize_nik(value)
+            assert nik == '', value
+            assert raw == value
+
+    def test_daftar_dummy_produksi_ditolak(self):
+        for value in ('1234567891234567', '1234567891235456',
+                      '1234567896985473', '1234569873256984',
+                      '1234569874521365', '1234567899514789',
+                      '1234569875215463'):
+            nik, raw = hp.normalize_nik(value)
+            assert nik == '', value
+            assert raw == value
+
+    def test_nik_asli_tetap_lolos(self):
+        for value in ('3578010203040001', '3573010101990001'):
+            nik, _raw = hp.normalize_nik(value)
+            assert nik == value
+
+    def test_cv_online_menolak_nik_dummy(self):
+        for value in ('1234567891234567', '1234567891235456'):
+            data, error = cv.validate_payload({**BASE, 'nik': value})
+            assert data is None, value
+            assert 'NIK' in error, value

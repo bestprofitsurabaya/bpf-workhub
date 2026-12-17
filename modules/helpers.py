@@ -20,11 +20,41 @@ def safe_float(val, default=0.0):
     except (TypeError, ValueError):
         return default
 
+# NIK uji/placeholder yang pernah terbukti masuk ke produksi (BW-15). Selain
+# pola berulang yang dideteksi otomatis, nilai tetap ini selalu ditolak.
+DUMMY_NIK = frozenset({
+    '0000000000000000',
+    '1234567896985473',
+    '1234569873256984',
+    '1234567891234567',
+    '1234569874521365',
+    '1234567891235456',
+    '1234567899514789',
+    '1234569875215463',
+})
+
+
+def _looks_placeholder(digits):
+    """True bila 16 digit tampak seperti NIK dummy/pola berulang."""
+    if len(set(digits)) <= 1:
+        return True
+    if digits in DUMMY_NIK:
+        return True
+    for size in (2, 3, 4, 8):
+        if len(digits) % size == 0:
+            block = digits[:size]
+            if block * (len(digits) // size) == digits:
+                return True
+    return False
+
+
 def normalize_nik(value):
     """Normalisasi NIK: return (nik_valid_16_digit, raw).
 
-    Dipakai bersama oleh FirstWork dan CV Online (Rilis A). Notasi ilmiah
-    (mis. `1,23E+15` dari spreadsheet) dan jumlah digit bukan 16 ditolak.
+    Dipakai bersama oleh FirstWork, CV Online, rekrutmen, dan impor karyawan.
+    Notasi ilmiah (mis. `1,23E+15` dari spreadsheet), jumlah digit bukan 16,
+    dan NIK placeholder (pola berulang / daftar dummy) ditolak; `raw` tetap
+    dikembalikan untuk audit.
     """
     raw = re.sub(r'\s+', ' ', str(value or '')).strip()[:32]
     if not raw:
@@ -33,8 +63,7 @@ def normalize_nik(value):
         return '', raw
     digits = re.sub(r'\D', '', raw)
     if len(digits) == 16:
-        # Tolak NIK placeholder (semua nol / digit sama berulang) — bukan NIK sah.
-        if len(set(digits)) <= 1:
+        if _looks_placeholder(digits):
             return '', raw
         return digits, raw
     return '', raw
