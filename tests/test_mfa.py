@@ -324,6 +324,12 @@ class FakeCursor:
                 self.rows = [dict(self.conn.user)] if self.conn.user else []
             elif 'WHERE username=%s' in s:
                 self.rows = [dict(self.conn.user)] if self.conn.user else []
+            elif 'GROUP BY role' in s:
+                self.rows = [dict(r) for r in (self.conn.role_rows or [])]
+            elif s.startswith('SELECT COUNT(*) AS total'):
+                self.rows = [dict(self.conn.totals or {})]
+            elif s.startswith('SELECT username'):
+                self.rows = [dict(u) for u in (self.conn.settings_users or [])]
             else:
                 self.rows = []
         elif 'FROM mfa_recovery_codes' in s and 'COUNT(*)' in s:
@@ -351,7 +357,8 @@ class FakeCursor:
 
 class FakeConn:
     def __init__(self, user=None, recovery=None, update_rowcount=None,
-                 fail_recovery_insert=False, last_change=None):
+                 fail_recovery_insert=False, last_change=None,
+                 settings_users=None, role_rows=None, totals=None):
         self.user = user
         self.recovery = recovery or []
         self.executed = []
@@ -360,6 +367,9 @@ class FakeConn:
         self.update_rowcount = update_rowcount
         self.fail_recovery_insert = fail_recovery_insert
         self.last_change = last_change
+        self.settings_users = settings_users
+        self.role_rows = role_rows
+        self.totals = totals
 
     def cursor(self, dictionary=False):
         return FakeCursor(self)
@@ -559,6 +569,54 @@ def _admin_session(client):
         s['user_name'] = 'admin'
 
 
+def _admin_branch_session(client, name='admin_sby', branch='SBY'):
+    with client.session_transaction() as s:
+        s['user_role'] = 'admin'
+        s['user_name'] = name
+        s['branch_code'] = branch
+        s['stepup_until'] = time.time() + 60
+
+
+def _admin_grant(client):
+    with client.session_transaction() as s:
+        s['stepup_until'] = time.time() + 60
+
+
+def _target_user(username='ga_sby', role='ga', branch='SBY', enrolled=False,
+                 override='inherit', secret=None):
+    return {
+        'id': 42,
+        'username': username,
+        'full_name': 'Target User',
+        'role': role,
+        'branch_code': branch,
+        'is_active': 1,
+        'mfa_enabled': 1 if enrolled else 0,
+        'mfa_secret': (core.encrypt_secret(secret) if secret else
+                       ('x' if enrolled else None)),
+        'mfa_enrolled_at': datetime(2026, 12, 1, 8, 0, 0) if enrolled else None,
+        'mfa_last_step': None,
+        'mfa_override': override,
+        'mfa_override_at': None,
+        'mfa_override_by': None,
+    }
+
+
+def _capture_audit(monkeypatch):
+    calls = []
+
+    def fake(*args, **kwargs):
+        calls.append({'args': args, 'kwargs': kwargs})
+
+    monkeypatch.setattr(routes_mfa, 'log_activity_async', fake)
+    return calls
+
+
+def _audit_calls(calls, action):
+    return [c for c in calls
+            if len(c['args']) > 1 and c['args'][1] == action]
+
+
 def test_admin_settings_menampilkan_perubahan_terakhir(client, monkeypatch):
     _admin_session(client)
     conn = FakeConn(last_change={'created_at': '2026-12-01 10:00:00',
@@ -752,18 +810,274 @@ def test_enroll_confirm_ditolak_bila_user_sudah_terdaftar(client, monkeypatch):
 
 
 def test_admin_mfa_settings_ditolak_untuk_admin_cabang(client, monkeypatch):
-    """Kebijakan MFA global hanya boleh diubah Admin Pusat (HO)."""
+    """GET settings kini ter-scope untuk Admin Cabang; PUT tetap HO-only."""
     monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: False)
+    monkeypatch.setattr(routes_mfa, 'admin_branches', lambda *a, **k: (['SBY'], False))
+    conn = FakeConn(
+        settings_users=[_target_user('ga_sby', branch='SBY')],
+        role_rows=[{'role': 'ga', 'total': 1, 'enrolled': 0}],
+        totals={'total': 1, 'enrolled': 0},
+        last_change={'created_at': datetime(2026, 12, 17, 9, 0, 0),
+                     'user_name': 'admin_master'},
+    )
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
     with client.session_transaction() as s:
         s['user_role'] = 'admin'
         s['user_name'] = 'admin_sby'
         s['branch_code'] = 'SBY'
         s['stepup_until'] = time.time() + 60
-    assert client.get('/api/security/mfa/settings').status_code == 403
+    r = client.get('/api/security/mfa/settings')
+    assert r.status_code == 200
+    assert r.get_json()['last_change'] is None
     r = client.put('/api/security/mfa/settings',
                    json={'policy': 'off', 'required_roles': [], 'grace_days': 0})
     assert r.status_code == 403
     assert r.get_json()['status'] == 'error'
+
+
+def test_admin_settings_admin_cabang_ter_scope(client, monkeypatch):
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: False)
+    monkeypatch.setattr(routes_mfa, 'admin_branches', lambda *a, **k: (['SBY'], False))
+    when = datetime(2026, 12, 17, 10, 30, 0)
+    conn = FakeConn(
+        settings_users=[_target_user('ga_sby', branch='SBY', override='disabled')],
+        role_rows=[{'role': 'ga', 'total': 1, 'enrolled': 0}],
+        totals={'total': 1, 'enrolled': 0},
+        last_change={'created_at': datetime(2026, 12, 17, 9, 0, 0),
+                     'user_name': 'admin_master'},
+    )
+    conn.settings_users[0]['mfa_override_at'] = when
+    conn.settings_users[0]['mfa_override_by'] = 'admin_sby'
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    _admin_branch_session(client)
+    r = client.get('/api/security/mfa/settings')
+    assert r.status_code == 200
+    data = r.get_json()
+    assert data['last_change'] is None
+    assert data['users'][0]['username'] == 'ga_sby'
+    assert data['users'][0]['mfa_override'] == 'disabled'
+    assert data['users'][0]['mfa_override_at'] == '2026-12-17 10:30:00'
+    assert data['users'][0]['mfa_override_by'] == 'admin_sby'
+
+    user_queries = [(sql, params) for sql, params in conn.executed
+                    if 'FROM users' in sql]
+    assert user_queries
+    for sql, params in user_queries:
+        flat = ' '.join(sql.split())
+        assert "role <> 'admin'" in flat
+        assert 'branch_code' in flat and ' IN (' in flat
+        assert params and 'SBY' in list(params)
+    assert conn.executed and len(user_queries) >= 3
+
+
+def test_admin_settings_ho_semua_user(client, monkeypatch):
+    conn = FakeConn(
+        settings_users=[
+            _target_user('ga_sby', branch='SBY', override='disabled'),
+            _target_user('ga_bdg', branch='BDG'),
+        ],
+        role_rows=[{'role': 'ga', 'total': 2, 'enrolled': 0}],
+        totals={'total': 2, 'enrolled': 0},
+        last_change={'created_at': datetime(2026, 12, 17, 9, 0, 0),
+                     'user_name': 'admin'},
+    )
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    _admin_session(client)
+    r = client.get('/api/security/mfa/settings')
+    assert r.status_code == 200
+    data = r.get_json()
+    assert len(data['users']) == 2
+    assert data['last_change'] == {'at': '2026-12-17 09:00:00', 'by': 'admin'}
+    for sql, _ in conn.executed:
+        if 'FROM users' not in sql:
+            continue
+        flat = ' '.join(sql.split())
+        assert "role <> 'admin'" not in flat
+        assert 'branch_code IN' not in flat
+        assert 'branch_code) IN' not in flat
+
+
+def test_admin_disable_user_scoped_dan_audit(client, monkeypatch):
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: False)
+    monkeypatch.setattr(routes_mfa, 'admin_branches', lambda *a, **k: (['SBY'], False))
+    secret = core.generate_secret()
+    target = _target_user('ga_sby', branch='SBY', enrolled=True, secret=secret)
+    conn = FakeConn(user=target)
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    calls = _capture_audit(monkeypatch)
+    _admin_branch_session(client)
+
+    r = client.post('/api/security/mfa/users/ga_sby/disable')
+    assert r.status_code == 200
+    assert r.get_json()['status'] == 'success'
+    updates = [(sql, params) for sql, params in conn.executed
+               if 'UPDATE users SET mfa_override' in ' '.join(sql.split())]
+    assert updates
+    sql, params = updates[0]
+    assert 'disabled' in list(params)
+    assert 'NOW()' in sql
+    assert params[-1] == target['id']
+    for sql, _ in conn.executed:
+        flat = ' '.join(sql.split())
+        assert 'mfa_secret=NULL' not in flat
+        assert 'DELETE FROM mfa_recovery_codes' not in flat
+    assert conn.committed is True
+
+    audits = _audit_calls(calls, 'mfa_user_disable')
+    assert len(audits) == 1
+    audit = audits[0]
+    assert audit['args'][3] == 'ga_sby'
+    new_data = audit['kwargs']['new_data']
+    assert new_data['by'] == 'admin_sby'
+    assert new_data['role'] == 'ga'
+    assert new_data['branch_code'] == 'SBY'
+    assert new_data['enrolled'] is True
+    assert secret not in repr(audit)
+
+
+def test_admin_disable_menolak_admin_dan_cabang_lain(client, monkeypatch):
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: False)
+    monkeypatch.setattr(routes_mfa, 'admin_branches', lambda *a, **k: (['SBY'], False))
+    _admin_branch_session(client)
+
+    # Target akun admin role → ditolak walau satu cabang.
+    conn_admin = FakeConn(user=_target_user('admin_sby', role='admin', branch='SBY'))
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn_admin)
+    r = client.post('/api/security/mfa/users/admin_sby/disable')
+    assert r.status_code == 403
+    assert not any('UPDATE users SET mfa_override' in sql
+                   for sql, _ in conn_admin.executed)
+
+    # Target cabang lain → ditolak.
+    conn_other = FakeConn(user=_target_user('ga_bdg', branch='BDG'))
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn_other)
+    r = client.post('/api/security/mfa/users/ga_bdg/disable')
+    assert r.status_code == 403
+    assert not any('UPDATE users SET mfa_override' in sql
+                   for sql, _ in conn_other.executed)
+
+    # Akun sendiri (Admin HO) → ditolak eksplisit.
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: True)
+    _admin_session(client)
+    conn_self = FakeConn(user=_target_user('admin', role='admin', branch='SBY'))
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn_self)
+    r = client.post('/api/security/mfa/users/admin/disable')
+    assert r.status_code == 403
+    assert 'sendiri' in r.get_json()['msg'].lower()
+    assert not any('UPDATE users SET mfa_override' in sql
+                   for sql, _ in conn_self.executed)
+
+
+def test_admin_disable_boleh_untuk_belum_terdaftar(client, monkeypatch):
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: False)
+    monkeypatch.setattr(routes_mfa, 'admin_branches', lambda *a, **k: (['SBY'], False))
+    target = _target_user('ga_sby', branch='SBY', enrolled=False)
+    conn = FakeConn(user=target)
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    _admin_branch_session(client)
+    r = client.post('/api/security/mfa/users/ga_sby/disable')
+    assert r.status_code == 200
+    assert any('mfa_override' in sql for sql, _ in conn.executed)
+
+
+def test_admin_disable_enable_wajib_stepup(client, monkeypatch):
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: False)
+    monkeypatch.setattr(routes_mfa, 'admin_branches', lambda *a, **k: (['SBY'], False))
+    target = _target_user('ga_sby', branch='SBY', override='disabled')
+    conn = FakeConn(user=target)
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    with client.session_transaction() as s:
+        s['user_role'] = 'admin'
+        s['user_name'] = 'admin_sby'
+        s['branch_code'] = 'SBY'
+
+    r = client.post('/api/security/mfa/users/ga_sby/disable')
+    assert r.status_code == 428 and r.get_json()['code'] == 'STEPUP_REQUIRED'
+    r = client.post('/api/security/mfa/users/ga_sby/enable')
+    assert r.status_code == 428 and r.get_json()['code'] == 'STEPUP_REQUIRED'
+    assert not conn.executed
+
+    _admin_grant(client)
+    calls = _capture_audit(monkeypatch)
+    r = client.post('/api/security/mfa/users/ga_sby/enable')
+    assert r.status_code == 200
+    updates = [(sql, params) for sql, params in conn.executed
+               if 'UPDATE users SET mfa_override' in ' '.join(sql.split())]
+    assert updates and 'required' in list(updates[0][1])
+    audits = _audit_calls(calls, 'mfa_user_enable')
+    assert len(audits) == 1
+    assert audits[0]['args'][3] == 'ga_sby'
+
+
+def test_admin_reveal_qr_dan_secret(client, monkeypatch):
+    secret = core.generate_secret()
+    target = _target_user('ga_sby', branch='SBY', enrolled=True, secret=secret)
+    conn = FakeConn(user=target)
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    calls = _capture_audit(monkeypatch)
+    _admin_session(client)
+    _admin_grant(client)
+
+    r = client.post('/api/security/mfa/users/ga_sby/reveal')
+    assert r.status_code == 200
+    data = r.get_json()
+    assert data['secret'] == secret
+    assert data['otpauth_uri'].startswith('otpauth://totp/')
+    assert data['qr'] == '' or data['qr'].startswith('data:image/svg+xml;base64,')
+    assert data['account'] == 'ga_sby'
+    assert data['issuer'] == core.ISSUER
+    assert 'no-store' in r.headers.get('Cache-Control', '')
+    audits = _audit_calls(calls, 'mfa_secret_reveal')
+    assert len(audits) == 1
+    assert secret not in repr(audits[0])
+    assert data['otpauth_uri'] not in repr(audits[0])
+
+
+def test_admin_reveal_belum_terdaftar_dan_di_luar_scope(client, monkeypatch):
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: False)
+    monkeypatch.setattr(routes_mfa, 'admin_branches', lambda *a, **k: (['SBY'], False))
+    _admin_branch_session(client)
+
+    conn_fresh = FakeConn(user=_target_user('ga_sby', branch='SBY', enrolled=False))
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn_fresh)
+    r = client.post('/api/security/mfa/users/ga_sby/reveal')
+    assert r.status_code == 400
+    assert r.get_json()['code'] == 'MFA_NOT_ENROLLED'
+
+    conn_other = FakeConn(user=_target_user('ga_bdg', branch='BDG', enrolled=True))
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn_other)
+    r = client.post('/api/security/mfa/users/ga_bdg/reveal')
+    assert r.status_code == 403
+
+    conn_admin = FakeConn(user=_target_user('admin_master', role='admin',
+                                            branch='SBY', enrolled=True))
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn_admin)
+    r = client.post('/api/security/mfa/users/admin_master/reveal')
+    assert r.status_code == 403
+
+
+def test_admin_reset_tetap_ho_only_dan_mereset_override(client, monkeypatch):
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: False)
+    _admin_branch_session(client)
+    r = client.post('/api/security/mfa/users/ga_sby/reset')
+    assert r.status_code == 403
+
+    monkeypatch.setattr(routes_mfa, 'is_ho_admin', lambda *a, **k: True)
+    _admin_session(client)
+    _admin_grant(client)
+    target = _target_user('ga_sby', branch='SBY', enrolled=True,
+                          override='disabled')
+    conn = FakeConn(user=target)
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    r = client.post('/api/security/mfa/users/ga_sby/reset')
+    assert r.status_code == 200
+    updates = [' '.join(sql.split()) for sql, _ in conn.executed
+               if sql.lstrip().startswith('UPDATE users')]
+    assert updates
+    flat = updates[0]
+    assert "mfa_override='inherit'" in flat
+    assert 'mfa_override_at=NULL' in flat
+    assert 'mfa_override_by=NULL' in flat
 
 
 def test_admin_mfa_reset_ditolak_untuk_admin_cabang(client, monkeypatch):

@@ -17,9 +17,12 @@ Dua kelompok endpoint:
        POST /api/auth/mfa/recovery/regenerate(step-up PIN)
 
 3. Admin:
-       GET  /api/security/mfa/settings
-       PUT  /api/security/mfa/settings       (step-up PIN)
-       POST /api/security/mfa/users/<username>/reset (step-up PIN)
+       GET  /api/security/mfa/settings        (HO: semua; Admin Cabang: non-admin cabangnya)
+       PUT  /api/security/mfa/settings        (HO-only, step-up PIN)
+       POST /api/security/mfa/users/<username>/disable (step-up PIN, scoped)
+       POST /api/security/mfa/users/<username>/enable  (step-up PIN, scoped)
+       POST /api/security/mfa/users/<username>/reveal  (step-up PIN, scoped)
+       POST /api/security/mfa/users/<username>/reset   (HO-only, step-up PIN)
 
 Semua kejadian penting dicatat ke activity_logs (ISO/IEC 27001 A.8.15/A.8.16).
 """
@@ -35,14 +38,15 @@ from modules.helpers import (client_ip, home_for_role, log_activity_async,
                              login_required, mfa_fail, mfa_rate_check,
                              mfa_success, role_required)
 from modules.stepup import stepup_required
-from modules.admin_scope import is_ho_admin, scope_denied_response
+from modules.admin_scope import admin_branches, is_ho_admin, scope_denied_response
 
 PENDING_MAX_AGE = 600          # 10 menit untuk menyelesaikan langkah kedua
 _PENDING_PREFIX = 'mfa_pending_'
 log = logging.getLogger(__name__)
 
 _USER_FIELDS = ("id, username, full_name, role, branch_code, is_active, "
-                "mfa_enabled, mfa_secret, mfa_enrolled_at, mfa_last_step")
+                "mfa_enabled, mfa_secret, mfa_enrolled_at, mfa_last_step, "
+                "mfa_override, mfa_override_at, mfa_override_by")
 
 
 # ---------------------------------------------------------------------------
@@ -229,6 +233,83 @@ def _audit(action, user_name, new_data=None, ip=None):
                            new_data=new_data, ip=ip or client_ip())
     except Exception:
         pass
+
+
+def _fmt_dt(value):
+    if not value:
+        return None
+    if hasattr(value, 'strftime'):
+        return value.strftime('%Y-%m-%d %H:%M:%S')
+    return str(value)
+
+
+def _mfa_user_row(u):
+    return {
+        'username': u.get('username'),
+        'full_name': u.get('full_name'),
+        'role': u.get('role'),
+        'branch_code': u.get('branch_code'),
+        'is_active': bool(u.get('is_active')),
+        'mfa_enabled': bool(u.get('mfa_enabled')),
+        'mfa_enrolled_at': _fmt_dt(u.get('mfa_enrolled_at')),
+        'mfa_override': core.override_for_user(u),
+        'mfa_override_at': _fmt_dt(u.get('mfa_override_at')),
+        'mfa_override_by': u.get('mfa_override_by') or None,
+    }
+
+
+def _scope_allows_target(user):
+    """Admin Pusat boleh semua; Admin Cabang hanya non-admin di cabangnya."""
+    if is_ho_admin():
+        return True
+    if str((user or {}).get('role') or '').strip().lower() == 'admin':
+        return False
+    try:
+        codes, all_b = admin_branches()
+    except Exception:
+        return False
+    if all_b:
+        return True
+    allowed = {str(c or '').strip().upper() for c in (codes or []) if c}
+    branch = str((user or {}).get('branch_code') or '').strip().upper()
+    return bool(branch) and branch in allowed
+
+
+def _fetch_target_or_error(username):
+    user, conn = _fetch_user_by_name(username)
+    if not user:
+        return None, None, (jsonify({'status': 'error',
+                                     'msg': 'User tidak ditemukan.'}), 404)
+    if not _scope_allows_target(user):
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return None, None, scope_denied_response()
+    return user, conn, None
+
+
+def _settings_scope_condition(ho):
+    """Kondisi SQL + params untuk GET settings Admin Cabang."""
+    if ho:
+        return None, []
+    try:
+        codes, all_b = admin_branches()
+    except Exception:
+        codes, all_b = [], False
+    cond = "role <> 'admin'"
+    if all_b:
+        return cond, []
+    normalized = []
+    for code in codes or []:
+        code = str(code or '').strip().upper()
+        if code and code not in normalized:
+            normalized.append(code)
+    if not normalized:
+        return cond + " AND 1=0", []
+    placeholders = ','.join(['%s'] * len(normalized))
+    return (cond + " AND UPPER(TRIM(COALESCE(branch_code, ''))) "
+            f"IN ({placeholders})", normalized)
 
 
 def _last_policy_change(conn):
@@ -839,30 +920,39 @@ def register_mfa_routes(app):
     @app.route('/api/security/mfa/settings', methods=['GET'])
     @role_required(['admin'])
     def api_mfa_settings_get():
-        if not is_ho_admin():
-            return scope_denied_response()
+        ho = bool(is_ho_admin())
         conn = get_master_connection()
         if not conn:
             return jsonify({'status': 'error', 'msg': 'Database tidak tersedia.'}), 500
         pol = core.policy_from_db(conn)
+        scope_cond, scope_params = _settings_scope_condition(ho)
+        active_where = "is_active=TRUE"
+        users_where = ""
+        if scope_cond:
+            active_where += f" AND {scope_cond}"
+            users_where = f"WHERE {scope_cond}"
         cur = conn.cursor(dictionary=True)
         try:
             cur.execute(
                 "SELECT role, COUNT(*) AS total, "
                 "SUM(CASE WHEN mfa_enabled=1 THEN 1 ELSE 0 END) AS enrolled "
-                "FROM users WHERE is_active=TRUE GROUP BY role ORDER BY role")
+                f"FROM users WHERE {active_where} GROUP BY role ORDER BY role",
+                tuple(scope_params) if scope_cond else None)
             roles = cur.fetchall() or []
             cur.execute(
                 "SELECT username, full_name, role, branch_code, is_active, "
-                "mfa_enabled, mfa_enrolled_at FROM users "
-                "ORDER BY role, username LIMIT 1000")
+                "mfa_enabled, mfa_enrolled_at, mfa_override, "
+                "mfa_override_at, mfa_override_by FROM users "
+                f"{users_where} ORDER BY role, username LIMIT 1000",
+                tuple(scope_params) if scope_cond else None)
             users = cur.fetchall() or []
             cur.execute(
                 "SELECT COUNT(*) AS total, "
                 "SUM(CASE WHEN mfa_enabled=1 THEN 1 ELSE 0 END) AS enrolled "
-                "FROM users WHERE is_active=TRUE")
+                f"FROM users WHERE {active_where}",
+                tuple(scope_params) if scope_cond else None)
             totals = cur.fetchone() or {}
-            last_change = _last_policy_change(conn)
+            last_change = _last_policy_change(conn) if ho else None
         finally:
             try:
                 cur.close()
@@ -895,15 +985,7 @@ def register_mfa_routes(app):
                        'enrolled': int(r.get('enrolled') or 0),
                        'required': r.get('role') in required} for r in roles],
             'known_roles': known,
-            'users': [{'username': u.get('username'),
-                       'full_name': u.get('full_name'),
-                       'role': u.get('role'),
-                       'branch_code': u.get('branch_code'),
-                       'is_active': bool(u.get('is_active')),
-                       'mfa_enabled': bool(u.get('mfa_enabled')),
-                       'mfa_enrolled_at': (u.get('mfa_enrolled_at').strftime('%Y-%m-%d %H:%M:%S')
-                                           if u.get('mfa_enrolled_at') else None)}
-                      for u in users],
+            'users': [_mfa_user_row(u) for u in users],
             'stats': {'total': int(totals.get('total') or 0),
                       'enrolled': int(totals.get('enrolled') or 0)},
         })
@@ -980,6 +1062,134 @@ def register_mfa_routes(app):
                         'required_roles': roles,
                         'grace_days': grace})
 
+    @app.route('/api/security/mfa/users/<username>/disable', methods=['POST'])
+    @role_required(['admin'])
+    @stepup_required
+    def api_mfa_user_disable(username):
+        user, conn, err = _fetch_target_or_error(username)
+        if err:
+            return err
+        actor = session.get('user_name')
+        if str(username or '').strip().lower() == str(actor or '').strip().lower():
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({'status': 'error',
+                            'msg': 'Tidak dapat menonaktifkan MFA akun sendiri.'}), 403
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "UPDATE users SET mfa_override=%s, mfa_override_at=NOW(), "
+                "mfa_override_by=%s WHERE id=%s",
+                ('disabled', actor, user['id']))
+            conn.commit()
+        except Exception as exc:
+            log.exception('[mfa] disable user gagal')
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            return jsonify({'status': 'error',
+                            'msg': 'Gagal menonaktifkan MFA user.'}), 500
+        finally:
+            try:
+                cur.close()
+                conn.close()
+            except Exception:
+                pass
+        _audit('mfa_user_disable', username,
+               {'by': actor, 'role': user.get('role'),
+                'branch_code': user.get('branch_code'),
+                'enrolled': core.mfa_enrolled(user)})
+        return jsonify({
+            'status': 'success',
+            'mfa_override': core.OVERRIDE_DISABLED,
+            'msg': f'MFA {username} dinonaktifkan. Pendaftaran TOTP tetap tersimpan.',
+        })
+
+    @app.route('/api/security/mfa/users/<username>/enable', methods=['POST'])
+    @role_required(['admin'])
+    @stepup_required
+    def api_mfa_user_enable(username):
+        user, conn, err = _fetch_target_or_error(username)
+        if err:
+            return err
+        actor = session.get('user_name')
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "UPDATE users SET mfa_override=%s, mfa_override_at=NOW(), "
+                "mfa_override_by=%s WHERE id=%s",
+                ('required', actor, user['id']))
+            conn.commit()
+        except Exception as exc:
+            log.exception('[mfa] enable user gagal')
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            return jsonify({'status': 'error',
+                            'msg': 'Gagal mengaktifkan MFA user.'}), 500
+        finally:
+            try:
+                cur.close()
+                conn.close()
+            except Exception:
+                pass
+        _audit('mfa_user_enable', username,
+               {'by': actor, 'role': user.get('role'),
+                'branch_code': user.get('branch_code'),
+                'enrolled': core.mfa_enrolled(user)})
+        return jsonify({
+            'status': 'success',
+            'mfa_override': core.OVERRIDE_REQUIRED,
+            'msg': f'MFA {username} diwajibkan oleh Admin.',
+        })
+
+    @app.route('/api/security/mfa/users/<username>/reveal', methods=['POST'])
+    @role_required(['admin'])
+    @stepup_required
+    def api_mfa_user_reveal(username):
+        user, conn, err = _fetch_target_or_error(username)
+        if err:
+            return err
+        if not core.mfa_enrolled(user):
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({'status': 'error', 'code': 'MFA_NOT_ENROLLED',
+                            'msg': 'User belum terdaftar MFA.'}), 400
+        secret = core.decrypt_secret(user.get('mfa_secret'))
+        if not secret:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({'status': 'error', 'code': 'MFA_SECRET_INVALID',
+                            'msg': 'Data MFA user rusak. Lakukan reset MFA.'}), 409
+        try:
+            conn.close()
+        except Exception:
+            pass
+        account = user.get('username') or username
+        uri = core.otpauth_uri(secret, account)
+        qr = core.qr_svg_data_uri(uri)
+        _audit('mfa_secret_reveal', username,
+               {'by': session.get('user_name'), 'role': user.get('role'),
+                'branch_code': user.get('branch_code')})
+        resp = jsonify({
+            'status': 'success',
+            'qr': qr,
+            'secret': secret,
+            'otpauth_uri': uri,
+            'account': account,
+            'issuer': core.ISSUER,
+        })
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+
     @app.route('/api/security/mfa/users/<username>/reset', methods=['POST'])
     @role_required(['admin'])
     @stepup_required
@@ -993,7 +1203,9 @@ def register_mfa_routes(app):
         try:
             cur.execute(
                 "UPDATE users SET mfa_enabled=0, mfa_secret=NULL, "
-                "mfa_enrolled_at=NULL, mfa_last_step=NULL WHERE id=%s",
+                "mfa_enrolled_at=NULL, mfa_last_step=NULL, "
+                "mfa_override='inherit', mfa_override_at=NULL, "
+                "mfa_override_by=NULL WHERE id=%s",
                 (user['id'],))
             cur.execute("DELETE FROM mfa_recovery_codes WHERE user_id=%s",
                         (user['id'],))
