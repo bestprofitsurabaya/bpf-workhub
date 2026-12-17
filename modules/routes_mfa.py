@@ -15,6 +15,7 @@ Dua kelompok endpoint:
        POST /api/auth/mfa/setup/confirm      (step-up PIN)
        POST /api/auth/mfa/disable            (step-up PIN)
        POST /api/auth/mfa/recovery/regenerate(step-up PIN)
+       POST /api/auth/mfa/reenable           (step-up PIN, user override disabled)
 
 3. Admin:
        GET  /api/security/mfa/settings        (HO: semua; Admin Cabang: non-admin cabangnya)
@@ -612,15 +613,25 @@ def register_mfa_routes(app):
             conn.close()
         except Exception:
             pass
+        ov = core.override_for_user(user)
+        disabled = ov == core.OVERRIDE_DISABLED
         return jsonify({
             'status': 'success',
             'enabled': bool(user.get('mfa_enabled')),
             'enrolled_at': user.get('mfa_enrolled_at'),
             'policy': pol['policy'],
             'policy_label': core.POLICY_LABELS.get(pol['policy'], pol['policy']),
-            'required_for_me': bool(req.get('role_required')),
-            'can_disable': not (pol['policy'] == core.POLICY_REQUIRED
-                                and req.get('role_required')),
+            'required_for_me': bool(req.get('required')),
+            'can_disable': (ov not in (core.OVERRIDE_REQUIRED,
+                                       core.OVERRIDE_DISABLED)
+                            and not (pol['policy'] == core.POLICY_REQUIRED
+                                     and req.get('role_required'))),
+            'override': ov,
+            'disabled_by_admin': (disabled
+                                  and pol['policy'] != core.POLICY_OFF),
+            'disabled_by': (user.get('mfa_override_by') if disabled else None),
+            'disabled_at': (_fmt_dt(user.get('mfa_override_at'))
+                            if disabled else None),
             'recovery_left': left,
             'grace_days_left': req.get('grace_days_left', 0),
             'issuer': core.ISSUER,
@@ -637,6 +648,16 @@ def register_mfa_routes(app):
         user, conn = _fetch_user_by_name(username)
         if not user:
             return jsonify({'status': 'error', 'msg': 'User tidak ditemukan.'}), 404
+        if (core.override_for_user(user) == core.OVERRIDE_DISABLED
+                and core.mfa_enrolled(user)):
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({
+                'status': 'error', 'code': 'MFA_DISABLED_BY_ADMIN',
+                'msg': 'MFA dinonaktifkan oleh Admin. Gunakan reaktivasi MFA '
+                       'dari Profil Saya.'}), 409
         if user.get('mfa_enabled') and user.get('mfa_secret'):
             # Rotasi authenticator: buktikan dulu kode dari perangkat LAMA.
             # Step-up PIN saja tidak cukup — PIN adalah faktor yang sama
@@ -743,11 +764,19 @@ def register_mfa_routes(app):
         user, conn = _fetch_user_by_name(username)
         if not user:
             return jsonify({'status': 'error', 'msg': 'User tidak ditemukan.'}), 404
+        after_admin_disable = (core.override_for_user(user)
+                               == core.OVERRIDE_DISABLED)
         cur = conn.cursor(dictionary=True)
         try:
-            cur.execute(
+            update_sql = (
                 "UPDATE users SET mfa_enabled=1, mfa_secret=%s, "
-                "mfa_enrolled_at=NOW(), mfa_last_step=%s WHERE id=%s",
+                "mfa_enrolled_at=NOW(), mfa_last_step=%s")
+            if after_admin_disable:
+                update_sql += (", mfa_override='inherit', "
+                               "mfa_override_at=NULL, mfa_override_by=NULL")
+            update_sql += " WHERE id=%s"
+            cur.execute(
+                update_sql,
                 (core.encrypt_secret(secret), step, user['id']))
             codes = _issue_recovery_codes(cur, user['id'])
             conn.commit()
@@ -766,7 +795,9 @@ def register_mfa_routes(app):
                 pass
         session.pop('mfa_setup_secret', None)
         mfa_success(client_ip(), username)
-        _audit('mfa_enroll', username, {'via': 'profile'})
+        _audit('mfa_enroll', username,
+               {'via': 'profile',
+                'after_admin_disable': after_admin_disable})
         return jsonify({'status': 'success', 'recovery_codes': codes,
                         'recovery_count': len(codes)})
 
@@ -778,6 +809,24 @@ def register_mfa_routes(app):
         user, conn = _fetch_user_by_name(username)
         if not user:
             return jsonify({'status': 'error', 'msg': 'User tidak ditemukan.'}), 404
+        ov = core.override_for_user(user)
+        if ov == core.OVERRIDE_REQUIRED:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({
+                'status': 'error', 'code': 'MFA_REQUIRED_BY_ADMIN',
+                'msg': 'MFA diwajibkan oleh Admin dan tidak dapat '
+                       'dinonaktifkan sendiri.'}), 403
+        if ov == core.OVERRIDE_DISABLED:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({
+                'status': 'error', 'code': 'MFA_DISABLED_BY_ADMIN',
+                'msg': 'MFA sudah dinonaktifkan oleh Admin.'}), 409
         pol = core.policy_from_db(conn)
         req = core.requirement_for_user(user, pol)
         if pol['policy'] == core.POLICY_REQUIRED and req.get('role_required'):
@@ -856,6 +905,15 @@ def register_mfa_routes(app):
         user, conn = _fetch_user_by_name(username)
         if not user:
             return jsonify({'status': 'error', 'msg': 'User tidak ditemukan.'}), 404
+        if core.override_for_user(user) == core.OVERRIDE_DISABLED:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({
+                'status': 'error', 'code': 'MFA_DISABLED_BY_ADMIN',
+                'msg': 'MFA dinonaktifkan oleh Admin. Buat ulang kode '
+                       'pemulihan tidak tersedia.'}), 409
         if not user.get('mfa_enabled') or not user.get('mfa_secret'):
             try:
                 conn.close()
@@ -915,6 +973,101 @@ def register_mfa_routes(app):
         _audit('mfa_recovery_regenerate', username)
         return jsonify({'status': 'success', 'recovery_codes': codes,
                         'recovery_count': len(codes)})
+
+    @app.route('/api/auth/mfa/reenable', methods=['POST'])
+    @login_required
+    @stepup_required
+    def api_mfa_reenable():
+        username = session.get('user_name')
+        user, conn = _fetch_user_by_name(username)
+        if not user:
+            return jsonify({'status': 'error', 'msg': 'User tidak ditemukan.'}), 404
+        if core.override_for_user(user) != core.OVERRIDE_DISABLED:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({
+                'status': 'error', 'code': 'MFA_NOT_DISABLED',
+                'msg': 'MFA tidak sedang dinonaktifkan oleh Admin.'}), 409
+        if not core.mfa_enrolled(user):
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({
+                'status': 'error', 'code': 'MFA_NOT_ENROLLED',
+                'msg': 'Akun belum terdaftar MFA. Daftarkan authenticator '
+                       'baru dari Profil Saya.'}), 400
+
+        blocked = _rate_blocked()
+        if blocked:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return blocked
+
+        code = str(_body().get('code') or '').strip()
+        secret = core.decrypt_secret(user.get('mfa_secret'))
+        if not secret:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return jsonify({
+                'status': 'error', 'code': 'MFA_SECRET_INVALID',
+                'msg': 'Data MFA rusak. Minta Admin mereset MFA akun Anda.'}), 409
+        step = core.match_step(secret, code,
+                               last_step=user.get('mfa_last_step'))
+        if step is None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            mfa_fail(client_ip(), username)
+            return jsonify({'status': 'error', 'code': 'MFA_INVALID',
+                            'msg': 'Kode salah atau sudah kedaluwarsa.'}), 401
+
+        cur = conn.cursor(dictionary=True)
+        ok = False
+        try:
+            cur.execute(
+                "UPDATE users SET mfa_last_step=%s WHERE id=%s "
+                "AND (mfa_last_step IS NULL OR mfa_last_step < %s)",
+                (step, user['id'], step))
+            if cur.rowcount > 0:
+                cur.execute(
+                    "UPDATE users SET mfa_override='inherit', "
+                    "mfa_override_at=NULL, mfa_override_by=NULL WHERE id=%s",
+                    (user['id'],))
+                conn.commit()
+                ok = True
+            else:
+                conn.rollback()
+        except Exception as exc:
+            log.exception('[mfa] reaktivasi gagal')
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            return jsonify({'status': 'error',
+                            'msg': 'Gagal mengaktifkan kembali MFA.'}), 500
+        finally:
+            try:
+                cur.close()
+                conn.close()
+            except Exception:
+                pass
+
+        if not ok:
+            mfa_fail(client_ip(), username)
+            return jsonify({'status': 'error', 'code': 'MFA_INVALID',
+                            'msg': 'Kode sudah dipakai. Tunggu kode berikutnya.'}), 401
+        mfa_success(client_ip(), username)
+        _audit('mfa_reenable', username, {'role': user.get('role')})
+        return jsonify({'status': 'success',
+                        'msg': 'Verifikasi dua langkah diaktifkan kembali.'})
 
     # ===================== ADMIN =====================
     @app.route('/api/security/mfa/settings', methods=['GET'])

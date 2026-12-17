@@ -337,7 +337,8 @@ class FakeCursor:
         elif 'FROM mfa_recovery_codes' in s:
             self.rows = [dict(r) for r in self.conn.recovery if not r.get('used_at')]
         elif 'FROM system_config' in s:
-            self.rows = []
+            self.rows = [{'config_key': k, 'config_value': v}
+                         for k, v in (self.conn.config or {}).items()]
         elif 'FROM activity_logs' in s:
             self.rows = [dict(self.conn.last_change)] if self.conn.last_change else []
         else:
@@ -358,7 +359,7 @@ class FakeCursor:
 class FakeConn:
     def __init__(self, user=None, recovery=None, update_rowcount=None,
                  fail_recovery_insert=False, last_change=None,
-                 settings_users=None, role_rows=None, totals=None):
+                 settings_users=None, role_rows=None, totals=None, config=None):
         self.user = user
         self.recovery = recovery or []
         self.executed = []
@@ -370,6 +371,7 @@ class FakeConn:
         self.settings_users = settings_users
         self.role_rows = role_rows
         self.totals = totals
+        self.config = config
 
     def cursor(self, dictionary=False):
         return FakeCursor(self)
@@ -600,6 +602,16 @@ def _target_user(username='ga_sby', role='ga', branch='SBY', enrolled=False,
         'mfa_override_at': None,
         'mfa_override_by': None,
     }
+
+
+def _self_session(client, username='ga_sby', role='ga', branch='SBY',
+                  stepup=True):
+    with client.session_transaction() as s:
+        s['user_role'] = role
+        s['user_name'] = username
+        s['branch_code'] = branch
+        if stepup:
+            s['stepup_until'] = time.time() + 60
 
 
 def _capture_audit(monkeypatch):
@@ -1124,3 +1136,218 @@ def test_verify_menolak_bila_update_last_step_tidak_berubah(client, monkeypatch)
     assert r.get_json()['code'] == 'MFA_INVALID'
     assert any('mfa_last_step IS NULL OR mfa_last_step <' in ' '.join(sql.split())
                for sql, _ in conn.executed)
+
+
+# ---------------------------------------------------------------------------
+# Self-service override + reaktivasi
+# ---------------------------------------------------------------------------
+def test_status_override_required_dan_disabled(client, monkeypatch):
+    _self_session(client, stepup=False)
+    target = _target_user('ga_sby', branch='SBY', enrolled=True,
+                          override='required')
+    conn = FakeConn(user=target, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    r = client.get('/api/auth/mfa/status')
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d['required_for_me'] is True
+    assert d['can_disable'] is False
+    assert d['override'] == 'required'
+    assert d['disabled_by_admin'] is False
+
+    target = _target_user('ga_sby', branch='SBY', enrolled=True,
+                          override='disabled')
+    target['mfa_override_by'] = 'admin_sby'
+    target['mfa_override_at'] = datetime(2026, 12, 17, 10, 30, 0)
+    conn = FakeConn(user=target, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    d = client.get('/api/auth/mfa/status').get_json()
+    assert d['disabled_by_admin'] is True
+    assert d['disabled_by'] == 'admin_sby'
+    assert d['disabled_at'] == '2026-12-17 10:30:00'
+    assert d['required_for_me'] is False
+    assert d['can_disable'] is False
+    assert d['override'] == 'disabled'
+
+    conn = FakeConn(user=target, config={'mfa_policy': 'off'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    d = client.get('/api/auth/mfa/status').get_json()
+    assert d['disabled_by_admin'] is False
+    assert d['override'] == 'disabled'
+
+
+def test_setup_start_ditolak_saat_override_disabled_terdaftar(client, monkeypatch):
+    secret = core.generate_secret()
+    target = _target_user('ga_sby', branch='SBY', enrolled=True,
+                          override='disabled', secret=secret)
+    conn = FakeConn(user=target, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    _self_session(client)
+    r = client.post('/api/auth/mfa/setup/start', json={})
+    assert r.status_code == 409
+    assert r.get_json()['code'] == 'MFA_DISABLED_BY_ADMIN'
+
+
+def test_setup_start_diizinkan_untuk_disabled_belum_terdaftar(client, monkeypatch):
+    target = _target_user('ga_sby', branch='SBY', enrolled=False,
+                          override='disabled')
+    conn = FakeConn(user=target, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    _self_session(client)
+    r = client.post('/api/auth/mfa/setup/start', json={})
+    assert r.status_code == 200
+    d = r.get_json()
+    assert d['secret']
+    assert d['qr'] == '' or d['qr'].startswith('data:image/svg+xml;base64,')
+    with client.session_transaction() as s:
+        assert s.get('mfa_setup_secret')
+
+
+def test_setup_confirm_disabled_belum_terdaftar_mereset_override(client, monkeypatch):
+    target = _target_user('ga_sby', branch='SBY', enrolled=False,
+                          override='disabled')
+    conn = FakeConn(user=target, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    calls = _capture_audit(monkeypatch)
+    _self_session(client)
+    start = client.post('/api/auth/mfa/setup/start', json={}).get_json()
+    r = client.post('/api/auth/mfa/setup/confirm',
+                    json={'code': core.totp_now(start['secret'])})
+    assert r.status_code == 200
+    updates = [' '.join(sql.split()) for sql, _ in conn.executed
+               if sql.lstrip().startswith('UPDATE users SET mfa_enabled=1')]
+    assert updates
+    flat = updates[0]
+    assert "mfa_override='inherit'" in flat
+    assert 'mfa_override_at=NULL' in flat
+    assert 'mfa_override_by=NULL' in flat
+    audits = _audit_calls(calls, 'mfa_enroll')
+    assert len(audits) == 1
+    new_data = audits[0]['kwargs']['new_data']
+    assert new_data['via'] == 'profile'
+    assert new_data['after_admin_disable'] is True
+
+
+def test_disable_ditolak_untuk_override_required_dan_disabled(client, monkeypatch):
+    _self_session(client)
+    for override, status, code in (
+        ('required', 403, 'MFA_REQUIRED_BY_ADMIN'),
+        ('disabled', 409, 'MFA_DISABLED_BY_ADMIN'),
+    ):
+        secret = core.generate_secret()
+        target = _target_user('ga_sby', branch='SBY', enrolled=True,
+                              override=override, secret=secret)
+        conn = FakeConn(user=target, config={'mfa_policy': 'optional'})
+        monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+        r = client.post('/api/auth/mfa/disable',
+                        json={'code': core.totp_now(secret)})
+        assert r.status_code == status, (override, r.get_json())
+        assert r.get_json()['code'] == code
+        for sql, _ in conn.executed:
+            flat = ' '.join(sql.split())
+            assert 'mfa_secret=NULL' not in flat
+            assert 'mfa_enabled=0' not in flat
+            assert 'DELETE FROM mfa_recovery_codes' not in flat
+
+
+def test_regenerate_ditolak_saat_override_disabled(client, monkeypatch):
+    secret = core.generate_secret()
+    target = _target_user('ga_sby', branch='SBY', enrolled=True,
+                          override='disabled', secret=secret)
+    conn = FakeConn(user=target, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    _self_session(client)
+    r = client.post('/api/auth/mfa/recovery/regenerate',
+                    json={'code': core.totp_now(secret)})
+    assert r.status_code == 409
+    assert r.get_json()['code'] == 'MFA_DISABLED_BY_ADMIN'
+    assert not any('mfa_recovery_codes' in sql for sql, _ in conn.executed)
+
+
+def test_reenable_wajib_stepup(client, monkeypatch):
+    secret = core.generate_secret()
+    target = _target_user('ga_sby', branch='SBY', enrolled=True,
+                          override='disabled', secret=secret)
+    conn = FakeConn(user=target, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    _self_session(client, stepup=False)
+    r = client.post('/api/auth/mfa/reenable',
+                    json={'code': core.totp_now(secret)})
+    assert r.status_code == 428
+    assert r.get_json()['code'] == 'STEPUP_REQUIRED'
+
+
+def test_reenable_sukses_mengembalikan_inherit(client, monkeypatch):
+    secret = core.generate_secret()
+    target = _target_user('ga_sby', branch='SBY', enrolled=True,
+                          override='disabled', secret=secret)
+    target['mfa_override_by'] = 'admin_sby'
+    target['mfa_override_at'] = datetime(2026, 12, 17, 10, 30, 0)
+    conn = FakeConn(user=target, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    calls = _capture_audit(monkeypatch)
+    _self_session(client)
+    code = core.totp_now(secret)
+    r = client.post('/api/auth/mfa/reenable', json={'code': code})
+    assert r.status_code == 200
+    assert r.get_json()['status'] == 'success'
+    flat_sqls = [' '.join(sql.split()) for sql, _ in conn.executed]
+    assert any('UPDATE users SET mfa_last_step' in s for s in flat_sqls)
+    assert any(
+        "UPDATE users SET mfa_override='inherit'" in s
+        and 'mfa_override_at=NULL' in s
+        and 'mfa_override_by=NULL' in s
+        for s in flat_sqls
+    )
+    assert conn.committed is True
+    audits = _audit_calls(calls, 'mfa_reenable')
+    assert len(audits) == 1
+    assert audits[0]['args'][3] == 'ga_sby'
+    assert secret not in repr(audits[0])
+    assert code not in repr(audits[0])
+
+
+def test_reenable_menolak_kode_salah_replay_dan_state_salah(client, monkeypatch):
+    secret = core.generate_secret()
+    target = _target_user('ga_sby', branch='SBY', enrolled=True,
+                          override='disabled', secret=secret)
+    conn = FakeConn(user=target, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn)
+    _self_session(client)
+
+    wrong = f"{(int(core.totp_now(secret)) + 1) % 1000000:06d}"
+    r = client.post('/api/auth/mfa/reenable', json={'code': wrong})
+    assert r.status_code == 401
+    assert r.get_json()['code'] == 'MFA_INVALID'
+    assert not any('mfa_override=' in sql for sql, _ in conn.executed)
+
+    conn_replay = FakeConn(user=target, config={'mfa_policy': 'optional'},
+                           update_rowcount=0)
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn_replay)
+    r = client.post('/api/auth/mfa/reenable',
+                    json={'code': core.totp_now(secret)})
+    assert r.status_code == 401
+    assert r.get_json()['code'] == 'MFA_INVALID'
+    assert any('mfa_last_step IS NULL OR mfa_last_step <' in ' '.join(sql.split())
+               for sql, _ in conn_replay.executed)
+    assert not any("mfa_override='inherit'" in sql
+                   for sql, _ in conn_replay.executed)
+
+    inherit = _target_user('ga_sby', branch='SBY', enrolled=True,
+                           override='inherit', secret=secret)
+    conn_inherit = FakeConn(user=inherit, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn_inherit)
+    r = client.post('/api/auth/mfa/reenable',
+                    json={'code': core.totp_now(secret)})
+    assert r.status_code == 409
+    assert r.get_json()['code'] == 'MFA_NOT_DISABLED'
+    assert not any('UPDATE users' in sql for sql, _ in conn_inherit.executed)
+
+    fresh = _target_user('ga_sby', branch='SBY', enrolled=False,
+                         override='disabled')
+    conn_fresh = FakeConn(user=fresh, config={'mfa_policy': 'optional'})
+    monkeypatch.setattr(routes_mfa, 'get_master_connection', lambda: conn_fresh)
+    r = client.post('/api/auth/mfa/reenable', json={'code': '123456'})
+    assert r.status_code == 400
+    assert r.get_json()['code'] == 'MFA_NOT_ENROLLED'
+    assert not any('UPDATE users' in sql for sql, _ in conn_fresh.executed)
