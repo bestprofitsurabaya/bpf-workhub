@@ -7,6 +7,8 @@ import FormField from './FormField.vue'
 import Icon from './Icon.vue'
 import DataTable from './DataTable.vue'
 import EmptyState from './EmptyState.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
+import Modal from './Modal.vue'
 import { useAuthStore } from '../stores/auth'
 import { useStepupStore } from '../stores/stepup'
 
@@ -37,6 +39,92 @@ const mfaMsg = ref('')
 const mfaErr = ref('')
 const mfaLoading = ref(false)
 const mfaSearch = ref('')
+const confirmRef = ref(null)
+const qrModal = ref(null)
+const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
+
+async function runAction(fn, label, fallbackMsg) {
+  mfaBusy.value = true
+  mfaMsg.value = ''
+  mfaErr.value = ''
+  try {
+    const d = await stepup.require(fn, label)
+    if (!d) return
+    mfaMsg.value = d.msg || fallbackMsg; NOTICE['mfaMsg'] = 'success'
+    await loadMfaSettings()
+  } catch (e) {
+    mfaMsg.value = e.message || 'Aksi MFA gagal.'; NOTICE['mfaMsg'] = 'error'
+  } finally {
+    mfaBusy.value = false
+  }
+}
+
+async function disableUser(username) {
+  const ok = await ask(
+    `Nonaktifkan MFA untuk ${username}?\n\nUser tidak akan diminta kode authenticator saat login. ` +
+    'Rahasia TOTP & kode pemulihan tetap tersimpan. Tindakan ini memerlukan PIN ulang ' +
+    '(step-up) dan tercatat di Audit Log.',
+    { title: 'Nonaktifkan MFA', confirmText: 'Ya, lanjutkan', danger: true },
+  )
+  if (!ok) return
+  await runAction(
+    () => api(`/api/security/mfa/users/${encodeURIComponent(username)}/disable`, { method: 'POST' }),
+    `Nonaktifkan MFA ${username}`,
+    'MFA dinonaktifkan.',
+  )
+}
+
+async function enableUser(username) {
+  await runAction(
+    () => api(`/api/security/mfa/users/${encodeURIComponent(username)}/enable`, { method: 'POST' }),
+    `Aktifkan MFA ${username}`,
+    'MFA diaktifkan.',
+  )
+}
+
+async function revealUser(username) {
+  mfaBusy.value = true
+  mfaMsg.value = ''
+  mfaErr.value = ''
+  try {
+    const d = await stepup.require(
+      () => api(`/api/security/mfa/users/${encodeURIComponent(username)}/reveal`, { method: 'POST' }),
+      `Lihat QR MFA ${username}`,
+    )
+    if (!d) return
+    qrModal.value = {
+      username,
+      qr: d.qr || '',
+      secret: d.secret || '',
+      otpauth_uri: d.otpauth_uri || '',
+      account: d.account || username,
+      issuer: d.issuer || '',
+    }
+    await loadMfaSettings()
+  } catch (e) {
+    mfaMsg.value = e.message || 'Gagal mengambil QR MFA.'; NOTICE['mfaMsg'] = 'error'
+  } finally {
+    mfaBusy.value = false
+  }
+}
+
+function closeQr() {
+  qrModal.value = null
+}
+
+async function resetUser(username) {
+  const ok = await ask(
+    `Reset MFA untuk ${username}?\n\nRahasia TOTP & kode pemulihan dihapus. ` +
+    'User akan mendaftar ulang saat login berikutnya (bila role-nya wajib MFA).',
+    { confirmText: 'Ya, reset', danger: true },
+  )
+  if (!ok) return
+  await runAction(
+    () => api(`/api/security/mfa/users/${encodeURIComponent(username)}/reset`, { method: 'POST' }),
+    `Reset MFA ${username}`,
+    'MFA direset.',
+  )
+}
 
 async function loadMfaSettings() {
   mfaLoading.value = true
@@ -124,6 +212,7 @@ onMounted(() => {
 </script>
 
 <template>
+  <div>
   <SectionCard id="sec-mfa" icon="shield" title="Verifikasi Dua Langkah (MFA)"
                description="Selain PIN, user memasukkan kode 6 digit dari aplikasi authenticator (Microsoft Authenticator, Google Authenticator, Authy, dsb.). Default: wajib untuk semua role kecuali marketing, ob, driver. Masa tenggang mencegah lockout massal saat kebijakan baru diaktifkan.">
     <template #actions>
@@ -213,13 +302,52 @@ onMounted(() => {
           <span class="muted">{{ u.mfa_enrolled_at ? fmtDT(u.mfa_enrolled_at) : '—' }}</span>
         </template>
         <template #cell-actions="{ row: u }">
-          <span class="muted">—</span>
+          <div class="row mfa-actions" style="gap:6px;flex-wrap:wrap;">
+            <button v-if="u.mfa_override !== 'disabled'" class="btn btn-sm"
+                    :disabled="mfaBusy || u.username === auth.user?.user_name"
+                    :title="u.username === auth.user?.user_name ? 'Akun sendiri tidak dapat dinonaktifkan' : undefined"
+                    @click="disableUser(u.username)">Nonaktifkan MFA</button>
+            <button v-else class="btn btn-sm" :disabled="mfaBusy"
+                    @click="enableUser(u.username)">Aktifkan MFA</button>
+            <button v-if="u.mfa_enabled" class="btn btn-sm" :disabled="mfaBusy"
+                    @click="revealUser(u.username)">Lihat QR</button>
+            <button v-if="auth.isHoAdmin && u.mfa_enabled" class="btn btn-sm" :disabled="mfaBusy"
+                    @click="resetUser(u.username)">Reset</button>
+          </div>
         </template>
         <template #empty>
           <EmptyState icon="users" message="Tidak ada user yang cocok"
                       hint="Ubah kata pencarian atau muat ulang data MFA." />
         </template>
       </DataTable>
+      <p class="muted" style="font-size:10px;margin-top:6px;">
+        Nonaktifkan MFA melepas kewajiban verifikasi tanpa menghapus rahasia TOTP.
+        Semua aksi admin memerlukan PIN ulang (step-up) dan tercatat di Audit Log.
+      </p>
     </div>
   </SectionCard>
+
+  <ConfirmDialog ref="confirmRef" />
+
+  <Modal v-if="qrModal" :title="`QR MFA — ${qrModal.username}`" @close="closeQr">
+    <p style="font-size:12px;margin-top:0;">
+      <Icon name="alert-triangle" :size="14" />
+      Kunci manual dapat dipakai menyambungkan perangkat authenticator kedua.
+      Jangan bagikan kunci ini kepada siapa pun.
+    </p>
+    <div v-if="qrModal.qr" style="margin:10px 0;text-align:center;">
+      <img :src="qrModal.qr" alt="QR MFA" style="max-width:220px;width:100%;height:auto;" />
+    </div>
+    <p v-else class="muted" style="font-size:12px;">
+      QR tidak tersedia — gunakan kunci manual.
+    </p>
+    <div style="margin:10px 0;">
+      <span class="muted" style="font-size:11px;">Kunci manual</span>
+      <div><code class="mfa-secret">{{ qrModal.secret }}</code></div>
+    </div>
+    <div class="row" style="justify-content:flex-end;">
+      <button class="btn" @click="closeQr">Tutup</button>
+    </div>
+  </Modal>
+  </div>
 </template>
