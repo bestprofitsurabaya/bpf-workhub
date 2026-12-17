@@ -27,6 +27,7 @@ from datetime import datetime, date, timedelta
 
 from flask import request, jsonify, make_response, session
 from modules.config import get_db_connection
+from modules.signed_urls import sign_upload_url
 from modules.gps_schema import ensure_gps_schema  # v2.127.3
 from modules.helpers import (role_required, log_activity_async,
                              generate_display_id, production_pool_executor,
@@ -152,6 +153,16 @@ def _serialize(row):
         elif isinstance(v, date):
             row[k] = v.isoformat()
     return row
+
+
+def _sign_overtime_photos(rows):
+    """Ganti path lokal /uploads/overtime/... dengan URL bertanda tangan."""
+    for row in rows or []:
+        for field in ('foto_mulai', 'foto_selesai'):
+            val = str(row.get(field) or '').strip()
+            if val.startswith('/uploads/overtime/') or val.startswith('uploads/overtime/'):
+                row[field] = sign_upload_url(val)
+    return rows
 
 
 def _rate_ok(ip):
@@ -886,6 +897,7 @@ def register_overtime_routes(app):
             annotate_submit_late(rows, _dh)
             # v2.42.1: penanda foto mulai/selesai identik (insiden Sep 2026)
             annotate_foto_issue(rows)
+            _sign_overtime_photos(rows)
             cursor.close(); conn.close()
             return jsonify({'data': rows, 'total': len(rows),
                             'submit_deadline_hours': _dh})
@@ -1102,6 +1114,7 @@ def register_overtime_routes(app):
             # v2.40.0: penanda terlambat-submit (melebihi batas jam)
             _dh = get_submit_deadline_hours(conn)
             annotate_submit_late(rows, _dh)
+            _sign_overtime_photos(rows)
             cursor.close(); conn.close()
             return jsonify({'data': rows, 'total': total,
                             'submit_deadline_hours': _dh})
@@ -1215,6 +1228,7 @@ def register_overtime_routes(app):
             annotate_submit_late(rows, _dh)
             # v2.43.0: penanda foto mulai=selesai (insiden Sep 2026)
             annotate_foto_issue(rows)
+            _sign_overtime_photos(rows)
             cursor.close(); conn.close()
             return jsonify({'data': rows, 'total': total,
                             'submit_deadline_hours': _dh})
@@ -1760,6 +1774,7 @@ def register_overtime_routes(app):
             cursor.close(); conn.close()
             # Klasifikasi isi file (MD5 + piksel) — sama seperti riwayat user.
             annotate_foto_issue(rows)
+            _sign_overtime_photos(rows)
             korban = [r for r in rows if r.get('foto_issue')]
             # Grouping per user (helper teruji)
             user_list = group_foto_issue_users(korban)
@@ -1809,7 +1824,8 @@ def register_overtime_routes(app):
                                old_data={'id': row_id, 'modul': modul, col: old.get(col)},
                                new_data={'id': row_id, 'modul': modul, col: url},
                                ip=client_ip())
-            return jsonify({'status': 'success', 'msg': f'Foto {slot} diperbarui', 'url': url})
+            signed = sign_upload_url(url) if str(url).startswith('/uploads/overtime/') else url
+            return jsonify({'status': 'success', 'msg': f'Foto {slot} diperbarui', 'url': signed})
         except Exception as e:
             return jsonify({'status': 'error', 'msg': str(e)}), 500
 

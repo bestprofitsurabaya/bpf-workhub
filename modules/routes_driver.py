@@ -11,6 +11,7 @@ from modules.approvals import hook_create_approval  # v2.36.0
 from modules.voucher_schema import ensure_voucher_schema  # v2.107.0
 from modules.bbm_guard import register_proof_hashes as _register_proof_hashes
 from modules import idempotency
+from modules import signed_urls
 from modules.gps_schema import parse_gps_at, parse_gps_accuracy, ensure_gps_schema
 from modules.vehicle_bbm_schema import ensure_vehicle_bbm_schema  # v2.131.4
 from datetime import datetime
@@ -689,6 +690,11 @@ def register_driver_routes(app, socketio):
                 allowed = role in ('admin', 'ga', 'finance', 'ga_hr')
         if not allowed:
             return jsonify({'error': 'Akses ditolak untuk berkas ini.'}), 403
+        # v2.151.0 (D5): berkas sensitif wajib tautan bertanda tangan ≤10 menit.
+        if top in signed_urls.PROTECTED_TOPS:
+            token = f"{request.args.get('t') or ''}.{request.args.get('s') or ''}"
+            if not signed_urls.verify_path(_upload_path, token):
+                return jsonify({'error': 'Tautan berkas kedaluwarsa atau tidak valid. Muat ulang halaman.'}), 403
         # v2.40.1: <filename> -> <path:filename> — foto bukti overtime disimpan
         # di SUBFOLDER uploads/overtime/ (URL 2 segmen). send_from_directory
         # tetap men-guard path traversal ('..').

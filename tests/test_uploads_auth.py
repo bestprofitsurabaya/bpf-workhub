@@ -39,11 +39,22 @@ def client(tmp_path):
     up = tmp_path / "uploads"
     up.mkdir()
     (up / "WTR_TEST_1.jpeg").write_bytes(JPEG_1PX)
+    (up / "agenda").mkdir()
+    (up / "agenda" / "agenda_uji.png").write_bytes(JPEG_1PX)
     app.config["UPLOAD_FOLDER"] = str(up)
     app.config["TESTING"] = True
     register_driver_routes(app, None)  # socketio None — hanya dipakai di handler lain
     with app.test_client() as c:
         yield c
+
+
+def _signed_url(path, ttl=600):
+    from flask import Flask as _F
+    from modules import signed_urls
+    a = _F(__name__)
+    a.secret_key = "test-secret"
+    with a.app_context():
+        return signed_urls.sign_upload_url(path, ttl=ttl)
 
 
 def test_tanpa_sesi_401_bukan_500(client):
@@ -158,11 +169,53 @@ def _overtime_client(tmp_path, monkeypatch, owns):
     return c
 
 
-def test_ob_boleh_foto_overtime_miliknya(tmp_path, monkeypatch):
+def test_overtime_tanpa_token_403(tmp_path, monkeypatch):
     c = _overtime_client(tmp_path, monkeypatch, owns=True)
     r = c.get("/uploads/overtime/OTD-SBY-20261217-0001_mulai.jpg")
+    assert r.status_code == 403
+
+
+def test_overtime_token_kedaluwarsa_403(tmp_path, monkeypatch):
+    c = _overtime_client(tmp_path, monkeypatch, owns=True)
+    url = _signed_url("/uploads/overtime/OTD-SBY-20261217-0001_mulai.jpg", ttl=-10)
+    r = c.get(url)
+    assert r.status_code == 403
+
+
+def test_overtime_token_untuk_path_lain_403(tmp_path, monkeypatch):
+    c = _overtime_client(tmp_path, monkeypatch, owns=True)
+    url = _signed_url("/uploads/overtime/LAIN.jpg")
+    r = c.get("/uploads/overtime/OTD-SBY-20261217-0001_mulai.jpg" +
+              url[url.index("?"):])
+    assert r.status_code == 403
+
+
+def test_ob_boleh_foto_overtime_miliknya(tmp_path, monkeypatch):
+    c = _overtime_client(tmp_path, monkeypatch, owns=True)
+    url = _signed_url("/uploads/overtime/OTD-SBY-20261217-0001_mulai.jpg")
+    r = c.get(url)
     assert r.status_code == 200
     assert r.data.startswith(b"\xff\xd8")
+
+
+def test_agenda_tanpa_token_403_dan_dengan_token_200(client):
+    with client.session_transaction() as s:
+        s["user_name"] = "finance_sby"
+        s["user_role"] = "finance"
+    r = client.get("/uploads/agenda/agenda_uji.png")
+    assert r.status_code == 403
+    url = _signed_url("/uploads/agenda/agenda_uji.png")
+    r = client.get(url)
+    assert r.status_code == 200
+    assert r.data.startswith(b"\xff\xd8")
+
+
+def test_agenda_token_kedaluwarsa_403(client):
+    with client.session_transaction() as s:
+        s["user_name"] = "finance_sby"
+        s["user_role"] = "finance"
+    url = _signed_url("/uploads/agenda/agenda_uji.png", ttl=-5)
+    assert client.get(url).status_code == 403
 
 
 def test_ob_tidak_boleh_foto_overtime_karyawan_lain(tmp_path, monkeypatch):
