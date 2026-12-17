@@ -162,6 +162,46 @@ def test_ensure_mfa_schema_melebarkan_kolom_lama():
     ), conn.cur.statements
 
 
+def test_skema_menambah_kolom_override_user():
+    """Override MFA per-user disimpan di kolom users yang dimigrasi idempoten."""
+    import modules.mfa_schema as schema
+
+    names = {name for name, _ in schema._USER_COLUMNS}
+    assert {'mfa_override', 'mfa_override_at', 'mfa_override_by'} <= names
+    definitions = dict(schema._USER_COLUMNS)
+    assert "VARCHAR(16) NOT NULL DEFAULT 'inherit'" in definitions['mfa_override']
+    assert definitions['mfa_override_at'] == 'DATETIME NULL'
+    assert definitions['mfa_override_by'] == 'VARCHAR(100) NULL'
+
+    class _Cur:
+        def __init__(self):
+            self.statements = []
+
+        def execute(self, sql, params=None):
+            self.statements.append(' '.join(str(sql).split()))
+
+        def close(self):
+            pass
+
+    class _Conn:
+        def __init__(self):
+            self.cur = _Cur()
+
+        def cursor(self, dictionary=False):
+            return self.cur
+
+        def commit(self):
+            pass
+
+    conn = _Conn()
+    assert schema._ensure_on_conn(conn) is True
+    for col in ('mfa_override', 'mfa_override_at', 'mfa_override_by'):
+        assert any(
+            s.startswith(f'ALTER TABLE users ADD COLUMN IF NOT EXISTS {col} ')
+            for s in conn.cur.statements
+        ), (col, conn.cur.statements)
+
+
 def test_enroll_gagal_simpan_dicatat_logger(client, monkeypatch, caplog):
     """Kegagalan simpan harus muncul di log server, bukan hanya print()."""
     import logging
@@ -208,12 +248,14 @@ def _policy(policy='required_roles', roles=None, grace=0, enforced_at=None):
     }
 
 
-def _user(role='admin', enrolled=False):
-    return {
+def _user(role='admin', enrolled=False, **extra):
+    user = {
         'role': role,
         'mfa_enabled': 1 if enrolled else 0,
         'mfa_secret': 'x' if enrolled else None,
     }
+    user.update(extra)
+    return user
 
 
 def test_default_required_roles_kecuali_marketing_ob_driver():
@@ -560,6 +602,102 @@ def test_admin_settings_wajib_stepup(client):
     r = client.put('/api/security/mfa/settings', json={'policy': 'off', 'grace_days': 7})
     assert r.status_code == 428
     assert r.get_json()['code'] == 'STEPUP_REQUIRED'
+
+
+def test_override_disabled_melepas_kewajiban_walau_terdaftar():
+    pol = _policy('required_roles', ['admin'])
+    req = core.requirement_for_user(
+        _user('admin', enrolled=True, mfa_override='disabled'), pol)
+    assert req['required'] is False
+    assert req['mode'] is None
+    assert req['override'] == 'disabled'
+
+
+def test_override_required_memaksa_verify_atau_enroll():
+    pol_optional = _policy('optional')
+    fresh = core.requirement_for_user(
+        _user('marketing', mfa_override='required'), pol_optional)
+    assert fresh['required'] is True and fresh['mode'] == 'enroll'
+    assert fresh['override'] == 'required'
+
+    enrolled = core.requirement_for_user(
+        _user('marketing', enrolled=True, mfa_override='required'), pol_optional)
+    assert enrolled['required'] is True and enrolled['mode'] == 'verify'
+
+    in_grace = _policy('required_roles', ['admin'], grace=7,
+                       enforced_at=datetime.now())
+    forced = core.requirement_for_user(
+        _user('admin', mfa_override='required'), in_grace)
+    assert forced['required'] is True and forced['mode'] == 'enroll'
+    assert forced['nudge'] is False
+
+
+def test_override_tidak_mengalahkan_kill_switch():
+    off = _policy('off')
+    for enrolled in (True, False):
+        req = core.requirement_for_user(
+            _user('admin', enrolled=enrolled, mfa_override='required'), off)
+        assert req['required'] is False
+        assert req['mode'] is None
+
+
+def test_override_inherit_mempertahankan_perilaku_lama():
+    fresh = core.requirement_for_user(
+        _user('admin', mfa_override='inherit'), _policy('optional'))
+    assert fresh['required'] is False and fresh['optional'] is True
+    assert fresh['override'] == 'inherit'
+
+    off = core.requirement_for_user(
+        _user('admin', enrolled=True, mfa_override='inherit'), _policy('off'))
+    assert off['required'] is False
+
+    unknown = core.requirement_for_user(
+        _user('admin', enrolled=True, mfa_override='ngawur'), _policy('optional'))
+    assert unknown['override'] == 'inherit'
+    assert unknown['required'] is True and unknown['mode'] == 'verify'
+
+
+def test_fail_open_policy_membaca_override():
+    broken = dict(_policy('required_roles', ['admin']), ok=False)
+    assert core.requirement_for_user(
+        _user('admin', enrolled=True, mfa_override='disabled'), broken)['required'] is False
+    enrolled = core.requirement_for_user(
+        _user('admin', enrolled=True, mfa_override='required'), broken)
+    assert enrolled['required'] is True and enrolled['mode'] == 'verify'
+    fresh = core.requirement_for_user(
+        _user('admin', mfa_override='required'), broken)
+    assert fresh['required'] is False
+
+
+def test_mfa_admin_flags(monkeypatch):
+    disabled_enrolled = _user('ga', enrolled=True, mfa_override='disabled')
+    flags = core.mfa_admin_flags(disabled_enrolled, _policy('optional'))
+    assert flags == {
+        'mfa_disabled_by_admin': True,
+        'mfa_override': 'disabled',
+        'mfa_enrolled': True,
+    }
+
+    not_enrolled = _user('ga', mfa_override='disabled')
+    flags = core.mfa_admin_flags(not_enrolled, _policy('optional'))
+    assert flags['mfa_disabled_by_admin'] is True
+    assert flags['mfa_enrolled'] is False
+
+    flags = core.mfa_admin_flags(disabled_enrolled, _policy('off'))
+    assert flags['mfa_disabled_by_admin'] is False
+    assert flags['mfa_override'] == 'disabled'
+
+    flags = core.mfa_admin_flags(
+        _user('ga', mfa_override='required'), _policy('optional'))
+    assert flags['mfa_disabled_by_admin'] is False
+    assert flags['mfa_override'] == 'required'
+
+    monkeypatch.setattr(core, 'policy_from_db', lambda: _policy('optional'))
+    assert core.mfa_admin_flags(disabled_enrolled)['mfa_disabled_by_admin'] is True
+
+    partial = _user('ga', enrolled=True, mfa_override='disabled')
+    partial['mfa_secret'] = None
+    assert core.mfa_admin_flags(partial, _policy('optional'))['mfa_enrolled'] is False
 
 
 def test_kebijakan_gagal_dibaca_fail_open_kecuali_akun_ber_mfa():

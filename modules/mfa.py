@@ -92,6 +92,15 @@ POLICY_OFF = 'off'
 POLICY_OPTIONAL = 'optional'
 POLICY_REQUIRED = 'required_roles'
 POLICIES = (POLICY_OFF, POLICY_OPTIONAL, POLICY_REQUIRED)
+
+# Override MFA per-user (disetel admin lewat panel MFA).
+# inherit  → ikut kebijakan global
+# required → wajib MFA walau kebijakan global opsional/role tidak wajib
+# disabled → kewajiban MFA dilepas oleh admin (data pendaftaran tetap utuh)
+OVERRIDE_INHERIT = 'inherit'
+OVERRIDE_REQUIRED = 'required'
+OVERRIDE_DISABLED = 'disabled'
+OVERRIDES = (OVERRIDE_INHERIT, OVERRIDE_REQUIRED, OVERRIDE_DISABLED)
 POLICY_LABELS = {
     POLICY_OFF: 'Nonaktif',
     POLICY_OPTIONAL: 'Opsional',
@@ -457,6 +466,30 @@ def grace_days_left(policy):
     return max(0.0, left)
 
 
+def override_for_user(user):
+    """Normalisasi override MFA per-user; nilai kosong/tak dikenal → inherit."""
+    raw = str((user or {}).get('mfa_override') or '').strip().lower()
+    return raw if raw in OVERRIDES else OVERRIDE_INHERIT
+
+
+def mfa_enrolled(user):
+    """User sudah terdaftar MFA bila flag aktif DAN rahasia tersimpan."""
+    user = user or {}
+    return bool(user.get('mfa_enabled')) and bool(user.get('mfa_secret'))
+
+
+def mfa_admin_flags(user, policy=None):
+    """Flag status MFA untuk payload auth SPA (tanpa rahasia)."""
+    pol = policy if policy is not None else policy_from_db()
+    active = str((pol or {}).get('policy') or POLICY_OFF)
+    ov = override_for_user(user)
+    return {
+        'mfa_disabled_by_admin': ov == OVERRIDE_DISABLED and active != POLICY_OFF,
+        'mfa_override': ov,
+        'mfa_enrolled': mfa_enrolled(user),
+    }
+
+
 def requirement_for_user(user, policy=None):
     """Tentukan apakah user ini harus melewati MFA saat login.
 
@@ -469,12 +502,14 @@ def requirement_for_user(user, policy=None):
         optional        : user boleh mendaftar sendiri (kebijakan optional)
         nudge           : user wajib MFA tapi masih dalam masa tenggang
         grace_days_left : sisa hari tenggang
+        override        : override per-user ternormalisasi
     """
     pol = policy if policy is not None else policy_from_db()
     active = str(pol.get('policy') or POLICY_OFF)
     role = str((user or {}).get('role') or '').strip().lower()
     required_roles = pol.get('required_roles') or []
-    enrolled = bool((user or {}).get('mfa_enabled')) and bool((user or {}).get('mfa_secret'))
+    ov = override_for_user(user)
+    enrolled = mfa_enrolled(user)
 
     result = {
         'required': False,
@@ -485,10 +520,15 @@ def requirement_for_user(user, policy=None):
         'optional': False,
         'nudge': False,
         'grace_days_left': 0.0,
+        'override': ov,
     }
 
-    # Kill switch global: walau user pernah mendaftar, MFA tidak diminta.
+    # Kill switch global selalu menang atas override per-user.
     if active == POLICY_OFF:
+        return result
+
+    # Dinonaktifkan admin: kewajiban MFA dilepas (rahasia tetap tersimpan).
+    if ov == OVERRIDE_DISABLED:
         return result
 
     # Kebijakan gagal dibaca (DB down/pool habis): jangan memaksa pendaftaran
@@ -497,6 +537,14 @@ def requirement_for_user(user, policy=None):
     if pol.get('ok') is False:
         if enrolled:
             result.update(required=True, mode='verify')
+        return result
+
+    # Wajib oleh admin: abaikan optional/role/grace.
+    if ov == OVERRIDE_REQUIRED:
+        if enrolled:
+            result.update(required=True, mode='verify')
+        else:
+            result.update(required=True, mode='enroll')
         return result
 
     if enrolled:

@@ -22,6 +22,9 @@ _USER_COLUMNS = (
     ('mfa_secret', 'VARCHAR(512) NULL'),
     ('mfa_enrolled_at', 'DATETIME NULL'),
     ('mfa_last_step', 'BIGINT NULL'),
+    ('mfa_override', "VARCHAR(16) NOT NULL DEFAULT 'inherit'"),
+    ('mfa_override_at', 'DATETIME NULL'),
+    ('mfa_override_by', 'VARCHAR(100) NULL'),
 )
 
 _RECOVERY_DDL = f"""
