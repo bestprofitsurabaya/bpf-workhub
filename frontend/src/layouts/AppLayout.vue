@@ -463,6 +463,17 @@ onBeforeUnmount(() => {
       </header>
 
       <main class="content" id="konten" tabindex="-1">
+        <div v-if="auth.user?.mfa_disabled_by_admin" class="alert alert-warning mfa-admin-banner" role="status">
+          <Icon name="alert-triangle" :size="16" />
+          <span v-if="auth.user?.mfa_enrolled">
+            MFA dinonaktifkan oleh Admin.
+            <router-link to="/profile">Aktifkan kembali di Profil Saya</router-link>.
+          </span>
+          <span v-else>
+            Kewajiban MFA dinonaktifkan oleh Admin.
+            <router-link to="/profile">Daftarkan MFA di Profil Saya</router-link> untuk mengaktifkannya.
+          </span>
+        </div>
         <!-- v2.114.0 — banner konteks Admin Pusat: jangan sampai aksi nyasar -->
         <div v-if="scopeBanner?.kind === 'ho-branch'" class="ho-ctx alert alert-warning" role="status">
           <span class="banner-copy">
@@ -601,6 +612,8 @@ onBeforeUnmount(() => {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   justify-content: space-between;
 }
+.mfa-admin-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mfa-admin-banner a { font-weight: 600; }
 .banner-copy { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .branch-err .icon { flex: none; }
 .scope-banner.scope-branch { border-left: 4px solid var(--info); }

@@ -2,7 +2,7 @@
 // v2.81.0 — Profil Saya: tiap user (semua role & cabang) mengganti nama
 // tampilan dan PIN sendiri tanpa perlu Admin. Username/role/cabang tetap
 // diatur Admin lewat Manajemen User.
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
 import { useStepupStore } from '../stores/stepup'
@@ -126,7 +126,10 @@ async function savePin() {
 // ---------------------------------------------------------------------------
 // MFA TOTP (v2.112.0)
 // ---------------------------------------------------------------------------
+const mfaDisabledByAdmin = computed(() => mfa.value?.override === 'disabled')
+
 async function loadMfa() {
+  mfaErr.value = ''
   try {
     mfa.value = await api('/api/auth/mfa/status')
   } catch (e) {
@@ -216,8 +219,38 @@ async function confirmEnableMfa() {
     mfaModal.value = { type: 'codes', codes: lastRecoveryCodes.value }
     mfaMsg.value = 'MFA berhasil diaktifkan.'
     await loadMfa()
+    await auth.bootstrap?.()
   } catch (e) {
     mfaErr.value = e.message || 'Kode salah atau pendaftaran gagal.'
+    if (mfaModal.value) mfaModal.value.code = ''
+  } finally {
+    mfaBusy.value = false
+  }
+}
+
+function openReenableMfa() {
+  mfaErr.value = ''
+  mfaMsg.value = ''
+  mfaModal.value = { type: 'reenable', code: '', codes: [] }
+}
+
+async function submitReenableMfa() {
+  const code = mfaModal.value?.code || ''
+  if (code.length !== 6) { mfaErr.value = 'Masukkan 6 digit kode dari aplikasi.'; return }
+  mfaErr.value = ''
+  mfaBusy.value = true
+  try {
+    const d = await stepup.require(
+      () => api('/api/auth/mfa/reenable', { method: 'POST', body: { code } }),
+      'Aktifkan kembali MFA',
+    )
+    if (!d) return
+    mfaModal.value = null
+    mfaMsg.value = d.msg || 'Verifikasi dua langkah diaktifkan kembali.'
+    await loadMfa()
+    await auth.bootstrap?.()
+  } catch (e) {
+    mfaErr.value = e.message || 'Kode salah atau reaktivasi gagal.'
     if (mfaModal.value) mfaModal.value.code = ''
   } finally {
     mfaBusy.value = false
@@ -377,12 +410,18 @@ onMounted(() => {
           <div class="pf-grid">
             <div>
               <span class="pf-label">Status</span>
-              <StatusBadge :tone="mfa.enabled ? 'success' : 'neutral'" dot
-                           :label="mfa.enabled ? 'Aktif' : 'Nonaktif'" />
+              <StatusBadge :tone="mfaDisabledByAdmin ? 'warning' : (mfa.enabled ? 'success' : 'neutral')" dot
+                           :label="mfaDisabledByAdmin ? 'Dinonaktifkan Admin' : (mfa.enabled ? 'Aktif' : 'Nonaktif')" />
             </div>
             <div><span class="pf-label">Kebijakan</span><b>{{ mfa.policy_label }}</b></div>
             <div><span class="pf-label">Kode pemulihan</span><b class="tnum">{{ mfa.recovery_left }} tersisa</b></div>
             <div><span class="pf-label">Terdaftar sejak</span><b class="tnum">{{ fmtDT(mfa.enrolled_at) }}</b></div>
+            <div v-if="mfaDisabledByAdmin && mfa.disabled_by">
+              <span class="pf-label">Oleh Admin</span><b>{{ mfa.disabled_by }}</b>
+            </div>
+            <div v-if="mfaDisabledByAdmin && mfa.disabled_at">
+              <span class="pf-label">Sejak</span><b class="tnum">{{ fmtDT(mfa.disabled_at) }}</b>
+            </div>
           </div>
 
           <div v-if="mfa.required_for_me && !mfa.enabled" class="alert alert-warning pf-warn" role="status">
@@ -398,21 +437,37 @@ onMounted(() => {
           </div>
 
           <div class="pf-actions">
-            <button v-if="!mfa.enabled" class="btn btn-primary" type="button"
-                    :disabled="mfaBusy" @click="openEnableMfa">
-              <Icon name="shield" :size="16" /> Aktifkan MFA
-            </button>
-            <template v-else>
-              <button class="btn btn-primary" type="button" :disabled="mfaBusy" @click="openRotateMfa">
-                <Icon name="refresh" :size="16" /> Ganti perangkat
+            <template v-if="mfaDisabledByAdmin">
+              <button v-if="mfa.enabled" class="btn btn-primary" type="button"
+                      :disabled="mfaBusy" @click="openReenableMfa">
+                <Icon name="shield" :size="16" /> Aktifkan kembali MFA
               </button>
-              <button class="btn btn-danger" type="button"
-                      :disabled="mfaBusy || !mfa.can_disable" @click="confirmDisableMfa">
-                <Icon name="power" :size="16" /> Nonaktifkan MFA
+              <button v-else class="btn btn-primary" type="button"
+                      :disabled="mfaBusy" @click="openEnableMfa">
+                <Icon name="shield" :size="16" /> Daftarkan MFA
               </button>
             </template>
+            <template v-else>
+              <button v-if="!mfa.enabled" class="btn btn-primary" type="button"
+                      :disabled="mfaBusy" @click="openEnableMfa">
+                <Icon name="shield" :size="16" /> Aktifkan MFA
+              </button>
+              <template v-else>
+                <button class="btn btn-primary" type="button" :disabled="mfaBusy" @click="openRotateMfa">
+                  <Icon name="refresh" :size="16" /> Ganti perangkat
+                </button>
+                <button class="btn btn-danger" type="button"
+                        :disabled="mfaBusy || !mfa.can_disable" @click="confirmDisableMfa">
+                  <Icon name="power" :size="16" /> Nonaktifkan MFA
+                </button>
+              </template>
+            </template>
           </div>
-          <p v-if="mfa.enabled && !mfa.can_disable" class="pf-note">
+          <p v-if="mfaDisabledByAdmin" class="pf-note">
+            MFA sedang dinonaktifkan oleh Admin. Aktifkan kembali sendiri untuk
+            mengembalikan kewajiban verifikasi dua langkah.
+          </p>
+          <p v-else-if="mfa.enabled && !mfa.can_disable" class="pf-note">
             MFA tidak dapat dimatikan sendiri karena diwajibkan untuk role Anda.
             Hubungi Admin bila perlu reset.
           </p>
@@ -427,7 +482,7 @@ onMounted(() => {
         </p>
         <p v-if="mfa" class="pf-note tnum">Tersisa {{ mfa.recovery_left }} kode.</p>
         <div class="pf-actions">
-          <button class="btn" type="button" :disabled="mfaBusy" @click="openMfaAction('regen')">
+          <button v-if="!mfaDisabledByAdmin" class="btn" type="button" :disabled="mfaBusy" @click="openMfaAction('regen')">
             <Icon name="refresh" :size="16" /> Buat ulang kode
           </button>
           <button class="btn" type="button" :disabled="!lastRecoveryCodes.length"
@@ -435,6 +490,9 @@ onMounted(() => {
             <Icon name="download" :size="16" /> Unduh kode
           </button>
         </div>
+        <p v-if="mfaDisabledByAdmin" class="pf-note">
+          MFA sedang dinonaktifkan Admin; kode pemulihan dikelola oleh Admin.
+        </p>
       </SectionCard>
     </template>
 
@@ -442,6 +500,7 @@ onMounted(() => {
     <Modal v-if="mfaModal" :title="mfaModal.type === 'codes' ? 'Kode Pemulihan MFA'
       : mfaModal.type === 'enable' ? 'Aktifkan MFA'
       : mfaModal.type === 'rotate' ? 'Verifikasi Authenticator Lama'
+      : mfaModal.type === 'reenable' ? 'Aktifkan Kembali MFA'
       : mfaModal.type === 'disable' ? 'Nonaktifkan MFA' : 'Kode Pemulihan Baru'"
       @close="mfaModal = null">
       <div v-if="mfaErr" class="alert alert-error" role="alert">
@@ -511,6 +570,24 @@ onMounted(() => {
         <button class="btn btn-primary" type="button" style="width:100%;margin-top:10px"
                 :disabled="mfaBusy || mfaModal.code.length !== 6" @click="startRotateMfa">
           {{ mfaBusy ? 'Memverifikasi…' : 'Lanjut Ganti Perangkat' }}
+        </button>
+      </div>
+
+      <!-- Reaktivasi setelah dinonaktifkan Admin -->
+      <div v-else-if="mfaModal.type === 'reenable'">
+        <p class="pf-note">
+          Masukkan kode 6 digit dari aplikasi authenticator untuk mengaktifkan
+          kembali verifikasi dua langkah. Tindakan ini memerlukan PIN ulang (step-up).
+        </p>
+        <FormField label="Kode 6 digit dari aplikasi" field-id="mfa-code">
+          <template #default="{ id }">
+            <input :id="id" class="input pf-otp" inputmode="numeric" maxlength="6" placeholder="000000"
+                   :value="mfaModal.code" @input="mfaCodeInput($event, mfaModal)" />
+          </template>
+        </FormField>
+        <button class="btn btn-primary" type="button" style="width:100%;margin-top:10px"
+                :disabled="mfaBusy || mfaModal.code.length !== 6" @click="submitReenableMfa">
+          {{ mfaBusy ? 'Memproses…' : 'Aktifkan Kembali MFA' }}
         </button>
       </div>
 

@@ -28,15 +28,16 @@ function makeRouter() {
       { path: '/receptionist', component: Blank },
       { path: '/recruitment', component: Blank },
       { path: '/first-work', component: Blank },
+      { path: '/profile', component: Blank },
     ],
   })
 }
 
-async function mountLayout({ role = 'admin', userName = 'admin', isHo = true, path = '/settings', branchName = '' } = {}) {
+async function mountLayout({ role = 'admin', userName = 'admin', isHo = true, path = '/settings', branchName = '', userExtra = {} } = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
-  auth.user = { role, user_name: userName, full_name: 'Uji', is_ho_admin: isHo, branch_name: branchName }
+  auth.user = { role, user_name: userName, full_name: 'Uji', is_ho_admin: isHo, branch_name: branchName, ...userExtra }
   apiMock.mockImplementation((p) => {
     if (p === '/api/nav/badges') return Promise.resolve({ badges: { ga_pending: 3, first_work_pending: 4 } })
     return Promise.resolve({})
@@ -233,6 +234,41 @@ describe('AppLayout — P1 navigasi', () => {
   })
 
   // Fase 0 — matriks visibilitas menu sebagai jaring pengaman regresi.
+  it('banner MFA admin-disabled tampil dua varian tanpa tombol tutup', async () => {
+    const enrolled = await mountLayout({
+      role: 'ga', userName: 'ga_sby', isHo: false, path: '/cash',
+      userExtra: { mfa_disabled_by_admin: true, mfa_enrolled: true, mfa_override: 'disabled' },
+    })
+    const b1 = enrolled.w.find('.mfa-admin-banner')
+    expect(b1.exists()).toBe(true)
+    expect(b1.text()).toContain('MFA dinonaktifkan oleh Admin.')
+    const l1 = b1.find('a')
+    expect(l1.exists()).toBe(true)
+    expect(l1.attributes('href')).toBe('/profile')
+    expect(l1.text()).toContain('Aktifkan kembali di Profil Saya')
+    expect(b1.findAll('button')).toHaveLength(0)
+    enrolled.w.unmount()
+
+    const fresh = await mountLayout({
+      role: 'ga', userName: 'ga_sby', isHo: false, path: '/cash',
+      userExtra: { mfa_disabled_by_admin: true, mfa_enrolled: false, mfa_override: 'disabled' },
+    })
+    const b2 = fresh.w.find('.mfa-admin-banner')
+    expect(b2.exists()).toBe(true)
+    expect(b2.text()).toContain('Kewajiban MFA dinonaktifkan oleh Admin.')
+    expect(b2.find('a').attributes('href')).toBe('/profile')
+    expect(b2.find('a').text()).toContain('Daftarkan MFA di Profil Saya')
+    expect(b2.findAll('button')).toHaveLength(0)
+    fresh.w.unmount()
+
+    const normal = await mountLayout({
+      role: 'ga', userName: 'ga_sby', isHo: false, path: '/cash',
+      userExtra: { mfa_disabled_by_admin: false, mfa_enrolled: true, mfa_override: 'inherit' },
+    })
+    expect(normal.w.find('.mfa-admin-banner').exists()).toBe(false)
+    normal.w.unmount()
+  })
+
   it('menu MFA terlihat untuk Admin Pusat & Admin Cabang, bukan non-admin', async () => {
     const ho = await mountLayout({ userName: 'admin', isHo: true })
     expect(ho.w.findAll('.side-nav a').some((a) => a.text() === 'MFA'

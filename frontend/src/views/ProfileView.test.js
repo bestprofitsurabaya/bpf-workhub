@@ -8,6 +8,7 @@ const { apiMock, authMock } = vi.hoisted(() => ({
     role: 'finance',
     meta: { label: 'Finance', icon: '💰', color: '#059669' },
     user: { user_name: 'finance_smg', full_name: 'Finance Semarang', branch_name: 'Cabang Semarang' },
+    bootstrap: vi.fn(() => Promise.resolve()),
   },
 }))
 vi.mock('../api', () => ({ api: apiMock }))
@@ -22,6 +23,10 @@ const PROFILE = {
 
 // Status MFA per test (v2.136.3 — alur ganti perangkat).
 let mfaEnabled = false
+let mfaOverride = 'inherit'
+let mfaDisabledBy = null
+let mfaDisabledAt = null
+const setupStarted = []
 
 function mountView() {
   apiMock.mockImplementation((path, opts) => {
@@ -32,14 +37,25 @@ function mountView() {
       return Promise.resolve({ status: 'success', msg: 'Tersimpan', user: { ...PROFILE, ...(opts.body.full_name ? { full_name: opts.body.full_name } : {}) } })
     }
     if (path === '/api/auth/mfa/status') {
+      const disabled = mfaOverride === 'disabled'
       return Promise.resolve({
         status: 'success', enabled: mfaEnabled, enrolled_at: null, policy: 'required_roles',
         policy_label: 'Wajib untuk role terpilih', required_for_me: false,
-        can_disable: true, recovery_left: 0, grace_days_left: 0,
+        can_disable: !disabled, recovery_left: 0, grace_days_left: 0,
+        override: mfaOverride, disabled_by_admin: disabled,
+        disabled_by: disabled ? mfaDisabledBy : null,
+        disabled_at: disabled ? mfaDisabledAt : null,
       })
     }
     if (path === '/api/auth/mfa/setup/start') {
+      setupStarted.push(opts?.body || {})
       return Promise.resolve({ status: 'success', qr: 'data:image/svg+xml;base64,AAA', secret: 'NEWSECRET' })
+    }
+    if (path === '/api/auth/mfa/setup/confirm') {
+      return Promise.resolve({ status: 'success', recovery_codes: ['AAAA1111', 'BBBB2222'] })
+    }
+    if (path === '/api/auth/mfa/reenable') {
+      return Promise.resolve({ status: 'success', msg: 'Verifikasi dua langkah diaktifkan kembali.' })
     }
     return Promise.resolve({})
   })
@@ -51,6 +67,10 @@ describe('ProfileView (Profil Saya)', () => {
     vi.clearAllMocks()
     authMock.user.full_name = 'Finance Semarang'
     mfaEnabled = false
+    mfaOverride = 'inherit'
+    mfaDisabledBy = null
+    mfaDisabledAt = null
+    setupStarted.length = 0
   })
 
   it('memuat profil sendiri dan menampilkan data akun', async () => {
@@ -178,6 +198,76 @@ describe('ProfileView (Profil Saya)', () => {
       expect(label).toBe(label.trim())
       expect(label).not.toBe(label.toUpperCase())
     }
+    w.unmount()
+  })
+
+  it('override disabled + terdaftar: reaktivasi lewat kode authenticator + step-up', async () => {
+    mfaEnabled = true
+    mfaOverride = 'disabled'
+    mfaDisabledBy = 'admin_sby'
+    mfaDisabledAt = '2026-12-17 10:30:00'
+    const w = mountView()
+    await flushPromises()
+    const txt = w.text()
+    expect(txt).toContain('Dinonaktifkan Admin')
+    expect(txt).toContain('Oleh Admin')
+    expect(txt).toContain('admin_sby')
+    expect(txt).toContain('Sejak')
+    for (const hidden of ['Ganti perangkat', 'Nonaktifkan MFA', 'Buat ulang kode']) {
+      expect(w.findAll('button').some((b) => b.text().includes(hidden)), hidden).toBe(false)
+    }
+    const reenable = w.findAll('button').find((b) => b.text().includes('Aktifkan kembali MFA'))
+    expect(reenable).toBeTruthy()
+    apiMock.mockClear()
+    await reenable.trigger('click')
+    await flushPromises()
+    const dialog = w.find('[role="dialog"]')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('Aktifkan Kembali MFA')
+    await dialog.find('input[placeholder="000000"]').setValue('123456')
+    const submit = dialog.findAll('button').find((b) => b.text() === 'Aktifkan Kembali MFA')
+    expect(submit).toBeTruthy()
+    await submit.trigger('click')
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledWith('/api/auth/mfa/reenable', {
+      method: 'POST', body: { code: '123456' },
+    })
+    expect(apiMock.mock.calls.filter((c) => c[0] === '/api/auth/mfa/status').length)
+      .toBeGreaterThanOrEqual(1)
+    expect(authMock.bootstrap).toHaveBeenCalled()
+    expect(w.find('[role="dialog"]').exists()).toBe(false)
+    expect(w.text()).toContain('Verifikasi dua langkah diaktifkan kembali.')
+    w.unmount()
+  })
+
+  it('override disabled + belum terdaftar: Daftarkan MFA lewat setup/start + confirm', async () => {
+    mfaEnabled = false
+    mfaOverride = 'disabled'
+    mfaDisabledBy = 'admin_sby'
+    mfaDisabledAt = '2026-12-17 10:30:00'
+    const w = mountView()
+    await flushPromises()
+    expect(w.text()).toContain('Dinonaktifkan Admin')
+    for (const hidden of ['Ganti perangkat', 'Nonaktifkan MFA', 'Buat ulang kode']) {
+      expect(w.findAll('button').some((b) => b.text().includes(hidden)), hidden).toBe(false)
+    }
+    const daftar = w.findAll('button').find((b) => b.text().includes('Daftarkan MFA'))
+    expect(daftar).toBeTruthy()
+    expect(daftar.text()).not.toContain('Aktifkan kembali')
+    apiMock.mockClear()
+    await daftar.trigger('click')
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledWith('/api/auth/mfa/setup/start', { method: 'POST' })
+    const dialog = w.find('[role="dialog"]')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('NEWSECRET')
+    await dialog.find('input[placeholder="000000"]').setValue('654321')
+    await dialog.findAll('button').find((b) => b.text() === 'Aktifkan MFA').trigger('click')
+    await flushPromises()
+    expect(apiMock).toHaveBeenCalledWith('/api/auth/mfa/setup/confirm', {
+      method: 'POST', body: { code: '654321' },
+    })
+    expect(authMock.bootstrap).toHaveBeenCalled()
     w.unmount()
   })
 
