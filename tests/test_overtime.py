@@ -187,6 +187,16 @@ class TestFetchSheetRows:
         monkeypatch.setattr(ro, '_resolve_host_ips',
                             lambda host, port: [ipaddress.ip_address('93.184.216.34')])
 
+        class _FakeSock:
+            def getpeername(self):
+                return ('93.184.216.34', 443)
+
+        class _FakeConn:
+            sock = _FakeSock()
+
+        class _FakeRaw:
+            _connection = _FakeConn()
+
         class FakeResp:
             def __init__(self, url_):
                 self.url = url_
@@ -194,6 +204,11 @@ class TestFetchSheetRows:
                 self.headers = {}
                 self.content = body.encode('utf-8-sig')
                 self._json = is_json
+                self.raw = _FakeRaw()
+            def iter_content(self, chunk_size=65536):
+                yield self.content
+            def close(self):
+                pass
             def raise_for_status(self):
                 pass
             def json(self):
@@ -238,12 +253,27 @@ class TestFetchSheetRows:
         monkeypatch.setattr(ro, '_resolve_host_ips',
                             lambda host, port: [ipaddress.ip_address('93.184.216.34')])
 
+        class _FakeSock:
+            def getpeername(self):
+                return ('93.184.216.34', 443)
+
+        class _FakeConn:
+            sock = _FakeSock()
+
+        class _FakeRaw:
+            _connection = _FakeConn()
+
         class FakeResp:
             def __init__(self, status, content=b'', headers=None):
                 self.status_code = status
                 self.content = content
                 self.headers = headers or {}
+                self.raw = _FakeRaw()
             url = ''
+            def iter_content(self, chunk_size=65536):
+                yield self.content
+            def close(self):
+                pass
             def raise_for_status(self):
                 pass
             def json(self):
@@ -274,10 +304,25 @@ class TestFetchSheetRows:
         monkeypatch.setattr(ro, '_resolve_host_ips',
                             lambda host, port: [ipaddress.ip_address('93.184.216.34')])
 
+        class _FakeSock:
+            def getpeername(self):
+                return ('93.184.216.34', 443)
+
+        class _FakeConn:
+            sock = _FakeSock()
+
+        class _FakeRaw:
+            _connection = _FakeConn()
+
         class FakeResp:
             status_code = 302
             headers = {'Location': 'http://127.0.0.1/secret'}
             content = b''
+            raw = _FakeRaw()
+            def iter_content(self, chunk_size=65536):
+                yield b''
+            def close(self):
+                pass
             def raise_for_status(self):
                 pass
 
