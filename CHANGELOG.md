@@ -7,6 +7,32 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.149.0 — 17 Desember 2026 (Kontrol MFA per user oleh admin)
+
+- **Admin dapat menonaktifkan, mengaktifkan, melihat QR, dan mereset MFA per
+  user** lewat halaman `/security/mfa`. Semua aksi sensitif wajib step-up PIN,
+  tercatat di Audit Log, dan tidak memuat rahasia TOTP/kode pemulihan. Admin
+  tidak dapat menonaktifkan MFA akunnya sendiri.
+- **Cakupan mengikuti peran admin**: Admin Pusat mengelola semua user; Admin
+  Cabang hanya user non-admin di cabangnya. `PUT /api/security/mfa/settings`
+  dan reset destruktif tetap khusus Admin Pusat.
+- **Nonaktif MFA hanya melepas kewajiban**: `mfa_enabled`, `mfa_secret`,
+  `mfa_enrolled_at`, dan kode pemulihan tetap utuh. Override per user
+  (`inherit`/`required`/`disabled`) disimpan di `users.mfa_override` dan
+  menang atas kebijakan berbasis peran.
+- **Reaktivasi mandiri**: user terdaftar cukup memakai PIN + kode authenticator
+  (tanpa mendaftar ulang); user belum terdaftar mendaftarkan authenticator baru
+  (QR + kunci manual). Banner di layout dan status di Profil Saya menampilkan
+  keadaan "Dinonaktifkan Admin" serta tombol `Aktifkan kembali MFA` /
+  `Daftarkan MFA`.
+- **Kill switch global** `mfa_policy=off` tetap menang atas semua override dan
+  menyembunyikan banner penanda.
+- **Lihat QR** hanya untuk user terdaftar: QR dan kunci manual berasal dari
+  rahasia yang sama tanpa rotasi, respons `Cache-Control: no-store`, dan
+  rahasia tidak masuk audit, log, maupun penyimpanan browser.
+- **Dokumentasi**: `docs/internal/PANDUAN_MFA_USER.md` diperbarui dengan
+  kontrol per-user, banner, reaktivasi, dan batas cakupan Admin Cabang.
+
 ## v2.148.0 — 16 Desember 2026 (Batch 2: aset, operasional, dan Cash penuh)
 
 - **Tujuh halaman menjadi meja kerja modul**: Aset & Pemeliharaan, Penugasan
