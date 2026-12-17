@@ -12,20 +12,24 @@ run_as_app() {
 
 if [ "$(id -u)" = "0" ]; then
     # Folder tulis yang mungkin bind mount milik root (best-effort; mount :ro
-    # akan gagal dan diabaikan).
+    # akan gagal dan diabaikan). Isi folder juga di-chown karena file lama
+    # dari container root (mis. JSON news_scraper, cache CCTV, berkas transcoder)
+    # harus bisa ditimpa/dihapus appuser.
+    [ -e /app/data ] && chown appuser:appuser /app/data 2>/dev/null || true
     for d in \
         /app/uploads \
-        /app/uploads/agenda \
-        /app/uploads/first_work \
-        /app/uploads/overtime \
-        /app/data \
         /app/data/cctv \
         /app/data/transcoder \
         /app/data/subsidy_attest \
         /app/data/apk \
         /app/data/news_scraper \
+        /app/data/backups \
         /app/subsidy_gate; do
-        [ -e "$d" ] && chown appuser:appuser "$d" 2>/dev/null || true
+        if [ -d "$d" ]; then
+            if [ -n "$(find "$d" \( ! -user appuser -o ! -group appuser \) -print -quit 2>/dev/null)" ]; then
+                chown -R appuser:appuser "$d" 2>/dev/null || true
+            fi
+        fi
     done
 
     if [ "$1" = "server" ] || [ $# -eq 0 ]; then
