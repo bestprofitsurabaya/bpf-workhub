@@ -396,10 +396,39 @@ def _check_public_url(url):
         if not ips:
             raise ValueError(f'Host tidak dapat di-resolve: {host}')
     for ip in ips:
-        if (not ip.is_global or ip.is_private or ip.is_loopback
-                or ip.is_link_local or ip.is_reserved or ip.is_multicast
-                or ip.is_unspecified):
+        if not _is_public_ip(ip):
             raise ValueError(f'URL ke IP private/internal tidak diizinkan: {ip}')
+
+
+def _is_public_ip(ip):
+    """True bila alamat IP publik (bukan private/loopback/link-local dll)."""
+    if getattr(ip, 'ipv4_mapped', None) is not None:
+        ip = ip.ipv4_mapped
+    return not (not ip.is_global or ip.is_private or ip.is_loopback
+                or ip.is_link_local or ip.is_reserved or ip.is_multicast
+                or ip.is_unspecified)
+
+
+def _verify_peer_ip(resp):
+    """SSRF anti-DNS-rebinding: peer IP socket yang benar-benar terhubung
+    harus publik. Dipanggil sebelum isi respons dibaca."""
+    raw = getattr(resp, 'raw', None)
+    conn = getattr(raw, '_connection', None)
+    sock = getattr(conn, 'sock', None) if conn is not None else None
+    peer = None
+    if sock is not None:
+        try:
+            peer = sock.getpeername()[0]
+        except Exception:
+            peer = None
+    if not peer:
+        raise ValueError('Tidak dapat memverifikasi alamat peer koneksi')
+    try:
+        ip = ipaddress.ip_address(str(peer).split('%', 1)[0])
+    except ValueError:
+        raise ValueError(f'Alamat peer tidak valid: {peer}')
+    if not _is_public_ip(ip):
+        raise ValueError(f'Koneksi ke IP private/internal ditolak: {ip}')
 
 
 def _resolve_host_ips(host, port):
@@ -414,13 +443,15 @@ def _resolve_host_ips(host, port):
     return ips
 
 
-def _public_http_get(url, *, params=None, timeout=30, max_redirects=5,
+def _public_http_get(url, *, params=None, timeout=30, max_redirects=3,
                      max_bytes=None, headers=None):
-    """GET terkendali: validasi SSRF tiap hop, redirect manual, batas ukuran.
+    """GET terkendali: validasi SSRF tiap hop, redirect manual, peer check.
 
     Semua request (termasuk redirect) dicek SEBELUM dikirim sehingga tujuan
-    internal/private tidak pernah dihubungi. ValueError dilempar untuk URL
-    yang tidak lolos kebijakan (pemanggil memperlakukannya sebagai 400).
+    internal/private tidak pernah dihubungi; setelah koneksi terbentuk, peer
+    IP socket diverifikasi ulang (anti DNS rebinding). Isi dibaca streaming
+    dengan batas max_bytes. ValueError dilempar untuk URL/koneksi yang tidak
+    lolos kebijakan.
     """
     current = url
     cur_params = params
@@ -428,24 +459,40 @@ def _public_http_get(url, *, params=None, timeout=30, max_redirects=5,
     for _hop in range(max_redirects + 1):
         _check_public_url(current)
         resp = requests.get(current, params=cur_params, timeout=timeout,
-                            headers=hdrs, allow_redirects=False)
-        status = getattr(resp, 'status_code', 200) or 200
-        if status in (301, 302, 303, 307, 308):
-            rheaders = getattr(resp, 'headers', {}) or {}
-            loc = rheaders.get('Location') or rheaders.get('location')
-            if not loc:
-                raise ValueError('Redirect tanpa Location')
-            current = urljoin(current, loc)
-            cur_params = None  # parameter query awal tidak dibawa ke host redirect
-            continue
-        final_url = getattr(resp, 'url', None) or current
-        _check_public_url(final_url)
-        if max_bytes is not None:
-            body = getattr(resp, 'content', b'') or b''
-            if len(body) > max_bytes:
-                raise ValueError('Ukuran data sumber terlalu besar')
-        resp.raise_for_status()
-        return resp
+                            headers=hdrs, allow_redirects=False, stream=True)
+        try:
+            _verify_peer_ip(resp)
+            status = getattr(resp, 'status_code', 200) or 200
+            if status in (301, 302, 303, 307, 308):
+                rheaders = getattr(resp, 'headers', {}) or {}
+                loc = rheaders.get('Location') or rheaders.get('location')
+                if not loc:
+                    raise ValueError('Redirect tanpa Location')
+                current = urljoin(current, loc)
+                cur_params = None  # parameter query awal tidak dibawa ke host redirect
+                resp.close()
+                continue
+            final_url = getattr(resp, 'url', None) or current
+            _check_public_url(final_url)
+            chunks, total = [], 0
+            for chunk in resp.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if max_bytes is not None and total > max_bytes:
+                    raise ValueError('Ukuran data sumber terlalu besar')
+                chunks.append(chunk)
+            # Materialisasi agar pemanggil tetap bisa memakai .content/.json()
+            resp._content = b''.join(chunks)
+            resp._content_consumed = True
+            resp.raise_for_status()
+            return resp
+        except Exception:
+            try:
+                resp.close()
+            except Exception:
+                pass
+            raise
     raise ValueError('Terlalu banyak redirect')
 
 
