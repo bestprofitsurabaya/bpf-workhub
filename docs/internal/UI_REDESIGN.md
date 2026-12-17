@@ -261,3 +261,32 @@ screenshot 1440/768/390 + dark → tes → deploy.
   tetap nonaktif tanpa catatan sambil menampilkan petunjuk inline.
 - **Batch berikutnya:** inventaris IT & utilitas, pipeline rekrutmen, lalu
   HR/keuangan/status; emoji di luar cakupan Batch 2 masih ada.
+
+
+## 12. Audit keseragaman UI (17 Desember 2026)
+
+Audit kode + `impeccable detect` atas `frontend/src` menemukan:
+
+- **Sudah diperbaiki (Batch 0–2 + komponen bersama):** warna status/latar di
+  Water/Cash/Analytics/Expenses kini memakai token (`--success`, `--warning`,
+  `--danger`, `--primary`, `--border`); tabel mentah di Settings/Users/Water
+  diberi `<caption class="sr-only">` + `scope="col"`; override lokal
+  `.badge*` di GaDashboard/BBMTab/ServiceTab dihapus sehingga memakai badge
+  global beserta varian gelapnya.
+- **Belum masuk batch (43 dari 61 view):** batch 3 (inventaris IT & utilitas),
+  batch 4 (pipeline rekrutmen, CV, FirstWork, Agenda), batch 5 (HR, keuangan,
+  status), ditambah dashboard per peran dan tab driver. Masih ada definisi
+  lokal `.card`/`.btn` di ItEfView, PdfKitView, TranscoderView, MfaView;
+  emoji pada 49 berkas; `alert()`/`confirm()`/`prompt()` di OvertimeView,
+  FirstWorkView, RecruitmentCasesView, GaDashboard, DriverView; dan tabel
+  mentah tanpa caption di sebagian view tersebut.
+- **Catatan verifikasi:** `npm test` 777 tes lulus; satu berkas
+  (`OpsMapView.test.js`) gagal karena `frontend/node_modules` host CSS NAS
+  belum memuat `leaflet` (stale), bukan kegagalan kode — build Docker memakai
+  `npm install` bersih dari `package*.json`.
+- **`impeccable detect`:** 16 temuan ringan (border-left aksen dekoratif,
+  em-dash berlebih di teks FirstWork); tidak ada pelanggaran kontras atau
+  anti-pattern berat.
+
+Langkah berikutnya tetap sesuai bagian 5: batch 3 → 4 → 5 dengan persetujuan
+per batch; audit ini tidak mengubah API, izin, atau data.

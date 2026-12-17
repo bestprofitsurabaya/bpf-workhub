@@ -34,6 +34,11 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 - **Dokumentasi**: `docs/internal/SECURITY.md` dan
   `docs/internal/BACKUP.md` diperbarui untuk backup terenkripsi, tautan
   bertanda tangan, validasi SSRF, dan rotasi rahasia.
+- **Keseragaman UI**: warna status di Water/Cash/Analytics/Expenses memakai
+  token (dark mode utuh), tabel mentah Settings/Users/Water diberi caption,
+  dan override badge lokal GaDashboard/BBMTab/ServiceTab dihapus agar memakai
+  badge global. Audit mencatat sisa cakupan: 43 view belum masuk batch
+  redesign (Batch 3–5), emoji/dialog native masih ada di halaman lama.
 
 ## v2.150.0 — 17 Desember 2026 (Perbaikan temuan audit keamanan)
 
