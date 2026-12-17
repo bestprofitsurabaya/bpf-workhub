@@ -32,10 +32,20 @@ describe('menu sidebar', () => {
       Operasional: 8,
       Persetujuan: 1,
       'Rekrutmen & Trainee': 1,
-      Administrasi: 4,
+      Administrasi: 5,
       'Perkakas IT': 6,
     })
-    expect(items).toHaveLength(29)
+    expect(items).toHaveLength(30)
+  })
+
+  it('menu MFA terlihat untuk Admin Pusat & Admin Cabang', () => {
+    const mfa = items.find((i) => i.path === '/security/mfa')
+    expect(mfa).toBeTruthy()
+    expect(mfa.label).toBe('MFA')
+    expect(mfa.icon).toBe('shield')
+    expect(mfa.roles).toEqual(['admin'])
+    expect(mfa.hoAdminOnly).toBeUndefined()
+    expect(mfa.group).toBe('Administrasi')
   })
 
   it('setiap path unik dan setiap item punya roles', () => {

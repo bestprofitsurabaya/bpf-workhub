@@ -45,7 +45,9 @@ async function mountView({ tab = '', scope = 'operational', failPaths = [] } = {
         status: 'success', policy: 'required_roles', policy_label: 'Wajib untuk role terpilih',
         required_roles: ['admin', 'finance'], grace_days: 7, grace_days_left: 6.5,
         roles: [{ role: 'admin', total: 2, enrolled: 1, required: true }],
-        users: [{ username: 'admin', full_name: 'Admin Pusat', role: 'admin', mfa_enabled: true, mfa_enrolled_at: '2026-11-17 09:00:00' }],
+        users: [{ username: 'admin', full_name: 'Admin Pusat', role: 'admin', branch_code: 'JKT',
+          mfa_enabled: true, mfa_enrolled_at: '2026-11-17 09:00:00',
+          mfa_override: 'inherit', mfa_override_at: null, mfa_override_by: null }],
         stats: { total: 2, enrolled: 1 },
         last_change: { at: '2026-12-01 10:00:00', by: 'admin' },
       })
@@ -200,6 +202,14 @@ describe('SettingsView', () => {
     expect(apiMock).not.toHaveBeenCalledWith('/api/security/mfa/settings')
     expect(apiMock).not.toHaveBeenCalledWith('/api/demo/status')
     w.unmount()
+
+    // /system tetap HO-only: admin cabang tidak melihat panel MFA di sana.
+    apiMock.mockClear()
+    const sys = await mountView({ scope: 'system', tab: 'mfa' })
+    expect(sys.findAll('.settings-nav-btn').map((b) => b.text()).join(' ')).not.toContain('MFA')
+    expect(sys.text()).not.toContain('Verifikasi Dua Langkah (MFA)')
+    expect(apiMock).not.toHaveBeenCalledWith('/api/security/mfa/settings')
+    sys.unmount()
   })
 
   it('Fase 3B: panel sistem memakai SectionCard, StatusBadge, dan FormField terhubung', async () => {

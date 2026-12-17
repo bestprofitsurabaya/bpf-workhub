@@ -68,6 +68,7 @@ const routes = [
       { path: 'profile', name: 'profile', component: () => import('../views/ProfileView.vue'), meta: { title: 'Profil Saya' } },
       { path: 'settings', name: 'settings', component: () => import('../views/SettingsView.vue'), props: { scope: 'operational' }, meta: { roles: ['admin'], title: 'Pengaturan' } },
       { path: 'system', name: 'system', component: () => import('../views/SettingsView.vue'), props: { scope: 'system' }, meta: { roles: [...IT_ROLES, 'admin'], hoAdminOnly: true, title: 'Sistem & Tata Kelola' } },
+      { path: 'security/mfa', name: 'security-mfa', component: () => import('../views/MfaAdminView.vue'), meta: { roles: ['admin'], title: 'MFA' } },
       { path: 'logs', name: 'logs', component: () => import('../views/LogsView.vue'), meta: { roles: ['admin'], hoAdminOnly: true } },
       { path: 'access-matrix', name: 'access-matrix', component: () => import('../views/AccessMatrixView.vue'), meta: { roles: ['admin'], hoAdminOnly: true, title: 'Matriks Akses' } },
       { path: 'water', name: 'water', component: () => import('../views/WaterView.vue'), meta: { roles: ['ob', 'finance', 'admin'] } },

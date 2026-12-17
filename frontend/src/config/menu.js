@@ -70,6 +70,7 @@ export const MENU_GROUPS = [
       { label: 'Review Akses', path: '/access-review', icon: 'id-card', roles: ['admin'], hoAdminOnly: true },
       { label: 'Audit Log', path: '/logs', icon: 'log', roles: ['admin'], hoAdminOnly: true },
       { label: 'Matriks Akses', path: '/access-matrix', icon: 'shield', roles: ['admin'], hoAdminOnly: true },
+      { label: 'MFA', path: '/security/mfa', icon: 'shield', roles: ['admin'] },
       { label: 'Sistem & Tata Kelola', path: '/system', icon: 'shield',
         roles: IT_ROLES_WITH_ADMIN, hoAdminOnly: true },
     ],

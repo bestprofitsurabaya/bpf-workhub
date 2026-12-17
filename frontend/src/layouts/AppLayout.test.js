@@ -233,6 +233,22 @@ describe('AppLayout — P1 navigasi', () => {
   })
 
   // Fase 0 — matriks visibilitas menu sebagai jaring pengaman regresi.
+  it('menu MFA terlihat untuk Admin Pusat & Admin Cabang, bukan non-admin', async () => {
+    const ho = await mountLayout({ userName: 'admin', isHo: true })
+    expect(ho.w.findAll('.side-nav a').some((a) => a.text() === 'MFA'
+      && a.attributes('href') === '/security/mfa')).toBe(true)
+    ho.w.unmount()
+
+    const cabang = await mountLayout({ userName: 'admin_sby', isHo: false })
+    expect(cabang.w.findAll('.side-nav a').some((a) => a.text() === 'MFA'
+      && a.attributes('href') === '/security/mfa')).toBe(true)
+    cabang.w.unmount()
+
+    const ga = await mountLayout({ role: 'ga', userName: 'ga_sby', isHo: false, path: '/cash' })
+    expect(ga.w.findAll('.side-nav a').some((a) => a.text() === 'MFA')).toBe(false)
+    ga.w.unmount()
+  })
+
   it('matriks visibilitas: Admin Pusat, admin cabang, dan IT', async () => {
     const ho = await mountLayout({ userName: 'admin', isHo: true })
     const hoNav = ho.w.find('.side-nav').text()

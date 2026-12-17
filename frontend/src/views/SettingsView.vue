@@ -14,9 +14,9 @@ import Icon from '../components/Icon.vue'
 import DataTable from '../components/DataTable.vue'
 import RowMenu from '../components/RowMenu.vue'
 import EmptyState from '../components/EmptyState.vue'
+import MfaAdminPanel from '../components/MfaAdminPanel.vue'
 import { identity } from '../stores/identity'
 import { useAuthStore } from '../stores/auth'
-import { useStepupStore } from '../stores/stepup'
 
 // Fase 2 UX — satu komponen, dua rute: /settings (operasional) dan /system
 // (kebijakan/teknis). Tab aktif dibawa di query `?tab=` agar bisa di-bookmark.
@@ -154,14 +154,6 @@ const DOC_COLUMNS = [
   { key: 'branch_code', label: 'Cabang' },
   { key: 'signer', label: 'Penandatangan' },
   { key: 'sha256', label: 'Hash (SHA-256)' },
-]
-const MFA_COLUMNS = [
-  { key: 'username', label: 'Username' },
-  { key: 'full_name', label: 'Nama' },
-  { key: 'role', label: 'Role' },
-  { key: 'mfa', label: 'MFA' },
-  { key: 'enrolled_at', label: 'Terdaftar' },
-  { key: 'actions', label: '' },
 ]
 
 // Cabang (v2.19.2) — multi-cabang: satu instalasi, banyak cabang (DB terpisah)
@@ -660,103 +652,6 @@ async function verifyDoc() {
   finally { docVerifyBusy.value = false }
 }
 
-// ---- MFA TOTP (v2.112.0) — kebijakan admin ----
-const stepup = useStepupStore()
-const mfaCfg = ref({ policy: 'required_roles', required_roles: [], grace_days: 7 })
-const mfaData = ref(null)
-const mfaBusy = ref(false)
-const mfaMsg = ref('')
-const mfaErr = ref('')
-const mfaLoading = ref(false)
-const mfaSearch = ref('')
-
-async function loadMfaSettings() {
-  mfaLoading.value = true
-  mfaErr.value = ''
-  try {
-    const d = await api('/api/security/mfa/settings')
-    mfaData.value = d
-    mfaCfg.value = {
-      policy: d.policy,
-      required_roles: [...(d.required_roles || [])],
-      grace_days: d.grace_days,
-    }
-  } catch (e) {
-    mfaErr.value = e.message || 'Gagal memuat pengaturan MFA.'
-  } finally { mfaLoading.value = false }
-}
-
-function mfaRoleChecked(role) {
-  return mfaCfg.value.required_roles.includes(role)
-}
-
-function toggleMfaRole(role) {
-  const list = mfaCfg.value.required_roles
-  const i = list.indexOf(role)
-  if (i >= 0) list.splice(i, 1)
-  else list.push(role)
-}
-
-async function saveMfaSettings() {
-  mfaBusy.value = true
-  mfaMsg.value = ''
-  try {
-    const d = await stepup.require(
-      () => api('/api/security/mfa/settings', {
-        method: 'PUT',
-        body: {
-          policy: mfaCfg.value.policy,
-          required_roles: mfaCfg.value.required_roles,
-          grace_days: Number(mfaCfg.value.grace_days) || 0,
-        },
-      }),
-      'Simpan kebijakan MFA',
-    )
-    if (!d) return
-    mfaMsg.value = (d.msg || 'Kebijakan MFA disimpan.'); NOTICE['mfaMsg'] = 'success'
-    await loadMfaSettings()
-  } catch (e) {
-    mfaMsg.value = e.message; NOTICE['mfaMsg'] = 'error'
-  } finally {
-    mfaBusy.value = false
-  }
-}
-
-async function resetMfaUser(username) {
-  const ok = await ask(
-    `Reset MFA untuk ${username}?\n\nRahasia TOTP & kode pemulihan dihapus. ` +
-    'User akan mendaftar ulang saat login berikutnya (bila role-nya wajib MFA).',
-    { confirmText: 'Ya, reset', danger: true },
-  )
-  if (!ok) return
-  mfaBusy.value = true
-  mfaMsg.value = ''
-  try {
-    const d = await stepup.require(
-      () => api(`/api/security/mfa/users/${encodeURIComponent(username)}/reset`, { method: 'POST' }),
-      `Reset MFA ${username}`,
-    )
-    if (!d) return
-    mfaMsg.value = (d.msg || 'MFA direset.'); NOTICE['mfaMsg'] = 'success'
-    await loadMfaSettings()
-  } catch (e) {
-    mfaMsg.value = e.message; NOTICE['mfaMsg'] = 'error'
-  } finally {
-    mfaBusy.value = false
-  }
-}
-
-const mfaUsersFiltered = computed(() => {
-  const q = mfaSearch.value.trim().toLowerCase()
-  const rows = mfaData.value?.users || []
-  if (!q) return rows.slice(0, 60)
-  return rows.filter((u) =>
-    (u.username || '').toLowerCase().includes(q) ||
-    (u.full_name || '').toLowerCase().includes(q) ||
-    (u.role || '').toLowerCase().includes(q)
-  ).slice(0, 200)
-})
-
 function shortSha(s) { return s ? String(s).slice(0, 12) + '…' : '—' }
 function fmtDT(s) {
   if (!s) return '—'
@@ -816,7 +711,7 @@ function loadScopeData() {
   if (isSystemScope.value) {
     loadIdentityForm()
     loadDeployStatus()
-    if (auth.isHoAdmin) { loadMfaSettings(); loadRetention(); loadDocs(); loadDemoStatus() }
+    if (auth.isHoAdmin) { loadRetention(); loadDocs(); loadDemoStatus() }
     return
   }
   load(); loadWaterNames(); loadVoucherCfg(); loadEditEnabled(); loadIdentityForm(); loadBranches(); loadDocSequences(); loadSheetUrls(); loadInOutMode(); loadWebhook()
@@ -1246,107 +1141,8 @@ watch(() => props.scope, () => loadScopeData())
         </DataTable>
       </SectionCard>
 
-      <!-- v2.112.0 — MFA TOTP (khusus Admin Pusat/HO) -->
-      <SectionCard v-if="activeTab === 'mfa' && auth.isHoAdmin" id="sec-mfa" icon="shield"
-                   title="Verifikasi Dua Langkah (MFA)"
-                   description="Selain PIN, user memasukkan kode 6 digit dari aplikasi authenticator (Microsoft Authenticator, Google Authenticator, Authy, dsb.). Default: wajib untuk semua role kecuali marketing, ob, driver. Masa tenggang mencegah lockout massal saat kebijakan baru diaktifkan.">
-        <template #actions>
-          <StatusBadge tone="warning" label="HO-only" />
-          <StatusBadge tone="info"
-                       :label="`Terdaftar ${mfaData?.stats?.enrolled || 0} / ${mfaData?.stats?.total || 0} user aktif`" />
-          <button class="btn btn-primary btn-sm" :disabled="mfaBusy"
-                  @click="saveMfaSettings"><Icon name="save" :size="14" /> Simpan kebijakan MFA</button>
-        </template>
-
-        <p class="muted mfa-last-change" style="font-size:11px;margin:0 0 10px;">
-          Perubahan terakhir:
-          <template v-if="mfaData?.last_change">
-            <b>{{ mfaData.last_change.by }}</b> · {{ mfaData.last_change.at }}
-          </template>
-          <template v-else>Belum ada perubahan tercatat.</template>
-        </p>
-
-        <div v-if="mfaMsg" class="alert" role="status" aria-live="polite"
-             :class="noticeClass('mfaMsg')"
-             style="margin:0 0 10px;">{{ mfaMsg }}</div>
-
-        <div class="form-grid">
-          <FormField label="Kebijakan MFA" field-id="mfa-policy">
-            <template #default="{ id }">
-              <select :id="id" class="select" v-model="mfaCfg.policy">
-                <option value="off">Nonaktif — kill switch (tidak ada yang diminta)</option>
-                <option value="optional">Opsional — user boleh mendaftar sendiri</option>
-                <option value="required_roles">Wajib untuk role terpilih</option>
-              </select>
-            </template>
-          </FormField>
-          <FormField label="Masa tenggang (hari)" field-id="mfa-grace"
-                     hint="Hanya berlaku untuk kebijakan Wajib: user yang belum mendaftar masih bisa login sampai tenggang habis. Set 0 untuk menegakkan segera.">
-            <template #default="{ id, describedby }">
-              <input :id="id" :aria-describedby="describedby" class="input" type="number" min="0" max="365"
-                     v-model.number="mfaCfg.grace_days" />
-            </template>
-          </FormField>
-        </div>
-        <p v-if="mfaData?.grace_days_left > 0" class="muted" style="font-size:11px;margin:6px 0 0;">
-          Sisa masa tenggang: <b>{{ Math.ceil(mfaData.grace_days_left) }} hari</b>.
-        </p>
-
-        <div v-if="mfaCfg.policy === 'required_roles'" style="margin-top:10px;">
-          <b style="font-size:12px;">Role yang wajib MFA</b>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
-            <label v-for="r in (mfaData?.roles || [])" :key="r.role"
-                   style="display:flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:12px;cursor:pointer;">
-              <input type="checkbox" :checked="mfaRoleChecked(r.role)"
-                     @change="toggleMfaRole(r.role)" />
-              {{ r.role }}
-              <span class="muted" style="font-size:10px;">{{ r.enrolled }}/{{ r.total }}</span>
-            </label>
-          </div>
-          <p class="muted" style="font-size:10px;margin-top:6px;">
-            Angka = sudah mendaftar / total user aktif pada role tersebut.
-            Role <b>marketing, ob, driver</b> default tidak dicentang.
-          </p>
-        </div>
-
-        <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px;">
-          <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <b style="font-size:12px;">Status per user</b>
-            <FormField label="Cari user" field-id="mfa-search" class="mfa-search-field">
-              <template #default="{ id }">
-                <input :id="id" class="input" style="max-width:240px;" v-model="mfaSearch"
-                       placeholder="Cari username / nama / role…" />
-              </template>
-            </FormField>
-          </div>
-          <DataTable :columns="MFA_COLUMNS" :rows="mfaUsersFiltered" row-key="username"
-                     table-class="tbl mfa-table" caption="Status MFA per user"
-                     :loading="mfaLoading" loading-label="Memuat status MFA…"
-                     :error="mfaErr" @retry="loadMfaSettings">
-            <template #cell-username="{ row: u }"><code>{{ u.username }}</code></template>
-            <template #cell-mfa="{ row: u }">
-              <StatusBadge :tone="u.mfa_enabled ? 'success' : 'neutral'"
-                           :label="u.mfa_enabled ? 'Aktif' : 'Belum aktif'" />
-            </template>
-            <template #cell-enrolled_at="{ row: u }">
-              <span class="muted">{{ u.mfa_enrolled_at ? fmtDT(u.mfa_enrolled_at) : '—' }}</span>
-            </template>
-            <template #cell-actions="{ row: u }">
-              <button class="btn btn-sm" :disabled="mfaBusy || !u.mfa_enabled"
-                      @click="resetMfaUser(u.username)">Reset</button>
-            </template>
-            <template #empty>
-              <EmptyState icon="users" message="Tidak ada user yang cocok"
-                          hint="Ubah kata pencarian atau muat ulang data MFA." />
-            </template>
-          </DataTable>
-          <p class="muted" style="font-size:10px;margin-top:6px;">
-            Reset menghapus rahasia TOTP &amp; kode pemulihan user. Gunakan bila user
-            kehilangan ponsel dan kode pemulihan. Tindakan ini memerlukan PIN ulang
-            (step-up) dan tercatat di Audit Log.
-          </p>
-        </div>
-      </SectionCard>
+      <!-- v2.112.0 — MFA TOTP (khusus Admin Pusat/HO di /system) -->
+      <MfaAdminPanel v-if="activeTab === 'mfa' && auth.isHoAdmin" />
 
       <SectionCard v-if="activeTab === 'deploy'" id="sec-deploy" icon="upload" title="Status Deploy"
                    description="Guard deploy membandingkan versi image yang berjalan dengan versi repo (CHANGELOG.md). Bila repo lebih baru, server menolak request non-health dengan 503 sampai image di-rebuild — mencegah perilaku lama tetap melayani pengguna.">
