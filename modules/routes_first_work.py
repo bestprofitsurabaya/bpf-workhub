@@ -39,7 +39,7 @@ from modules.recruitment_service import upsert_case_step
 # helper ini untuk limit submit & cek NIK).
 from modules.helpers import (role_required, log_activity_async, client_ip,
                              save_file, redis_rate_hit, normalize_nik)
-from modules.routes_overtime import _check_public_url
+from modules.routes_overtime import _check_public_url, _public_http_get
 # v2.88.0: normalisasi scan KTP di server (auto-orient, trim, watermark, SHA-256).
 from modules.ktp_scan import normalize_ktp
 # v2.89.0: OCR KTP (Tesseract `ind`) — bantuan isi formulir, bukan verifikasi.
@@ -284,6 +284,17 @@ def _check_ok(ip):
     penghitung tidak lagi hilang tiap restart container.
     """
     return redis_rate_hit(f'nikcek|{ip}', _CHECK_MAX, _CHECK_WINDOW, prefix='firstwork')
+
+
+_CHECK_NIK_MAX = 5
+_CHECK_NIK_WINDOW = 300
+
+
+def _check_nik_ok(nik):
+    """v2.150.0 (audit BW-08): kuota per-NIK lintas IP — membatasi oracle."""
+    digest = hashlib.sha256(str(nik).encode('utf-8')).hexdigest()[:24]
+    return redis_rate_hit(f'nikcek_nik|{digest}', _CHECK_NIK_MAX,
+                          _CHECK_NIK_WINDOW, prefix='firstwork')
 
 
 def _rate_ok(ip):
@@ -1212,11 +1223,8 @@ def _fetch_ktp_from_bridge(conn, row):
     token = _config_get(conn, CONFIG_KTP_TOKEN)
     if not url or not token:
         raise ValueError('Integrasi Apps Script / token KTP belum diatur admin')
-    _check_public_url(url)
-    response = requests.get(url, params={'ktp': file_id, 'token': token},
-                            timeout=60, headers={'User-Agent': 'Mozilla/5.0'})
-    _check_public_url(response.url)
-    response.raise_for_status()
+    response = _public_http_get(url, params={'ktp': file_id, 'token': token},
+                                timeout=60, max_bytes=30 * 1024 * 1024)
     payload = response.json()
     if payload.get('error'):
         raise ValueError(payload['error'])
@@ -1231,12 +1239,8 @@ def _http_json(url, params, attempts=3):
     last_error = None
     for attempt in range(attempts):
         try:
-            _check_public_url(url)
-            response = requests.get(url, params=params, timeout=60,
-                                    headers={'User-Agent': 'Mozilla/5.0'})
-            _check_public_url(response.url)
-            response.raise_for_status()
-            return response
+            return _public_http_get(url, params=params, timeout=60,
+                                    max_bytes=30 * 1024 * 1024)
         except (requests.exceptions.SSLError,
                 requests.exceptions.ConnectionError,
                 requests.exceptions.Timeout) as exc:
@@ -1593,6 +1597,11 @@ def register_first_work_routes(app):
             resp = jsonify({'status': 'success', 'valid': False, 'exists': False})
             resp.headers['Cache-Control'] = 'no-store'
             return resp
+        if not _check_nik_ok(nik):
+            resp = jsonify({'status': 'error',
+                            'msg': 'Terlalu banyak pengecekan. Coba lagi sebentar.'})
+            resp.headers['Cache-Control'] = 'no-store'
+            return resp, 429
         conn = None
         try:
             conn = get_master_connection()

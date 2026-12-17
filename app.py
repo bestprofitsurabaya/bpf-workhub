@@ -859,17 +859,35 @@ def session_binding_check():
     # Skip binding check untuk mobile driver (IP bisa berubah saat pindah jaringan)
     if session.get('user_role') == 'driver':
         return None
-    # Simpan IP & UA saat login
-    if '_bind_ip' not in session:
-        session['_bind_ip'] = request.remote_addr
-        session['_bind_ua'] = request.user_agent.string[:200]
-    # Cek binding — hanya flag, tidak block (production-safe)
-    current_ip = request.remote_addr
+    try:
+        from modules.helpers import client_ip as _binding_ip
+        current_ip = _binding_ip()
+    except Exception:
+        current_ip = request.remote_addr
+    current_ua = (request.user_agent.string or '')[:200]
+    # Simpan IP & UA saat pertama kali sesi terautentikasi terlihat.
+    if '_bind_ip' not in session or '_bind_ua' not in session:
+        session['_bind_ip'] = current_ip
+        session['_bind_ua'] = current_ua
+        return None
     saved_ip = session.get('_bind_ip', '')
-    if saved_ip and current_ip != saved_ip:
-        # IP berbeda → log warning (bukan blocker karena NAT/proxy)
-        print(f'[SESSION] IP binding mismatch: {session.get("user_name", "?")} '
-              f'({saved_ip} → {current_ip})')
+    saved_ua = session.get('_bind_ua', '')
+    # v2.150.0 (audit BW-10): mismatch UA/IP TIDAK lagi hanya di-print —
+    # sesi dibatalkan (anti session hijacking). Driver PWA tetap dikecualikan
+    # di atas karena IP seluler sering berpindah jaringan.
+    if (saved_ua and current_ua != saved_ua) or (saved_ip and current_ip != saved_ip):
+        _uname = session.get('user_name', '?')
+        app.logger.warning(
+            '[SESSION] binding mismatch untuk %s (IP %s → %s, UA berubah=%s) — sesi dicabut',
+            _uname, saved_ip, current_ip, bool(saved_ua and current_ua != saved_ua))
+        session.clear()
+        if request.path.startswith('/api/'):
+            return jsonify({
+                'status': 'error',
+                'code': 'SESSION_BINDING_MISMATCH',
+                'msg': 'Sesi tidak valid karena perangkat/jaringan berubah. Silakan login ulang.',
+            }), 401
+        return redirect('/app/login')
 
 if __name__ == '__main__':
     # Werkzeug dev runner HANYA untuk development lokal.

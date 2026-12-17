@@ -15,6 +15,11 @@ FROM python:3.11-slim
 ENV TZ=Asia/Jakarta
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
+# v2.150.0 (audit BW-12): user non-root untuk proses aplikasi.
+# Root hanya dipakai entrypoint sesaat untuk cron + chown mount lalu setpriv.
+RUN groupadd --gid 1000 appuser \
+    && useradd --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin appuser
+
 WORKDIR /app
 
 # Install MySQL client (untuk mysqldump) + cron (untuk auto-cleanup foto OT).
@@ -47,11 +52,15 @@ RUN curl -fsSL -o /usr/share/tesseract-ocr/5/tessdata/ind.traineddata \
 COPY scripts/overtime-cleanup.sh /app/scripts/overtime-cleanup.sh
 COPY scripts/first_work_ktp_retention.py /app/scripts/first_work_ktp_retention.py
 RUN chmod +x /app/scripts/overtime-cleanup.sh && \
-    echo '*/30 * * * * /bin/sh /app/scripts/overtime-cleanup.sh >> /var/log/overtime-cleanup.log 2>&1' > /etc/cron.d/overtime-cleanup && \
-    echo '10 4 * * * python3 /app/scripts/first_work_ktp_retention.py >> /var/log/first-work-ktp-retention.log 2>&1' >> /etc/cron.d/overtime-cleanup && \
+    printf '%s\n' \
+        'SHELL=/bin/sh' \
+        'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' \
+        '*/30 * * * * appuser /bin/sh /app/scripts/overtime-cleanup.sh >> /var/log/overtime-cleanup.log 2>&1' \
+        '10 4 * * * appuser /usr/local/bin/python3 /app/scripts/first_work_ktp_retention.py >> /var/log/first-work-ktp-retention.log 2>&1' \
+        > /etc/cron.d/overtime-cleanup && \
     chmod 0644 /etc/cron.d/overtime-cleanup && \
-    crontab /etc/cron.d/overtime-cleanup && \
-    touch /var/log/overtime-cleanup.log /var/log/first-work-ktp-retention.log
+    touch /var/log/overtime-cleanup.log /var/log/first-work-ktp-retention.log && \
+    chown appuser:appuser /var/log/overtime-cleanup.log /var/log/first-work-ktp-retention.log
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
@@ -80,16 +89,26 @@ RUN mkdir -p /app/data/news_scraper
 # pernah diterjunkan ke site. Mode aman utk uji: --dry-run.
 # Nonaktifkan lagi: komentari echo+crontab di bawah lalu rebuild.
 RUN chmod +x /app/scripts/auto_scrape.sh /app/scripts/auto_scrape.py && \
-    echo '0 6,10,14,18 * * * AUTO_SCRAPE_MAX_AGE_DAYS=1 /bin/bash /app/scripts/auto_scrape.sh >> /app/data/news_scraper/auto_scrape.log 2>&1' >> /etc/cron.d/overtime-cleanup && \
-    crontab /etc/cron.d/overtime-cleanup && \
-    touch /app/data/news_scraper/auto_scrape.log
+    echo '0 6,10,14,18 * * * appuser /usr/bin/env AUTO_SCRAPE_MAX_AGE_DAYS=1 /bin/bash /app/scripts/auto_scrape.sh >> /app/data/news_scraper/auto_scrape.log 2>&1' >> /etc/cron.d/overtime-cleanup && \
+    touch /app/data/news_scraper/auto_scrape.log && \
+    chown appuser:appuser /app/data/news_scraper/auto_scrape.log
 
 # SPA bundle hasil build Vue (harus paling akhir agar tidak tertimpa COPY static/)
 COPY --from=frontend-build /build/dist/ /app/static/app/
 
+# Entrypoint: cron (root) → setpriv appuser → gunicorn.
+COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh
+# Kode tetap milik root (read-only bagi appuser); folder tulis di-chown oleh
+# entrypoint saat start. Hindari `chown -R /app` — lambat di overlayfs dan
+# membuat proses bisa menulis kode aplikasi sendiri. Pastikan seluruh berkas
+# & direktori kode dapat dibaca/ditelusuri appuser walau mode sumber 600.
+RUN find /app -type d ! -perm -005 -exec chmod a+rx {} + \
+    && find /app -type f ! -perm -004 -exec chmod a+r {} +
+
 EXPOSE 5000
 
-# Start cron + Flask app via Gunicorn (production WSGI server).
+# Start cron + Flask app via Gunicorn (production WSGI server), sebagai appuser.
 # - Worker gevent (v2.38.0): dibutuhkan flask-socketio async_mode=gevent;
 #   eventlet deprecated & dihapus dari worker bawaan gunicorn 26.
 # - -w 1: room SocketIO in-memory per-proses; gevent menangani konkurensi
@@ -97,7 +116,5 @@ EXPOSE 5000
 # - --timeout 300: request berat (PDF/excel/upload/scraper) butuh waktu lama.
 # - access log JSON sudah dicetak app (after_request) — gunicorn access log
 #   dimatikan agar tidak dobel; error log tetap ke stdout (docker logs).
-CMD service cron start && exec gunicorn --worker-class gevent -w 1 \
-    --bind 0.0.0.0:5000 --timeout 300 --graceful-timeout 60 \
-    --access-logfile /dev/null --error-logfile - --capture-output \
-    app:app
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+CMD ["server"]

@@ -19,7 +19,10 @@ import io
 import re
 import time
 import hashlib
+import socket
+import ipaddress
 import requests
+from urllib.parse import urlparse, urljoin
 from datetime import datetime, date, timedelta
 
 from flask import request, jsonify, make_response, session
@@ -27,7 +30,7 @@ from modules.config import get_db_connection
 from modules.gps_schema import ensure_gps_schema  # v2.127.3
 from modules.helpers import (role_required, log_activity_async,
                              generate_display_id, production_pool_executor,
-                             client_ip)
+                             client_ip, redis_rate_hit)
 from modules.overtime_helpers import (clean, map_headers, parse_date_mdy,
                                       parse_time_12h,
                                       parse_date_any, parse_time_any,
@@ -152,14 +155,13 @@ def _serialize(row):
 
 
 def _rate_ok(ip):
-    now = time.time()
-    ts = [t for t in _submit_log.get(ip, []) if now - t < _SUBMIT_WINDOW]
-    if len(ts) >= _SUBMIT_MAX:
-        _submit_log[ip] = ts
-        return False
-    ts.append(now)
-    _submit_log[ip] = ts
-    return True
+    """Rate limit submit — Redis atomik (fallback memori di redis_rate_hit).
+
+    v2.150.0 (audit BW-06): sebelumnya dict in-memory per proses sehingga
+    hilang saat restart & tidak dibagi antar worker.
+    """
+    return redis_rate_hit(f'submit|{ip}', _SUBMIT_MAX, _SUBMIT_WINDOW,
+                          prefix='overtime')
 
 
 def _deadline_hours_safe(conn=None):
@@ -343,23 +345,97 @@ def trigger_ob_refresh_async(role, full_name, ip=None):
 
 
 def _check_public_url(url):
-    """SSRF protection: hanya izinkan http/https menuju host publik.
+    """SSRF protection (v2.150.0 audit BW-04): hanya http/https ke host publik.
 
-    Dilempar ValueError bila scheme aneh atau host berupa IP private/
-    loopback/link-local/reserved. Hostname domain dianggap OK (di-resolve
-    DNS publik).
+    - Hostname di-resolve DNS; SEMUA alamat hasil resolve harus global
+      (bukan private/loopback/link-local/reserved/multicast).
+    - IP literal langsung diperiksa.
+    - localhost / *.local / *.internal ditolak.
+    - ValueError dilempar (tidak lagi tertelan oleh except swallow).
     """
-    from urllib.parse import urlparse
-    import ipaddress
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(str(url or '').strip())
+    except Exception:
+        raise ValueError('URL tidak valid')
     if parsed.scheme not in ('http', 'https'):
         raise ValueError(f'URL scheme tidak valid: {parsed.scheme}')
+    if parsed.username or parsed.password:
+        raise ValueError('URL dengan kredensial tidak diizinkan')
+    host = (parsed.hostname or '').strip().rstrip('.').lower()
+    if not host:
+        raise ValueError('Host URL kosong')
+    if (host == 'localhost' or host.endswith('.localhost')
+            or host.endswith('.local') or host.endswith('.internal')):
+        raise ValueError('URL ke host internal tidak diizinkan')
     try:
-        ip = ipaddress.ip_address(parsed.hostname)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-            raise ValueError(f'URL ke private/internal IP tidak diizinkan: {parsed.hostname}')
-    except (ValueError, TypeError):
-        pass  # hostname is a domain, not IP — OK
+        port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+    except ValueError:
+        raise ValueError('Port URL tidak valid')
+    if port not in (80, 443, 8080, 8443):
+        # Tetap izinkan port umum lain? Batasi ke port web standar untuk
+        # mencegah pemindaian port internal via SSRF.
+        raise ValueError('Port URL tidak diizinkan')
+    try:
+        ips = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            ips = _resolve_host_ips(host, port)
+        except Exception:
+            raise ValueError(f'Host tidak dapat di-resolve: {host}')
+        if not ips:
+            raise ValueError(f'Host tidak dapat di-resolve: {host}')
+    for ip in ips:
+        if (not ip.is_global or ip.is_private or ip.is_loopback
+                or ip.is_link_local or ip.is_reserved or ip.is_multicast
+                or ip.is_unspecified):
+            raise ValueError(f'URL ke IP private/internal tidak diizinkan: {ip}')
+
+
+def _resolve_host_ips(host, port):
+    """Resolve hostname → daftar ipaddress (dipisah agar mudah diuji)."""
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    ips = []
+    for info in infos:
+        try:
+            ips.append(ipaddress.ip_address(info[4][0]))
+        except Exception:
+            continue
+    return ips
+
+
+def _public_http_get(url, *, params=None, timeout=30, max_redirects=5,
+                     max_bytes=None, headers=None):
+    """GET terkendali: validasi SSRF tiap hop, redirect manual, batas ukuran.
+
+    Semua request (termasuk redirect) dicek SEBELUM dikirim sehingga tujuan
+    internal/private tidak pernah dihubungi. ValueError dilempar untuk URL
+    yang tidak lolos kebijakan (pemanggil memperlakukannya sebagai 400).
+    """
+    current = url
+    cur_params = params
+    hdrs = headers or {'User-Agent': 'Mozilla/5.0'}
+    for _hop in range(max_redirects + 1):
+        _check_public_url(current)
+        resp = requests.get(current, params=cur_params, timeout=timeout,
+                            headers=hdrs, allow_redirects=False)
+        status = getattr(resp, 'status_code', 200) or 200
+        if status in (301, 302, 303, 307, 308):
+            rheaders = getattr(resp, 'headers', {}) or {}
+            loc = rheaders.get('Location') or rheaders.get('location')
+            if not loc:
+                raise ValueError('Redirect tanpa Location')
+            current = urljoin(current, loc)
+            cur_params = None  # parameter query awal tidak dibawa ke host redirect
+            continue
+        final_url = getattr(resp, 'url', None) or current
+        _check_public_url(final_url)
+        if max_bytes is not None:
+            body = getattr(resp, 'content', b'') or b''
+            if len(body) > max_bytes:
+                raise ValueError('Ukuran data sumber terlalu besar')
+        resp.raise_for_status()
+        return resp
+    raise ValueError('Terlalu banyak redirect')
 
 
 def _fetch_sheet_rows(url, since=None):
@@ -378,17 +454,16 @@ def _fetch_sheet_rows(url, since=None):
     _check_public_url(fetch_url)
     # Retry transien (SSLEOFError/timeout dari Google Apps Script sering terjadi
     # sesaat — v2.29: 3 percobaan dengan backoff 1s/2s).
-    # Catatan: redirect WAJIB diikuti. Google Apps Script /exec selalu menjawab
-    # 302 dulu ke script.googleusercontent.com; allow_redirects=False membuat
-    # body kosong → refresh diam-diam 0 baris (regresi 1963283 — mematikan
-    # sinkronisasi Driver & OB). URL akhir tetap dicek SSRF (_check_public_url).
+    # Redirect diikuti MANUAL hop-per-hop agar setiap tujuan dicek SSRF SEBELUM
+    # request dikirim (Google Apps Script /exec menjawab 302 ke
+    # script.googleusercontent.com — tetap berfungsi, tetapi redirect ke IP
+    # internal tidak pernah dipanggil).
+    _MAX_BODY_BYTES = 10 * 1024 * 1024
     resp = None
     for attempt in range(3):
         try:
-            resp = requests.get(fetch_url, timeout=60,
-                                headers={'User-Agent': 'Mozilla/5.0'})
-            _check_public_url(resp.url)
-            resp.raise_for_status()
+            resp = _public_http_get(fetch_url, timeout=30,
+                                    max_bytes=_MAX_BODY_BYTES)
             break
         except (requests.exceptions.SSLError,
                 requests.exceptions.ConnectionError,
@@ -397,6 +472,8 @@ def _fetch_sheet_rows(url, since=None):
                 raise
             print(f"[overtime-sheet] retry {attempt + 1}/2 ({type(exc).__name__}): {exc}")
             time.sleep(1 + attempt)
+    if resp is None:
+        raise ValueError('Gagal mengambil data sumber')
     text = resp.content.decode('utf-8-sig', errors='replace')
     stripped = text.lstrip()
     if stripped.startswith('{'):
@@ -638,6 +715,43 @@ def _do_refresh_ob(full_sync=False):
         conn.close()
 
 
+def _overtime_roster_lookup(conn, nama):
+    """Cari nama kanonik di roster OB/Security (users aktif + histori overtime).
+
+    Dipakai validasi form publik tanpa membocorkan daftar nama lewat API.
+    Return nama kanonik (string) bila terdaftar, None bila tidak.
+    """
+    key = clean(nama).casefold()
+    if not key:
+        return None
+    candidates = []
+    cursor = conn.cursor(dictionary=True)
+    try:
+        try:
+            cursor.execute(
+                "SELECT full_name AS nama FROM users "
+                "WHERE role IN ('ob','security') AND is_active=TRUE")
+            candidates.extend((r or {}).get('nama') or '' for r in (cursor.fetchall() or []))
+        except Exception:
+            pass
+        try:
+            cursor.execute(
+                "SELECT DISTINCT nama FROM overtime_ob_security WHERE nama<>''")
+            candidates.extend((r or {}).get('nama') or '' for r in (cursor.fetchall() or []))
+        except Exception:
+            pass
+    finally:
+        try:
+            cursor.close()
+        except Exception:
+            pass
+    for cand in candidates:
+        cn = clean(cand)
+        if cn and cn.casefold() == key:
+            return cn[:150]
+    return None
+
+
 def register_overtime_routes(app):
 
     # ================================================================
@@ -645,28 +759,21 @@ def register_overtime_routes(app):
     # ================================================================
     @app.route('/api/overtime/form-meta')
     def api_overtime_form_meta():
-        """Dropdown Posisi + Nama (dari data yang ada) + keterangan umum."""
+        """Metadata form publik: posisi + batas waktu submit saja.
+
+        v2.150.0 (audit BW-06): daftar nama karyawan & teks keterangan historis
+        TIDAK lagi dikirim ke publik (bocor data pribadi/operasional).
+        """
         try:
             conn = get_db_connection()
             if not conn:
                 return jsonify({'error': 'DB error'}), 500
-            cursor = conn.cursor(dictionary=True)
-            cursor.execute(
-                "SELECT DISTINCT nama FROM overtime_ob_security "
-                "WHERE nama<>'' ORDER BY nama")
-            names = [r['nama'] for r in cursor.fetchall()]
-            cursor.execute(
-                "SELECT DISTINCT keterangan FROM overtime_ob_security "
-                "WHERE keterangan<>'' ORDER BY keterangan LIMIT 100")
-            keterangan = [r['keterangan'] for r in cursor.fetchall()]
-            # v2.40.0: batas waktu submit utk hint & penanda terlambat
-            # (dibaca sebelum koneksi ditutup)
             _dh = get_submit_deadline_hours(conn)
-            cursor.close(); conn.close()
+            conn.close()
             return jsonify({
                 'positions': list(POSITIONS),
-                'names': names,
-                'keterangan': keterangan,
+                'names': [],
+                'keterangan': [],
                 'submit_deadline_hours': _dh,
             })
         except Exception as e:
@@ -810,6 +917,14 @@ def register_overtime_routes(app):
             conn = get_db_connection()
             if not conn:
                 return jsonify({'status': 'error', 'msg': 'DB error'}), 500
+            canonical = _overtime_roster_lookup(conn, nama)
+            if not canonical:
+                conn.close()
+                return jsonify({'status': 'error',
+                                'msg': 'Nama tidak terdaftar sebagai karyawan OB/Security. '
+                                       'Gunakan nama sesuai data kepegawaian.'}), 400
+            nama = canonical
+            cleaned['nama'] = canonical
             ensure_gps_schema(conn)  # v2.127.3 — kolom bukti GPS
             cursor = conn.cursor(dictionary=True)
             display_id = generate_display_id(get_display_prefix('ob'), conn)

@@ -167,7 +167,14 @@ def register_health_routes(app):
     @app.route('/api/health')
     def api_health():
         want_branches = request.args.get('branches') in ('1', 'true')
-        return jsonify(health_payload(branches=want_branches))
+        role = session.get('user_role') or ''
+        # v2.150.0 (audit BW-11): publik hanya status ringkas; rincian
+        # database/redis/pool/deploy/integrity hanya untuk Admin/IT login.
+        detailed = role == 'admin' or role.startswith('it_')
+        payload = health_payload(branches=(want_branches and role == 'admin'))
+        if not detailed:
+            return jsonify({'status': payload.get('status', 'ok')})
+        return jsonify(payload)
 
     @app.route('/api/admin/deploy-status')
     @role_required(['admin', 'it_sby', 'it_hu', 'it_jkt2', 'it_bdg', 'it_smg',

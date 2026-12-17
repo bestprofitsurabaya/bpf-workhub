@@ -112,8 +112,9 @@ def test_health_endpoint_ok(client, monkeypatch):
     r = client.get('/api/health')
     assert r.status_code == 200
     data = r.get_json()
-    assert data['status'] == 'ok'
-    assert data['checks']['database'] == 'ok'
+    # v2.150.0 (BW-11): tanpa sesi hanya status ringkas — rincian internal
+    # (database/redis/pool/deploy/integrity) tidak boleh bocor ke publik.
+    assert data == {'status': 'ok'}
 
 
 def test_health_degraded_when_db_down(client, monkeypatch):
@@ -125,8 +126,50 @@ def test_health_degraded_when_db_down(client, monkeypatch):
 
     r = client.get('/api/health')
     data = r.get_json()
-    assert data['status'] == 'degraded'
-    assert data['checks']['database'] == 'error'
+    assert data == {'status': 'degraded'}
+
+
+def test_health_detail_hanya_untuk_admin_dan_it(client, monkeypatch):
+    class FakeConn:
+        def cursor(self):
+            return self
+        def execute(self, *a, **k):
+            return None
+        def fetchone(self):
+            return (1,)
+        def close(self):
+            pass
+
+    import modules.config as cfg
+    monkeypatch.setattr(cfg, 'get_master_connection', lambda: FakeConn())
+    monkeypatch.setattr(cfg, 'get_db_pool_info', lambda: None)
+    import modules.security as sec
+    monkeypatch.setattr(sec, '_redis_ping', lambda: True)
+
+    with client.session_transaction() as s:
+        s['user_role'] = 'admin'
+        s['user_name'] = 'admin'
+    data = client.get('/api/health').get_json()
+    assert data['status'] == 'ok'
+    assert data['checks']['database'] == 'ok'
+
+    with client.session_transaction() as s:
+        s['user_role'] = 'it_sby'
+    data = client.get('/api/health').get_json()
+    assert 'checks' in data
+
+
+def test_health_branches_hanya_admin(client, monkeypatch):
+    import modules.config as cfg
+    import modules.security as sec
+    monkeypatch.setattr(cfg, 'get_master_connection', lambda: None)
+    monkeypatch.setattr(cfg, 'get_db_pool_info', lambda: None)
+    monkeypatch.setattr(sec, '_redis_ping', lambda: False)
+    with client.session_transaction() as s:
+        s['user_role'] = 'it_sby'
+    data = client.get('/api/health?branches=1').get_json()
+    assert 'checks' in data
+    assert 'branches' not in data['checks']
 
 
 # ============================================================

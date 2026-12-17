@@ -364,7 +364,7 @@ async function submitAction() {
   // (approve GA, pencairan Finance, serah terima dana ke driver, approve LPJ)
   // wajib konfirmasi PIN ulang bila grant belum ada. Verifikasi klaim (GA)
   // juga wajib step-up — endpointnya memakai `@stepup_required`.
-  const STEPUP_KINDS = ['approve_ga', 'approve_finance', 'handover', 'approve_lpj', 'verify_claim']
+  const STEPUP_KINDS = ['approve_ga', 'approve_finance', 'handover', 'approve_lpj', 'reject_lpj', 'verify_claim']
   try {
     const run = () => api(EP, { method: 'POST', body })
     const d = STEPUP_KINDS.includes(a.kind)

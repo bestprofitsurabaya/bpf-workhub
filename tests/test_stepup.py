@@ -321,6 +321,12 @@ class TestRealEndpointsProtected:
         self._login(c, 'ga')
         self._expect_428(c, 'POST', '/api/cash/approve-lpj/1')
 
+    def test_cash_reject_lpj(self, app_real):
+        """BW-07: reject LPJ wajib step-up + identitas dari sesi."""
+        c = app_real.test_client()
+        self._login(c, 'ga')
+        self._expect_428(c, 'POST', '/api/cash/reject-lpj/1')
+
     def test_queue_approve_ga(self, app_real):
         c = app_real.test_client()
         self._login(c, 'ga')

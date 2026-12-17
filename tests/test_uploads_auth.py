@@ -8,7 +8,8 @@ trip, disp, overtime) tidak pernah tampil di UI.
 Test ini mengunci perbaikannya:
 - tanpa sesi        → 401 (bukan 500) — IDOR guard tetap terpasang;
 - sesi back-office  → 200 + header hardening (nosniff + inline);
-- sesi driver PWA   → 200 (driver butuh lihat foto trip-nya).
+- sesi driver PWA   → 200 hanya untuk file trip miliknya sendiri;
+  file WTR/back-office → 403 (audit BW-05).
 
 Jalankan: python3 -m pytest tests/test_uploads_auth.py -v
 """
@@ -63,17 +64,134 @@ def test_sesi_backoffice_200(client):
     assert r.data.startswith(b"\xff\xd8")
 
 
-def test_sesi_driver_pwa_200(client):
-    """Driver PWA (driver_name) juga boleh mengambil foto bukti."""
+def test_sesi_driver_pwa_403_untuk_file_wtr(client):
+    """BW-05: driver tidak boleh membaca bukti WTR/back-office."""
     with client.session_transaction() as s:
         s["driver_name"] = "AKHAD"
+        s["user_role"] = "driver"
+        s["user_name"] = "AKHAD"
     r = client.get("/uploads/WTR_TEST_1.jpeg")
+    assert r.status_code == 403
+
+
+def _driver_client(tmp_path, monkeypatch, owns):
+    import modules.routes_driver as rd
+
+    app = Flask(__name__)
+    app.secret_key = "test-secret"
+    up = tmp_path / "uploads"
+    up.mkdir(exist_ok=True)
+    (up / "TRIP_OWN.jpeg").write_bytes(JPEG_1PX)
+    app.config["UPLOAD_FOLDER"] = str(up)
+    app.config["TESTING"] = True
+
+    class FakeCursor:
+        def execute(self, sql, params=None):
+            assert "driver_name" in sql.lower()
+        def fetchone(self):
+            return (1,) if owns else None
+        def close(self):
+            pass
+
+    class FakeConn:
+        def cursor(self, *a, **k):
+            return FakeCursor()
+        def close(self):
+            pass
+
+    monkeypatch.setattr(rd, "get_db_connection", lambda *a, **k: FakeConn())
+    register_driver_routes(app, None)
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["driver_name"] = "AKHAD"
+        s["user_role"] = "driver"
+        s["user_name"] = "AKHAD"
+    return c
+
+
+def test_driver_boleh_file_miliknya(tmp_path, monkeypatch):
+    c = _driver_client(tmp_path, monkeypatch, owns=True)
+    r = c.get("/uploads/TRIP_OWN.jpeg")
     assert r.status_code == 200
+    assert r.data.startswith(b"\xff\xd8")
+
+
+def test_driver_tidak_boleh_file_driver_lain(tmp_path, monkeypatch):
+    c = _driver_client(tmp_path, monkeypatch, owns=False)
+    r = c.get("/uploads/TRIP_OWN.jpeg")
+    assert r.status_code == 403
+
+
+def _overtime_client(tmp_path, monkeypatch, owns):
+    import modules.routes_driver as rd
+
+    app = Flask(__name__)
+    app.secret_key = "test-secret"
+    up = tmp_path / "uploads"
+    (up / "overtime").mkdir(parents=True, exist_ok=True)
+    (up / "overtime" / "OTD-SBY-20261217-0001_mulai.jpg").write_bytes(JPEG_1PX)
+    app.config["UPLOAD_FOLDER"] = str(up)
+    app.config["TESTING"] = True
+
+    class FakeCursor:
+        def execute(self, sql, params=None):
+            assert "overtime_ob_security" in sql.lower()
+            assert params and params[0] == "BUDI"
+        def fetchone(self):
+            return (1,) if owns else None
+        def close(self):
+            pass
+
+    class FakeConn:
+        def cursor(self, *a, **k):
+            return FakeCursor()
+        def close(self):
+            pass
+
+    monkeypatch.setattr(rd, "get_db_connection", lambda *a, **k: FakeConn())
+    register_driver_routes(app, None)
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["user_name"] = "budi"
+        s["full_name"] = "Budi"
+        s["user_role"] = "ob"
+    return c
+
+
+def test_ob_boleh_foto_overtime_miliknya(tmp_path, monkeypatch):
+    c = _overtime_client(tmp_path, monkeypatch, owns=True)
+    r = c.get("/uploads/overtime/OTD-SBY-20261217-0001_mulai.jpg")
+    assert r.status_code == 200
+    assert r.data.startswith(b"\xff\xd8")
+
+
+def test_ob_tidak_boleh_foto_overtime_karyawan_lain(tmp_path, monkeypatch):
+    c = _overtime_client(tmp_path, monkeypatch, owns=False)
+    r = c.get("/uploads/overtime/OTD-SBY-20261217-0001_mulai.jpg")
+    assert r.status_code == 403
+
+
+def test_finance_tidak_boleh_foto_ktp_first_work(client):
+    with client.session_transaction() as s:
+        s["user_name"] = "finance_sby"
+        s["user_role"] = "finance"
+    # Walau file tidak ada, otorisasi dicek lebih dulu → 403 (bukan 404).
+    r = client.get("/uploads/first_work/KTP_1.jpg")
+    assert r.status_code == 403
+
+
+def test_traversal_ditolak(client):
+    with client.session_transaction() as s:
+        s["user_name"] = "finance_sby"
+        s["user_role"] = "finance"
+    r = client.get("/uploads/..%2FWTR_TEST_1.jpeg")
+    assert r.status_code in (400, 404)
 
 
 def test_file_tidak_ada_404(client):
     """Nama file yang tidak ada → 404 (bukan 500/401 campur aduk)."""
     with client.session_transaction() as s:
         s["user_name"] = "finance_sby"
+        s["user_role"] = "finance"
     r = client.get("/uploads/WTR_TIDAK_ADA.jpeg")
     assert r.status_code == 404

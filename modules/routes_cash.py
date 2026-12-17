@@ -6,7 +6,8 @@ from flask import request, jsonify, session, make_response
 import os
 from modules.config import get_db_connection
 from modules.helpers import (log_activity_async, generate_display_id, safe_float,
-                             role_required, session_driver_name, resolve_driver_scope)
+                             role_required, session_driver_name, resolve_driver_scope,
+                             client_ip)
 from modules.notifications import push_driver_notification
 from modules.stepup import stepup_required
 from modules.approvals import hook_create_approval, gate_approval  # v2.36.0
@@ -14,6 +15,17 @@ from modules import bbm_guard, idempotency  # v2.120.0
 from modules.gps_schema import parse_gps_at, parse_gps_accuracy, ensure_gps_schema  # v2.127.3
 
 def register_cash_routes(app):
+
+    _CASH_BACKOFFICE_ROLES = ('ga', 'finance', 'admin')
+
+    def _cash_actor(default_role=''):
+        role = session.get('user_role') or default_role
+        name = (session.get('full_name') or session.get('user_name') or
+                session_driver_name() or '')
+        return role, name
+
+    def _is_cash_backoffice():
+        return session.get('user_role') in _CASH_BACKOFFICE_ROLES
 
     def get_or_create_daily_code_with_lock(cursor, conn):
         cursor.execute(
@@ -69,7 +81,9 @@ def register_cash_routes(app):
             cursor.execute("INSERT INTO daily_unique_codes (code_date, unique_code) VALUES (CURDATE(), %s) ON DUPLICATE KEY UPDATE unique_code = %s", (new_code, new_code))
             conn.commit()
             cursor.close(); conn.close()
-            log_activity_async(0, 'cash_code_set', 'admin', 'Admin', new_data={'code': new_code})
+            _role, _name = _cash_actor('admin')
+            log_activity_async(0, 'cash_code_set', _role, _name,
+                               new_data={'code': new_code}, ip=client_ip())
             return jsonify({'status': 'success', 'msg': f'Kode harian diatur ke {new_code}', 'code': new_code})
         """Get or generate today's unique 2-digit code"""
         try:
@@ -90,24 +104,40 @@ def register_cash_routes(app):
     def api_cash_request():
         """Driver submits a cash advance request"""
         try:
-            data = request.get_json()
+            data = request.get_json(silent=True) or {}
             # v2.5: identitas driver WAJIB dari sesi login PIN; jalur legacy
             # anonim (field driver_name) DITUTUP — anti impersonasi & spam.
+            # v2.150.0 (audit BW-07): hanya role kasbon (ga/finance/admin)
+            # yang boleh membuatkan atas nama driver; role back-office lain
+            # (marketing dsb) ditolak.
             driver_name = session_driver_name()
             if not driver_name:
                 if not session.get('user_role'):
                     return jsonify({'status': 'error', 'msg': 'Login driver wajib'}), 401
+                if not _is_cash_backoffice():
+                    return jsonify({'status': 'error', 'msg': 'Akses ditolak'}), 403
                 driver_name = (data.get('driver_name', '') or '').strip().upper()
-            nopol = data.get('nopol', '').strip().upper()
-            vehicle_type = data.get('vehicle_type', 'AVANZA')
-            bbm_type = data.get('bbm_type', 'PERTALITE')
+            nopol = (data.get('nopol', '') or '').strip().upper()
+            vehicle_type = (data.get('vehicle_type', 'AVANZA') or 'AVANZA').strip()
+            bbm_type = (data.get('bbm_type', 'PERTALITE') or 'PERTALITE').strip()
             base_amount = safe_float(data.get('base_amount', 0))
 
             if not driver_name or base_amount <= 0:
                 return jsonify({'status': 'error', 'msg': 'Driver dan nominal wajib'}), 400
 
             conn = get_db_connection()
+            if not conn:
+                return jsonify({'status': 'error', 'msg': 'DB error'}), 500
             cursor = conn.cursor(dictionary=True)
+            # Back-office membuat atas nama driver lain: pastikan driver ada & aktif.
+            if not session_driver_name():
+                cursor.execute(
+                    "SELECT name FROM drivers WHERE UPPER(name)=%s AND is_active=1 LIMIT 1",
+                    (driver_name,))
+                if not cursor.fetchone():
+                    cursor.close(); conn.close()
+                    return jsonify({'status': 'error',
+                                    'msg': 'Driver tidak ditemukan atau nonaktif'}), 400
 
             # v2.120.0: kunci idempotensi — retry/antrean tidak menggandakan
             # pengajuan kasbon (nominal sudah termasuk kode unik hari itu).
@@ -139,8 +169,12 @@ def register_cash_routes(app):
             # kegagalan pencatatan tidak menggagalkan pengajuan.
             hook_create_approval(conn, 'cash', cash_id, display_id=display_id, role='driver')
 
-            log_activity_async(0, 'cash_request_submit', 'driver', driver_name,
-                             new_data={'cash_id': cash_id, 'total': total_amount, 'code': code_val})
+            _role = session.get('user_role') or 'driver'
+            _actor = (session.get('full_name') or session.get('user_name') or driver_name)
+            log_activity_async(0, 'cash_request_submit', _role, _actor,
+                             new_data={'cash_id': cash_id, 'total': total_amount,
+                                       'code': code_val, 'driver': driver_name},
+                             ip=client_ip())
 
             cursor.close(); conn.close()
 
@@ -308,6 +342,10 @@ def register_cash_routes(app):
         """Get cash requests that need LPJ submission"""
         try:
             # v2.5: tanpa sesi sama sekali → ditolak (jalur legacy ?driver= ditutup)
+            if not session_driver_name() and not _is_cash_backoffice():
+                if not session.get('user_role'):
+                    return jsonify({'error': 'Login driver wajib'}), 401
+                return jsonify({'error': 'Akses ditolak'}), 403
             driver = resolve_driver_scope(request.args.get('driver', ''))
             if driver is None:
                 return jsonify({'error': 'Login driver wajib'}), 401
@@ -427,12 +465,16 @@ def register_cash_routes(app):
     # ================================================================
     @app.route('/api/cash/reject-lpj/<int:cash_id>', methods=['POST'])
     @role_required(['ga', 'admin'])
+    @stepup_required
     def api_cash_reject_lpj(cash_id):
         """GA rejects LPJ -> returns to FUNDS_WITH_DRIVER for revision"""
         try:
-            data = request.get_json() or {}
-            ga_name = data.get('ga_name', 'GA Officer').strip()
-            reason = data.get('reason', 'LPJ perlu direvisi').strip()
+            data = request.get_json(silent=True) or {}
+            ga_name = (session.get('full_name', '') or session.get('user_name', '')).strip()
+            if not ga_name:
+                return jsonify({'status': 'error',
+                                'msg': 'Sesi tidak lengkap — silakan login ulang.'}), 401
+            reason = str(data.get('reason', 'LPJ perlu direvisi') or '').strip()
 
             conn = get_db_connection()
             cursor = conn.cursor(dictionary=True)
@@ -460,8 +502,9 @@ def register_cash_routes(app):
 
             conn.commit()
 
-            log_activity_async(0, 'cash_lpj_reject', 'ga', ga_name,
-                             new_data={'cash_id': cash_id, 'tx_id': tx_id, 'reason': reason})
+            log_activity_async(0, 'cash_lpj_reject', session.get('user_role', 'ga'), ga_name,
+                             new_data={'cash_id': cash_id, 'tx_id': tx_id, 'reason': reason},
+                             ip=client_ip())
             push_driver_notification(cash_req['driver_name'], 'cash', 'lpj_rejected',
                                      f'LPJ kasbon {cash_req["display_id"]} ditolak: {reason} — silakan submit ulang', cash_req['display_id'])
 
@@ -481,6 +524,10 @@ def register_cash_routes(app):
     def api_cash_history():
         try:
             # v2.5: tanpa sesi sama sekali → ditolak (jalur legacy ?driver= ditutup)
+            if not session_driver_name() and not _is_cash_backoffice():
+                if not session.get('user_role'):
+                    return jsonify({'error': 'Login driver wajib'}), 401
+                return jsonify({'error': 'Akses ditolak'}), 403
             driver = resolve_driver_scope(request.args.get('driver', ''))
             if driver is None:
                 return jsonify({'error': 'Login driver wajib'}), 401
@@ -600,7 +647,9 @@ def register_cash_routes(app):
             cursor.execute("UPDATE fuel_cash_requests SET status = 'REJECTED', rejection_reason = %s WHERE id = %s AND status NOT IN ('REJECTED', 'COMPLETED')", (reason, cash_id))
             conn.commit()
             cursor.close(); conn.close()
-            log_activity_async(0, 'cash_reject', 'ga', 'GA Officer', new_data={'cash_id': cash_id, 'reason': reason})
+            _role, _name = _cash_actor('ga')
+            log_activity_async(0, 'cash_reject', _role, _name,
+                               new_data={'cash_id': cash_id, 'reason': reason}, ip=client_ip())
             if req:
                 push_driver_notification(req['driver_name'], 'cash', 'rejected',
                                          f'Kasbon {req["display_id"]} ditolak: {reason}', req['display_id'])
@@ -760,7 +809,12 @@ def register_cash_routes(app):
         try:
             # v2.5: tanpa sesi sama sekali → ditolak (jalur legacy ditutup).
             # Sesi driver login dipaksa memakai identitas sendiri; back-office
-            # (ga/finance/admin) tetap boleh menghapus DRAFT apa pun.
+            # hanya role kasbon (ga/finance/admin) yang boleh menghapus DRAFT.
+            # v2.150.0 (audit BW-07): role back-office lain ditolak 403.
+            if not session_driver_name() and not _is_cash_backoffice():
+                if not session.get('user_role'):
+                    return jsonify({'status': 'error', 'msg': 'Login driver wajib'}), 401
+                return jsonify({'status': 'error', 'msg': 'Akses ditolak'}), 403
             driver = resolve_driver_scope(request.args.get('driver', ''))
             if driver is None:
                 return jsonify({'status': 'error', 'msg': 'Login driver wajib'}), 401
@@ -779,7 +833,10 @@ def register_cash_routes(app):
             cursor.execute("DELETE FROM fuel_cash_requests WHERE id = %s", (cash_id,))
             conn.commit()
             cursor.close(); conn.close()
-            log_activity_async(0, 'cash_delete', 'admin', 'Admin', new_data={'cash_id': cash_id, 'display_id': req['display_id']})
+            _role, _name = _cash_actor('admin')
+            log_activity_async(0, 'cash_delete', _role, _name,
+                               new_data={'cash_id': cash_id, 'display_id': req['display_id']},
+                               ip=client_ip())
             return jsonify({'status': 'success', 'msg': f'Pengajuan {req["display_id"]} dihapus'})
         except Exception as e:
             return jsonify({'status': 'error', 'msg': str(e)}), 500
@@ -808,7 +865,10 @@ def register_cash_routes(app):
                 (new_base, new_total, reason, cash_id))
             conn.commit()
             cursor.close(); conn.close()
-            log_activity_async(0, 'cash_edit', 'admin', 'Admin', new_data={'cash_id': cash_id, 'old_base': float(req['base_amount']), 'new_base': new_base, 'reason': reason})
+            _role, _name = _cash_actor('admin')
+            log_activity_async(0, 'cash_edit', _role, _name,
+                               new_data={'cash_id': cash_id, 'old_base': float(req['base_amount']),
+                                         'new_base': new_base, 'reason': reason}, ip=client_ip())
             return jsonify({'status': 'success', 'msg': f'Nominal diubah: Rp {float(req["base_amount"]):,.0f} → Rp {new_base:,.0f}', 'new_total': new_total})
         except Exception as e:
             return jsonify({'status': 'error', 'msg': str(e)}), 500
@@ -844,7 +904,10 @@ def register_cash_routes(app):
             )
             conn.commit()
             cursor.close(); conn.close()
-            log_activity_async(0, 'cash_cancel', 'admin', 'Admin', new_data={'cash_id': cash_id, 'old_status': old_status, 'reason': reason})
+            _role, _name = _cash_actor('admin')
+            log_activity_async(0, 'cash_cancel', _role, _name,
+                               new_data={'cash_id': cash_id, 'old_status': old_status,
+                                         'reason': reason}, ip=client_ip())
             push_driver_notification(req['driver_name'], 'cash', 'cancelled',
                                      f'Kasbon {req["display_id"]} dibatalkan: {reason}', req['display_id'])
             return jsonify({'status': 'success', 'msg': f'Pengajuan {req["display_id"]} dikembalikan ke DRAFT'})
@@ -874,7 +937,10 @@ def register_cash_routes(app):
             cursor.execute("UPDATE fuel_cash_requests SET status = 'FUNDS_WITH_DRIVER', lpj_transaction_id = NULL, lpj_submitted_at = NULL, notes = CONCAT(COALESCE(notes,''), '\n[RESET LPJ] ', %s) WHERE id = %s", (reason, cash_id))
             conn.commit()
             cursor.close(); conn.close()
-            log_activity_async(0, 'cash_reset_lpj', 'admin', 'Admin', new_data={'cash_id': cash_id, 'old_tx_id': tx_id, 'reason': reason})
+            _role, _name = _cash_actor('admin')
+            log_activity_async(0, 'cash_reset_lpj', _role, _name,
+                               new_data={'cash_id': cash_id, 'old_tx_id': tx_id,
+                                         'reason': reason}, ip=client_ip())
             push_driver_notification(req['driver_name'], 'cash', 'reset',
                                      f'LPJ kasbon {req["display_id"]} di-reset — silakan submit ulang', req['display_id'])
             return jsonify({'status': 'success', 'msg': 'LPJ di-reset. Driver bisa submit ulang.'})

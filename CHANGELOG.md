@@ -7,6 +7,35 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.150.0 — 17 Desember 2026 (Perbaikan temuan audit keamanan)
+
+- **Kontrol konfigurasi sensitif**: `/api/system-config/<key>` memblokir key
+  rahasia/MFA/URL sheet/webhook; key di luar allowlist hanya untuk Admin Pusat
+  dan perubahan non-allowlist wajib step-up PIN. Konfigurasi webhook
+  Receptionist tidak lagi mengirim secret plaintext; reveal dan rotasi
+  terpisah dengan Admin Pusat + step-up + audit.
+- **URL sumber sheet & SSRF**: pengaturan URL sheet wajib step-up dan
+  validasi URL publik; semua pengambilan HTTP eksternal (sheet, bridge
+  FirstWork, KTP) memakai validasi DNS/IP, redirect diperiksa per hop, dan
+  batas ukuran respons.
+- **Endpoint publik**: `form-meta` overtime tidak lagi membocorkan nomor
+  roster; submit publik divalidasi ke roster; lookup rekrutmen publik hanya
+  mengembalikan boolean tanpa token cabang sah; `check-nik` dan lookup
+  dibatasi kuota per-NIK lintas IP; NIK placeholder ditolak.
+- **Sesi & login**: `CF-Connecting-IP` hanya dipercaya bila
+  `TRUST_CF_CONNECTING_IP=1` (nginx produksi juga menimpa header); lockout
+  per-akun lintas IP; mismatch UA/IP sesi non-driver mencabut sesi;
+  `/api/health` publik hanya status ringkas.
+- **Kasbon & akses berkas**: role back-office dibatasi `ga/finance/admin`,
+  driver selalu dari sesi, reject LPJ wajib step-up; `/uploads` dibatasi
+  pemilik/role; backup database wajib Admin Pusat + step-up; parsing angka
+  menolak NaN/Infinity.
+- **Container non-root**: proses aplikasi berjalan sebagai `appuser`
+  (uid/gid 1000) dengan entrypoint `setpriv`; cron berjalan sebagai
+  `appuser`; folder tulis tetap disiapkan saat start.
+
+---
+
 ## v2.149.0 — 17 Desember 2026 (Kontrol MFA per user oleh admin)
 
 - **Admin dapat menonaktifkan, mengaktifkan, melihat QR, dan mereset MFA per

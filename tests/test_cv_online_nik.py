@@ -126,6 +126,13 @@ class TestValidasiNIK:
             assert data is None, value
             assert 'NIK' in error, value
 
+    def test_nik_placeholder_semua_digit_sama_ditolak(self):
+        """BW-08: NIK 0000.../1111... bukan NIK sah — ditolak."""
+        for value in ('0000000000000000', '1111111111111111', '9999 9999 9999 9999'):
+            data, error = cv.validate_payload({**BASE, 'nik': value})
+            assert data is None, value
+            assert 'NIK' in error, value
+
     def test_nik_16_digit_dinormalisasi(self):
         data, error = cv.validate_payload({**BASE, 'nik': '3573 0101 0199 0001'})
         assert error == ''
@@ -217,6 +224,8 @@ class TestHelperBersama:
         assert helper_nik('3573 0101 0199 0001') == (NIK, '3573 0101 0199 0001')
         assert first_work_nik('3573 0101 0199 0001') == (NIK, '3573 0101 0199 0001')
         assert helper_nik('1,23E+15') == ('', '1,23E+15')
+        assert helper_nik('0000000000000000') == ('', '0000000000000000')
+        assert first_work_nik('1111111111111111') == ('', '1111111111111111')
 
 
 class _SchemaCursor:

@@ -26,6 +26,7 @@ ada di portal (Task 7), bukan di endpoint ini.
 Pola mengikuti `/api/first-work/check-nik`: rate limit Redis per IP,
 normalisasi NIK bersama, dan `Cache-Control: no-store`.
 """
+import hashlib
 import math
 import re
 import uuid
@@ -44,6 +45,10 @@ from modules.tkd_service import (load_settings, resolve_branch_token,
 _LOOKUP_MAX = 10
 _LOOKUP_WINDOW = 60
 _LOOKUP_PREFIX = 'recruitment'
+# v2.150.0 (audit BW-08): kuota tambahan per-NIK (lintas IP) agar enumerasi
+# massal satu NIK atau rotasi IP tidak membuka oracle bebas.
+_LOOKUP_NIK_MAX = 5
+_LOOKUP_NIK_WINDOW = 300
 
 # Sumber keberadaan NIK — DB master, tanpa filter cabang.
 _NIK_TABLES = ('recruitment_cases', 'cv_online_submissions',
@@ -94,9 +99,16 @@ def _latest_branch_code(cursor, case_id, fallback=''):
 
 
 def _lookup_ok(ip):
-    """Satu hit kuota lookup (Redis atomik + fallback memori)."""
+    """Satu hit kuota lookup per-IP (Redis atomik + fallback memori)."""
     return redis_rate_hit(f'lookup|{ip}', _LOOKUP_MAX, _LOOKUP_WINDOW,
                           prefix=_LOOKUP_PREFIX)
+
+
+def _lookup_nik_ok(nik):
+    """Satu hit kuota lookup per-NIK (key di-hash, bukan NIK mentah)."""
+    digest = hashlib.sha256(str(nik).encode('utf-8')).hexdigest()[:24]
+    return redis_rate_hit(f'lookup_nik|{digest}', _LOOKUP_NIK_MAX,
+                          _LOOKUP_NIK_WINDOW, prefix=_LOOKUP_PREFIX)
 
 
 def _response(payload, status=200):
@@ -387,6 +399,11 @@ def register_recruitment_routes(app):
             return _response({'status': 'success', 'known': False,
                               'can_continue': False})
 
+        if not _lookup_nik_ok(nik):
+            return _response({'status': 'error',
+                              'msg': 'Terlalu banyak pengecekan. Coba lagi sebentar.'},
+                             429)
+
         conn = None
         try:
             conn = get_master_connection()
@@ -397,18 +414,22 @@ def register_recruitment_routes(app):
             history = None
             try:
                 known = _nik_known(cursor, nik)
-                try:
-                    payload = portal_summary(cursor, nik, known)
-                except Exception:
-                    payload = None  # best-effort: kontrak lama tetap dipakai
-                try:
-                    token = (request.args.get('token')
-                             or request.args.get('t') or '').strip()[:200]
-                    branch = resolve_branch_token(cursor, token) if token else ''
-                    if branch and known:
+                # v2.150.0 (audit BW-08): data tahap/nama hanya untuk portal
+                # dengan token cabang SAH. Tanpa token, jawaban minimal
+                # boolean known/can_continue — menutup oracle & kebocoran
+                # nama/tahap ke publik.
+                token = (request.args.get('token')
+                         or request.args.get('t') or '').strip()[:200]
+                branch = resolve_branch_token(cursor, token) if token else ''
+                if branch and known:
+                    try:
+                        payload = portal_summary(cursor, nik, known)
+                    except Exception:
+                        payload = None
+                    try:
                         history = portal_branch_history(cursor, nik, branch)
-                except Exception:
-                    history = None  # info tambahan tidak boleh menggagalkan lookup
+                    except Exception:
+                        history = None
             finally:
                 cursor.close()
             result = {'status': 'success', 'known': known,

@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 ROOT = os.path.join(os.path.dirname(__file__), '..')
 APP_PY = os.path.join(ROOT, 'app.py')
 DOCKERFILE = os.path.join(ROOT, 'Dockerfile')
+ENTRYPOINT = os.path.join(ROOT, 'scripts', 'docker-entrypoint.sh')
 REQUIREMENTS = os.path.join(ROOT, 'requirements.txt')
 
 
@@ -93,9 +94,12 @@ def test_worker_gevent_tidak_ikut_dibuang():
       gunicorn 26, 8 Sep 2026).
     """
     dockerfile = _read(DOCKERFILE)
+    # v2.150.0 (audit BW-12): container turun ke appuser lewat entrypoint,
+    # sehingga perintah gunicorn pindah ke scripts/docker-entrypoint.sh.
+    launcher = dockerfile + '\n' + _read(ENTRYPOINT)
     assert re.search(
-        r'--worker-class[=\s]+gevent\b', dockerfile
-    ), "Dockerfile tidak lagi menjalankan worker gevent"
+        r'--worker-class[=\s]+gevent\b', launcher
+    ), "Dockerfile/entrypoint tidak lagi menjalankan worker gevent"
 
     requirements = _read(REQUIREMENTS)
     assert re.search(r'^gunicorn\[gevent\]', requirements, re.M), \

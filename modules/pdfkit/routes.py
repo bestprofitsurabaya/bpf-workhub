@@ -14,6 +14,7 @@ Role: role IT cabang + admin (`PDFKIT_ROLES`).
 """
 
 import hashlib
+import math
 import os
 import secrets
 
@@ -101,7 +102,9 @@ def submit_job():
 
     try:
         target_mb = float(request.form.get('target_mb') or 0)
-    except ValueError:
+        if not math.isfinite(target_mb):
+            raise ValueError('tidak hingga')
+    except (TypeError, ValueError, OverflowError):
         return jsonify({'status': 'error', 'msg': 'Target ukuran harus angka (MB)'}), 400
     if MODES[mode].get('needs_target'):
         if not (0.1 <= target_mb <= 50):

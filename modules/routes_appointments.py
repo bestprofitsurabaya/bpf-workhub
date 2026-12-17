@@ -7,6 +7,7 @@ Alur bisnis:
   -> Appointment selesai (completed) otomatis tersedia di form Log Perjalanan
      driver (trip PWA) untuk diisi rute & di-submit.
 """
+import math
 import os
 from datetime import date, datetime, timedelta
 
@@ -147,7 +148,8 @@ def _opt_float(value):
     if value in (None, ''):
         return None
     try:
-        return float(value)
+        out = float(value)
+        return out if math.isfinite(out) else None
     except (TypeError, ValueError):
         return None
 
@@ -156,8 +158,11 @@ def _opt_int(value):
     if value in (None, ''):
         return None
     try:
-        return int(float(value))
-    except (TypeError, ValueError):
+        out = float(value)
+        if not math.isfinite(out):
+            return None
+        return int(out)
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

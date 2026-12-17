@@ -261,9 +261,21 @@ class TestLookupBacaSaja:
         assert data['can_continue'] is True
 
 
+def _nik_unik(i):
+    return '357301010199%04d' % i
+
+
+def _add_token(db, code='SBY', token='tok_uji'):
+    db.tables['cv_online_branch_forms'].append(
+        {'branch_code': code, 'form_token': token, 'active': 1})
+
+
 class TestRateLimit:
     def test_10_permintaan_per_menit_per_ip(self, client, db):
-        responses = [_lookup(client, ip='203.0.113.7') for _ in range(11)]
+        # NIK berbeda tiap permintaan agar kuota per-NIK (5/300s) tidak
+        # mendahului kuota per-IP yang sedang diuji (audit BW-08).
+        responses = [_lookup(client, nik=_nik_unik(i), ip='203.0.113.7')
+                     for i in range(1, 12)]
         statuses = [response.status_code for response in responses]
 
         assert statuses[:10] == [200] * 10
@@ -271,11 +283,22 @@ class TestRateLimit:
         assert responses[-1].headers['Cache-Control'] == 'no-store'
 
     def test_ip_lain_tidak_terkunci(self, client, db):
-        for _ in range(10):
-            assert _lookup(client, ip='203.0.113.8').status_code == 200
+        for i in range(1, 11):
+            assert _lookup(client, nik=_nik_unik(i),
+                           ip='203.0.113.8').status_code == 200
 
-        assert _lookup(client, ip='203.0.113.8').status_code == 429
-        assert _lookup(client, ip='203.0.113.9').status_code == 200
+        assert _lookup(client, nik=_nik_unik(11),
+                       ip='203.0.113.8').status_code == 429
+        assert _lookup(client, nik=_nik_unik(12),
+                       ip='203.0.113.9').status_code == 200
+
+    def test_kuota_per_nik_lintas_ip(self, client, db):
+        for i in range(1, 6):
+            r = _lookup(client, ip='203.0.113.%d' % i)
+            assert r.status_code == 200, (i, r.status_code)
+        r = _lookup(client, ip='203.0.113.99')
+        assert r.status_code == 429
+        assert r.headers['Cache-Control'] == 'no-store'
 
 
 def test_route_didaftarkan_di_app():
@@ -285,6 +308,7 @@ def test_route_didaftarkan_di_app():
 
 
 def test_lookup_menyertakan_status_tahap(client, db):
+    _add_token(db)
     db.tables['recruitment_cases'].append({
         'case_id': 'RC-1', 'nik': NIK, 'nama': 'Bili Darnanto Susilo'})
     db.tables['recruitment_steps'] = [
@@ -293,7 +317,7 @@ def test_lookup_menyertakan_status_tahap(client, db):
         {'step_type': 'TKD', 'status': 'SELESAI',
          'completed_at': '2026-11-25 19:24:47', 'branch_code': 'SBY'},
     ]
-    data = _lookup(client).get_json()
+    data = _lookup(client, token='tok_uji').get_json()
     assert [s['type'] for s in data['stages']] == ['CV', 'TRAINING', 'TKD', 'FIRSTWORK']
     assert data['stages'][0]['status'] == 'SELESAI'
     assert data['stages'][0]['completed_at'] == '2026-11-25 19:28:30'
@@ -308,6 +332,7 @@ def test_lookup_menyertakan_status_tahap(client, db):
 
 def test_lookup_menormalkan_tanggal_tahap_ke_iso(client, db):
     """Datetime dari DB tidak boleh keluar sebagai RFC 822 Inggris/GMT."""
+    _add_token(db)
     db.tables['recruitment_cases'].append({
         'case_id': 'RC-1', 'nik': NIK, 'nama': 'Bili Darnanto Susilo'})
     db.tables['recruitment_steps'] = [
@@ -315,19 +340,21 @@ def test_lookup_menormalkan_tanggal_tahap_ke_iso(client, db):
          'completed_at': datetime(2026, 11, 25, 19, 28, 30),
          'branch_code': 'SBY'},
     ]
-    data = _lookup(client).get_json()
+    data = _lookup(client, token='tok_uji').get_json()
     assert data['stages'][0]['completed_at'] == '2026-11-25 19:28:30'
 
 
 def test_lookup_nik_terkenal_tanpa_kasus(client, db):
+    _add_token(db)
     db.tables['cv_online_submissions'].append(db.baris(NIK))
-    data = _lookup(client).get_json()
+    data = _lookup(client, token='tok_uji').get_json()
     assert data['known'] is True
     assert {s['status'] for s in data['stages']} == {'BELUM'}
     assert data['next_action'] == 'CV'
 
 
 def test_agregasi_status_memilih_selesai(client, db):
+    _add_token(db)
     db.tables['recruitment_cases'].append({'case_id': 'RC-1', 'nik': NIK,
                                            'nama': 'Budi Santoso'})
     db.tables['recruitment_steps'] = [
@@ -335,7 +362,7 @@ def test_agregasi_status_memilih_selesai(client, db):
         {'step_type': 'CV', 'status': 'SELESAI',
          'completed_at': '2026-11-25 19:28:30'},
     ]
-    data = _lookup(client).get_json()
+    data = _lookup(client, token='tok_uji').get_json()
     assert data['stages'][0]['status'] == 'SELESAI'
     assert data['stages'][0]['completed_at'] == '2026-11-25 19:28:30'
 
@@ -343,6 +370,32 @@ def test_agregasi_status_memilih_selesai(client, db):
 def test_lookup_invalid_tetap_kontrak_lama(client, db):
     data = _lookup(client, nik='12345').get_json()
     assert set(data) == {'status', 'known', 'can_continue'}
+
+
+def test_tanpa_atau_token_salah_hanya_boolean(client, db):
+    """BW-08: nama/stages/next_action/branch_history hanya untuk token sah."""
+    db.tables['recruitment_cases'].append({
+        'case_id': 'RC-1', 'nik': NIK, 'nama': 'Bili Darnanto Susilo',
+        'first_branch': 'SBY'})
+    db.tables['recruitment_steps'] = [
+        {'step_type': 'CV', 'status': 'SELESAI',
+         'completed_at': '2026-11-25 19:28:30', 'branch_code': 'SBY'}]
+    db.tables['branches'].append({'code': 'SBY', 'name': 'Cabang Surabaya'})
+    for extra in ({}, {'token': 'token-palsu'}):
+        data = _lookup(client, **extra).get_json()
+        assert data['known'] is True
+        assert set(data) == {'status', 'known', 'can_continue'}
+
+
+def test_nik_placeholder_semua_digit_sama_ditolak(client, monkeypatch):
+    def _tidak_boleh_db():
+        raise AssertionError('DB tidak boleh disentuh untuk NIK placeholder')
+
+    monkeypatch.setattr(rr, 'get_master_connection', _tidak_boleh_db)
+    for nik in ('0000000000000000', '1111111111111111'):
+        data = _lookup(client, nik=nik).get_json()
+        assert data == {'status': 'success', 'known': False,
+                        'can_continue': False}
 
 
 class TestRiwayatCabangLain:

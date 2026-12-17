@@ -180,12 +180,18 @@ class TestGaHrRole:
 # Fetch sumber sheet: CSV publik & JSON Apps Script Web App
 # ============================================================
 class TestFetchSheetRows:
-    def _fake_get(self, body, url='https://example.test/x', is_json=False):
+    def _fake_get(self, monkeypatch, body, url='https://example.test/x', is_json=False):
+        import ipaddress
         import modules.routes_overtime as ro
+
+        monkeypatch.setattr(ro, '_resolve_host_ips',
+                            lambda host, port: [ipaddress.ip_address('93.184.216.34')])
 
         class FakeResp:
             def __init__(self, url_):
                 self.url = url_
+                self.status_code = 200
+                self.headers = {}
                 self.content = body.encode('utf-8-sig')
                 self._json = is_json
             def raise_for_status(self):
@@ -198,56 +204,92 @@ class TestFetchSheetRows:
             assert url_ == url
             return FakeResp(url_)
 
-        import modules.routes_overtime as ro
-        ro.requests.get = fake_get
+        monkeypatch.setattr(ro.requests, 'get', fake_get)
         return ro
 
-    def test_fetch_csv(self):
+    def test_fetch_csv(self, monkeypatch):
         ro = self._fake_get(
+            monkeypatch,
             '"Timestamp","Nama Lengkap","Tanggal","Waktu Mulai Overtime","Waktu Selesai Overtime"\n'
             '"1/5/2026 20:32:44","Muhajir","1/5/2026","6:29:00 PM","8:32:00 PM"\n')
         rows = ro._fetch_sheet_rows('https://example.test/x')
         assert len(rows) == 1
         assert rows[0]['Nama Lengkap'] == 'Muhajir'
 
-    def test_fetch_json_apps_script(self):
+    def test_fetch_json_apps_script(self, monkeypatch):
         ro = self._fake_get(
+            monkeypatch,
             '{"rows": [{"Nama Lengkap": "Edwin P", "Tanggal": "1/5/2026", "Waktu Mulai Overtime": "6:00:00 PM"}]}',
             is_json=True)
         rows = ro._fetch_sheet_rows('https://example.test/x')
         assert len(rows) == 1
         assert rows[0]['Nama Lengkap'] == 'Edwin P'
 
-    def test_fetch_kosong(self):
-        ro = self._fake_get('{"rows": []}', is_json=True)
+    def test_fetch_kosong(self, monkeypatch):
+        ro = self._fake_get(monkeypatch, '{"rows": []}', is_json=True)
         assert ro._fetch_sheet_rows('https://example.test/x') == []
 
-    def test_fetch_mengikuti_redirect(self):
-        """Regresi 1963283: allow_redirects=False membuat body kosong karena
-        Google Apps Script /exec selalu 302 dulu — refresh jadi 0 baris diam-
-        diam. Fetch harus memakai default (redirect diikuti)."""
+    def test_fetch_mengikuti_redirect(self, monkeypatch):
+        """Regresi 1963283 + BW-04: redirect diikuti manual hop-per-hop,
+        setiap tujuan dicek SSRF sebelum request dikirim."""
+        import ipaddress
         import modules.routes_overtime as ro
 
+        monkeypatch.setattr(ro, '_resolve_host_ips',
+                            lambda host, port: [ipaddress.ip_address('93.184.216.34')])
+
         class FakeResp:
-            url = 'https://example.test/final'
-            content = b'{"rows": [{"Nama Lengkap": "X"}]}'
+            def __init__(self, status, content=b'', headers=None):
+                self.status_code = status
+                self.content = content
+                self.headers = headers or {}
+            url = ''
             def raise_for_status(self):
                 pass
             def json(self):
                 import json as _j
-                return _j.loads('{"rows": [{"Nama Lengkap": "X"}]}')
+                return _j.loads(self.content.decode('utf-8-sig'))
 
-        captured = {}
+        calls = []
         def fake_get(url_, timeout=30, headers=None, **kwargs):
-            captured['allow_redirects'] = kwargs.get('allow_redirects')
-            return FakeResp()
+            calls.append((url_, kwargs.get('allow_redirects')))
+            if len(calls) == 1:
+                return FakeResp(302, headers={
+                    'Location': 'https://example.test/final'})
+            return FakeResp(200, b'{"rows": [{"Nama Lengkap": "X"}]}')
 
-        ro.requests.get = fake_get
+        monkeypatch.setattr(ro.requests, 'get', fake_get)
         rows = ro._fetch_sheet_rows('https://example.test/x')
         assert len(rows) == 1
-        # allow_redirects harus False-tidak-dipaksakan (default requests = True)
-        assert captured.get('allow_redirects') is not False
-        assert captured.get('allow_redirects') is None or captured['allow_redirects'] is True
+        assert [u for u, _ in calls] == ['https://example.test/x',
+                                         'https://example.test/final']
+        # Redirect tidak diikuti otomatis oleh requests — dicek sendiri.
+        assert all(flag is False for _, flag in calls)
+
+    def test_redirect_ke_ip_internal_ditolak_tanpa_request_kedua(self, monkeypatch):
+        import ipaddress
+        import modules.routes_overtime as ro
+        import pytest
+
+        monkeypatch.setattr(ro, '_resolve_host_ips',
+                            lambda host, port: [ipaddress.ip_address('93.184.216.34')])
+
+        class FakeResp:
+            status_code = 302
+            headers = {'Location': 'http://127.0.0.1/secret'}
+            content = b''
+            def raise_for_status(self):
+                pass
+
+        calls = []
+        def fake_get(url_, timeout=30, headers=None, **kwargs):
+            calls.append(url_)
+            return FakeResp()
+
+        monkeypatch.setattr(ro.requests, 'get', fake_get)
+        with pytest.raises(ValueError):
+            ro._fetch_sheet_rows('https://example.test/x')
+        assert calls == ['https://example.test/x']
 
 
 # ============================================================

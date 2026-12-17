@@ -17,6 +17,7 @@ import EmptyState from '../components/EmptyState.vue'
 import MfaAdminPanel from '../components/MfaAdminPanel.vue'
 import { identity } from '../stores/identity'
 import { useAuthStore } from '../stores/auth'
+import { useStepupStore } from '../stores/stepup'
 
 // Fase 2 UX — satu komponen, dua rute: /settings (operasional) dan /system
 // (kebijakan/teknis). Tab aktif dibawa di query `?tab=` agar bisa di-bookmark.
@@ -27,6 +28,7 @@ const isSystemScope = computed(() => props.scope === 'system')
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const stepup = useStepupStore()
 const confirmRef = ref(null)
 const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
 // Nada notifikasi terakhir per kelompok pesan — template tidak lagi membaca emoji.
@@ -438,7 +440,11 @@ async function loadSheetUrls() {
 async function saveSheetUrls() {
   sheetBusy.value = true; sheetMsg.value = ''
   try {
-    const r = await api('/api/receptionist/sheet-urls', { method: 'POST', body: sheetUrls.value })
+    const r = await stepup.require(
+      () => api('/api/receptionist/sheet-urls', { method: 'POST', body: sheetUrls.value }),
+      'menyimpan URL sumber sheet',
+    )
+    if (!r) return
     sheetMsg.value = (r.msg || 'URL disimpan'); NOTICE['sheetMsg'] = 'success'
     loadSheetUrls()
   } catch (e) { sheetMsg.value = e.message; NOTICE['sheetMsg'] = 'error' }
@@ -450,7 +456,11 @@ async function testSheetUrl(modul) {
   if (!url) { sheetMsg.value = 'Isi URL dulu sebelum diuji.'; NOTICE['sheetMsg'] = 'warning'; return }
   sheetTestBusy.value = modul; sheetMsg.value = ''; sheetTest.value = null
   try {
-    const r = await api('/api/receptionist/test-url', { method: 'POST', body: { modul, url } })
+    const r = await stepup.require(
+      () => api('/api/receptionist/test-url', { method: 'POST', body: { modul, url } }),
+      'menguji URL sumber sheet',
+    )
+    if (!r) return
     sheetTest.value = { modul, ...r }
   } catch (e) {
     sheetTest.value = { modul, status: 'error', detail: e.message }
@@ -460,7 +470,7 @@ async function testSheetUrl(modul) {
 // ---- Mode In-Out + Webhook realtime (v2.42) ----
 const inoutMode = ref('hybrid')
 const inoutModeMsg = ref('')
-const webhook = ref({ secret: '', revealed: false, url_hint: '', header: 'X-BPF-Token' })
+const webhook = ref({ secret: '', masked: '', has_secret: false, revealed: false, url_hint: '', header: 'X-BPF-Token' })
 const webhookMsg = ref('')
 const webhookBusy = ref(false)
 
@@ -482,16 +492,49 @@ async function saveInOutMode() {
 async function loadWebhook() {
   try {
     const d = await api('/api/receptionist/webhook-config')
-    webhook.value = { ...webhook.value, secret: d.secret || '', url_hint: d.url_hint || '', header: d.header || 'X-BPF-Token' }
+    webhook.value = {
+      ...webhook.value,
+      secret: '',
+      masked: d.secret_masked || '',
+      has_secret: !!d.has_secret,
+      revealed: false,
+      url_hint: d.url_hint || '',
+      header: d.header || 'X-BPF-Token',
+    }
   } catch { /* noop */ }
+}
+
+async function revealWebhook() {
+  if (webhook.value.revealed) {
+    webhook.value.revealed = false
+    webhook.value.secret = ''
+    return
+  }
+  webhookMsg.value = ''
+  try {
+    const r = await stepup.require(
+      () => api('/api/receptionist/webhook-config/reveal', { method: 'POST' }),
+      'menampilkan secret webhook',
+    )
+    if (!r) return
+    webhook.value.secret = r.secret || ''
+    webhook.value.revealed = true
+  } catch (e) { webhookMsg.value = e.message; NOTICE['webhookMsg'] = 'error' }
 }
 
 async function rotateWebhook() {
   if (!(await ask('Buat secret webhook baru? Token lama di Apps Script langsung tidak berlaku.', { confirmText: 'Ya, lanjutkan' }))) return
   webhookBusy.value = true; webhookMsg.value = ''
   try {
-    const r = await api('/api/receptionist/webhook-config', { method: 'POST' })
-    webhook.value.secret = r.secret || ''
+    const r = await stepup.require(
+      () => api('/api/receptionist/webhook-config', { method: 'POST' }),
+      'merotasi secret webhook',
+    )
+    if (!r) return
+    const secret = r.secret || ''
+    webhook.value.secret = secret
+    webhook.value.masked = secret ? ('••••' + secret.slice(-4)) : ''
+    webhook.value.has_secret = !!secret
     webhook.value.revealed = true
     webhookMsg.value = (r.msg || 'Secret baru dibuat'); NOTICE['webhookMsg'] = 'success'
   } catch (e) { webhookMsg.value = e.message; NOTICE['webhookMsg'] = 'error' }
@@ -499,6 +542,11 @@ async function rotateWebhook() {
 }
 
 function copyWebhook() {
+  if (!webhook.value.secret) {
+    webhookMsg.value = 'Klik Lihat dulu untuk menampilkan secret sebelum menyalin.'
+    NOTICE['webhookMsg'] = 'warning'
+    return
+  }
   const text = `${webhook.value.url_hint}\nHeader: ${webhook.value.header}\nSecret: ${webhook.value.secret}`
   navigator.clipboard?.writeText(text).then(
     () => { webhookMsg.value = 'URL + secret disalin ke clipboard'; NOTICE['webhookMsg'] = 'success' },
@@ -922,8 +970,10 @@ watch(() => props.scope, () => loadScopeData())
             <template #default="{ id }">
               <div class="row" style="gap:6px;">
                 <input :id="id" class="input" :type="webhook.revealed ? 'text' : 'password'"
-                       :value="webhook.secret" readonly style="flex:1;" />
-                <button class="btn btn-sm" @click="webhook.revealed = !webhook.revealed">
+                       :value="webhook.revealed ? webhook.secret : ''"
+                       :placeholder="webhook.masked || (webhook.has_secret ? '••••••••' : 'Belum diatur')"
+                       readonly style="flex:1;" />
+                <button class="btn btn-sm" @click="revealWebhook">
                   <Icon :name="webhook.revealed ? 'eye-off' : 'eye'" :size="14" />
                   {{ webhook.revealed ? 'Sembunyikan' : 'Lihat' }}
                 </button>

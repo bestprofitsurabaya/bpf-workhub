@@ -37,11 +37,12 @@ from flask import request, jsonify, session, make_response
 
 from modules.config import get_db_connection
 from modules.helpers import (role_required, log_activity_async,
-                             generate_display_id)
+                             generate_display_id, client_ip)
+from modules.admin_scope import ho_only
 from modules.stepup import stepup_required
 from modules.realtime import emit_event
 from modules.overtime_helpers import clean, parse_date_mdy, parse_time_any
-from modules.routes_overtime import _fetch_sheet_rows
+from modules.routes_overtime import _fetch_sheet_rows, _check_public_url
 
 # Sheet sumber (default publik via gviz CSV). URL sesungguhnya dibaca dari
 # system_config — bila sheet diubah jadi privat, admin cukup mengganti URL
@@ -1209,19 +1210,43 @@ def register_receptionist_routes(app):
     # ---- KONFIG WEBHOOK (v2.42.0, admin) -----------------------------------
     @app.route('/api/receptionist/webhook-config', methods=['GET'])
     @role_required(['admin'])
+    @ho_only
     def api_receptionist_webhook_config_get():
+        # v2.150.0 (audit BW-03): secret TIDAK lagi dikembalikan plaintext;
+        # hanya versi topeng + penanda ada/tidak. Rotasi/reveal terpisah
+        # dengan HO + step-up.
         try:
             secret = _get_webhook_secret()
-            return jsonify({'status': 'success', 'secret': secret,
+            masked = (('••••' + secret[-4:]) if secret else '')
+            return jsonify({'status': 'success', 'secret': '',
+                            'secret_masked': masked, 'has_secret': bool(secret),
                             'header': 'X-BPF-Token',
                             'url_hint': 'https://<host>:5000/api/receptionist/webhook'})
         except Exception as e:
             return jsonify({'status': 'error', 'msg': str(e)}), 500
 
+    @app.route('/api/receptionist/webhook-config/reveal', methods=['POST'])
+    @role_required(['admin'])
+    @ho_only
+    @stepup_required
+    def api_receptionist_webhook_config_reveal():
+        """Tampilkan secret webhook (HO + step-up PIN) — tercatat di audit."""
+        try:
+            secret = _get_webhook_secret()
+            log_activity_async(None, 'receptionist_webhook_reveal',
+                               session.get('user_role', ''),
+                               session.get('full_name', session.get('user_name', '')),
+                               new_data={'revealed': True}, ip=client_ip())
+            return jsonify({'status': 'success', 'secret': secret})
+        except Exception as e:
+            return jsonify({'status': 'error', 'msg': str(e)}), 500
+
     @app.route('/api/receptionist/webhook-config', methods=['POST'])
     @role_required(['admin'])
+    @ho_only
+    @stepup_required
     def api_receptionist_webhook_config_rotate():
-        """Rotasi secret webhook — token lama langsung tidak berlaku."""
+        """Rotasi secret webhook — HO + step-up; token lama langsung tidak berlaku."""
         try:
             new_secret = secrets.token_urlsafe(32)
             conn = get_db_connection()
@@ -1238,7 +1263,7 @@ def register_receptionist_routes(app):
             log_activity_async(None, 'receptionist_webhook_rotate',
                                session.get('user_role', ''),
                                session.get('full_name', session.get('user_name', '')),
-                               new_data={'rotated': True}, ip=request.remote_addr)
+                               new_data={'rotated': True}, ip=client_ip())
             return jsonify({'status': 'success', 'secret': new_secret,
                             'msg': 'Secret webhook baru dibuat — perbarui di Apps Script'})
         except Exception as e:
@@ -1247,6 +1272,7 @@ def register_receptionist_routes(app):
     # ---- PENGATURAN: URL sumber sheet (v2.41.2, admin) -------------------
     @app.route('/api/receptionist/sheet-urls', methods=['GET'])
     @role_required(['admin'])
+    @ho_only
     def api_receptionist_sheet_urls_get():
         try:
             conn = get_db_connection()
@@ -1264,6 +1290,8 @@ def register_receptionist_routes(app):
 
     @app.route('/api/receptionist/sheet-urls', methods=['POST'])
     @role_required(['admin'])
+    @ho_only
+    @stepup_required
     def api_receptionist_sheet_urls_set():
         try:
             data = request.get_json(silent=True) or {}
@@ -1273,6 +1301,11 @@ def register_receptionist_routes(app):
                 if url and not (url.startswith('http://') or url.startswith('https://')):
                     return jsonify({'status': 'error',
                                     'msg': f'URL {m} harus diawali http(s)://'}), 400
+                if url:
+                    try:
+                        _check_public_url(url)
+                    except ValueError as ue:
+                        return jsonify({'status': 'error', 'msg': str(ue)}), 400
             conn = get_db_connection()
             if not conn:
                 return jsonify({'status': 'error', 'msg': 'DB error'}), 500
@@ -1290,13 +1323,15 @@ def register_receptionist_routes(app):
             log_activity_async(None, 'receptionist_sheet_url_update',
                                session.get('user_role', ''),
                                session.get('full_name', session.get('user_name', '')),
-                               new_data=updates, ip=request.remote_addr)
+                               new_data=updates, ip=client_ip())
             return jsonify({'status': 'success', 'msg': 'URL sumber sheet disimpan'})
         except Exception as e:
             return jsonify({'status': 'error', 'msg': str(e)}), 500
 
     @app.route('/api/receptionist/test-url', methods=['POST'])
     @role_required(['admin'])
+    @ho_only
+    @stepup_required
     def api_receptionist_test_url():
         """Uji URL sebelum dipakai: fetch + hitung baris + cek header dikenal."""
         try:
@@ -1311,6 +1346,8 @@ def register_receptionist_routes(app):
             sample = ', '.join(list(rows[0].keys())[:6]) if rows else ''
             return jsonify({'status': 'success', 'rows': len(rows),
                             'header_ok': bool(known), 'sample_header': sample})
+        except ValueError as e:
+            return jsonify({'status': 'error', 'detail': str(e)[:200]}), 400
         except Exception as e:
             return jsonify({'status': 'error', 'detail': str(e)[:200]}), 502
 

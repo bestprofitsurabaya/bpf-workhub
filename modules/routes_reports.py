@@ -1,7 +1,9 @@
 """Report, Rekap, Analytics & Settings Routes"""
 from flask import (request, redirect, url_for, flash, make_response, session)
 from modules.config import get_db_connection
-from modules.helpers import log_activity_async, role_required
+from modules.helpers import log_activity_async, role_required, client_ip
+from modules.admin_scope import ho_only
+from modules.stepup import stepup_required
 from modules.engine import get_rekap_data
 from modules.pdf_generator import PDFReportCompact, BBMReportPDF
 from modules import bbm_scope
@@ -143,10 +145,14 @@ def register_report_routes(app):
 
     @app.route('/admin/backup')
     @role_required(['admin'])
+    @ho_only
+    @stepup_required
     def backup_database():
         try:
             filename = f'backup_bpf_bbm_{datetime.now().strftime("%Y%m%d_%H%M%S")}.sql'
-            log_activity_async(0, 'backup_download', 'admin', 'Admin', new_data={'filename': filename})
+            actor = (session.get('full_name') or session.get('user_name') or 'Admin')
+            log_activity_async(0, 'backup_download', session.get('user_role', 'admin'),
+                               actor, new_data={'filename': filename}, ip=client_ip())
             # Use env vars for DB credentials (never hardcode passwords).
             db_host = os.getenv('DB_HOST', 'db')
             db_user = os.getenv('DB_USER', 'bpf_user')

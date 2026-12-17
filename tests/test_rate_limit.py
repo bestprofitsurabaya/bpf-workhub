@@ -26,6 +26,7 @@ def _use_memory(monkeypatch):
     """Paksa store memori (simulasi Redis tidak tersedia)."""
     monkeypatch.setattr(helpers, '_get_redis', lambda: None)
     helpers._login_store._mem.clear()
+    helpers._login_account_store._mem.clear()
     helpers._pin_store._mem.clear()
 
 
@@ -86,6 +87,27 @@ def test_login_lockout_case_insensitive_username(monkeypatch):
     for _ in range(5):
         helpers.login_fail(ip, 'It_SBY')
     assert helpers.login_rate_check(ip, 'it_sby')[0] is False
+
+
+def test_login_lockout_per_akun_lintas_ip(monkeypatch):
+    """BW-09: 5 gagal untuk akun yang sama dari IP berbeda tetap mengunci akun."""
+    _use_memory(monkeypatch)
+    for i in range(5):
+        helpers.login_fail(f'203.0.113.{i + 20}', 'target_akun')
+    allowed, retry = helpers.login_rate_check('203.0.113.99', 'target_akun')
+    assert allowed is False
+    assert retry > 0
+    # Akun lain dari IP baru tetap boleh login
+    assert helpers.login_rate_check('203.0.113.99', 'orang_lain') == (True, 0)
+
+
+def test_login_success_mereset_lockout_akun(monkeypatch):
+    _use_memory(monkeypatch)
+    for i in range(5):
+        helpers.login_fail(f'203.0.113.{i + 40}', 'target_akun')
+    assert helpers.login_rate_check('203.0.113.99', 'target_akun')[0] is False
+    helpers.login_success('203.0.113.99', 'target_akun')
+    assert helpers.login_rate_check('203.0.113.99', 'target_akun') == (True, 0)
 
 
 def test_login_success_mereset(monkeypatch):

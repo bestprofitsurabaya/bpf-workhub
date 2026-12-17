@@ -6,7 +6,9 @@ from modules.helpers import (log_activity_async, resolve_user_pin,
                              role_required, login_required, random_strong_pin,
                              validate_new_pin)
 from modules.pin_security import stored_pin, is_pin_hash  # v2.74.0 pentest hardening
-from modules.admin_scope import is_ho_admin, ho_only  # v2.37.0: admin per-cabang
+from modules.admin_scope import is_ho_admin, ho_only, scope_denied_response  # v2.37.0: admin per-cabang
+from modules.helpers import client_ip
+from modules.stepup import stepup_expiry, STEPUP_REQUIRED_MSG, STEPUP_REQUIRED_CODE
 from modules.driver_identity import (
     sync_driver_for_user, audit_driver_identity, driver_ref_counts,
     ensure_driver_user_schema, DRIVER_ROLES,
@@ -751,12 +753,34 @@ def register_master_api(app):
         except Exception as e:
             return jsonify({'error': str(e)}), 500
 
+    # v2.150.0 (audit BW-02): hanya key non-sensitif yang boleh dibaca/ditulis
+    # admin cabang. Key lain (termasuk mfa_policy & rahasia) khusus Admin
+    # Pusat (HO) + step-up; rahasia tidak pernah lewat endpoint generik.
+    _CONFIG_SAFE_KEYS = {'water_ga_name', 'water_finance_name', 'water_head_name'}
+    _CONFIG_BLOCKED_FRAGMENTS = ('secret', 'password', 'token', 'private_key')
+
+    def _config_key_blocked(key):
+        low = str(key or '').strip().lower()
+        # Kebijakan MFA & rahasia hanya lewat endpoint khusus (routes_mfa /
+        # receptionist) — tidak pernah lewat endpoint generik ini.
+        if low.startswith('mfa_'):
+            return True
+        if any(frag in low for frag in _CONFIG_BLOCKED_FRAGMENTS):
+            return True
+        if 'sheet_url' in low or 'webhook' in low:
+            return True
+        return False
+
     @app.route('/api/system-config/<config_key>')
     @role_required(['admin'])
     def api_system_config(config_key):
         # v2.79: endpoint generik sempat publik → membocorkan webhook secret,
         # URL Google Sheet, dan konfigurasi internal lain tanpa login.
         # Branding pra-login tetap tersedia via /api/system-config/identity.
+        if _config_key_blocked(config_key):
+            return jsonify({'error': 'Konfigurasi sensitif tidak tersedia lewat endpoint ini'}), 403
+        if config_key not in _CONFIG_SAFE_KEYS and not is_ho_admin():
+            return scope_denied_response()
         try:
             conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
             cursor.execute("SELECT config_value FROM system_config WHERE config_key=%s", (config_key,))
@@ -794,15 +818,33 @@ def register_master_api(app):
     @app.route('/api/system-config/<config_key>', methods=['PUT'])
     @role_required(['admin'])
     def api_update_system_config(config_key):
+        if _config_key_blocked(config_key):
+            return jsonify({'status': 'error', 'msg': 'Konfigurasi sensitif tidak dapat diubah lewat endpoint ini'}), 403
+        if config_key not in _CONFIG_SAFE_KEYS:
+            if not is_ho_admin():
+                return scope_denied_response()
+            if stepup_expiry() <= 0:
+                return jsonify({'status': 'error', 'msg': STEPUP_REQUIRED_MSG,
+                                'code': STEPUP_REQUIRED_CODE}), 428
         try:
-            data = request.get_json()
+            data = request.get_json(silent=True) or {}
             value = data.get('value', '')
+            if value is None:
+                value = ''
+            if not isinstance(value, (str, int, float, bool)):
+                return jsonify({'status': 'error', 'msg': 'Nilai konfigurasi tidak valid'}), 400
+            value = str(value)
+            if len(value) > 4000:
+                return jsonify({'status': 'error', 'msg': 'Nilai konfigurasi terlalu panjang'}), 400
             conn = get_db_connection()
             cursor = conn.cursor()
             cursor.execute("INSERT INTO system_config (config_key, config_value) VALUES (%s, %s) ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)", (config_key, value))
             conn.commit()
             cursor.close(); conn.close()
-            log_activity_async(0, 'config_update', 'admin', 'Admin', new_data={config_key: value})
+            role = session.get('user_role', 'admin')
+            actor = session.get('full_name') or session.get('user_name') or 'Admin'
+            log_activity_async(0, 'config_update', role, actor,
+                               new_data={config_key: value}, ip=client_ip())
             return jsonify({'status': 'success', 'msg': f'Konfigurasi {config_key} disimpan'})
         except Exception as e:
             return jsonify({'status': 'error', 'msg': str(e)}), 500

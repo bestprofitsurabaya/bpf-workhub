@@ -4,7 +4,8 @@ Unit Tests — client_ip() anti-spoofing (ISO/IEC 27001 A.12.6 — kontrol tekni
 Menjamin rate limit (login & verify-pin) tidak bisa dibypass dengan memalsukan
 header X-Forwarded-For:
 
-- Via Cloudflare Tunnel: CF-Connecting-IP (di-set & ditimpa Cloudflare) dipakai.
+- CF-Connecting-IP hanya dipercaya bila operator menyalakan
+  TRUST_CF_CONNECTING_IP=1/true/yes (default OFF — audit BW-09).
 - Via nginx container: X-Real-IP dipercaya HANYA bila peer TCP loopback/privat.
 - X-Forwarded-For DIABAIKAN sepenuhnya (nilai pertamanya dikontrol klien).
 - Akses langsung origin: request.remote_addr (peer TCP nyata) sebagai fallback.
@@ -32,11 +33,30 @@ def _ctx(headers=None):
     return app, ctx
 
 
-def test_cf_connecting_ip_dipakai_menang_atas_xff_palsu():
-    """CF-Connecting-IP (asli dari Cloudflare) menang walau XFF dipalsukan."""
+def test_cf_connecting_ip_diabaikan_secara_default():
+    """v2.150.0 (BW-09): tanpa TRUST_CF_CONNECTING_IP, CF-Connecting-IP
+    dari klien lewat proxy lokal tidak dipercaya."""
+    app, ctx = _ctx({'CF-Connecting-IP': '203.0.113.9', 'X-Forwarded-For': '1.2.3.4'})
+    with ctx:
+        assert client_ip() != '203.0.113.9'
+        assert client_ip() == '127.0.0.1'
+
+
+def test_cf_connecting_ip_dipakai_bila_operator_mengizinkan(monkeypatch):
+    """CF-Connecting-IP menang atas XFF bila operator menyalakan opt-in."""
+    monkeypatch.setenv('TRUST_CF_CONNECTING_IP', '1')
     app, ctx = _ctx({'CF-Connecting-IP': '203.0.113.9', 'X-Forwarded-For': '1.2.3.4'})
     with ctx:
         assert client_ip() == '203.0.113.9'
+
+
+def test_x_real_ip_menang_saat_cf_tidak_dipercaya(monkeypatch):
+    """CF off: X-Real-IP dari nginx tetap dipakai, CF palsu diabaikan."""
+    monkeypatch.delenv('TRUST_CF_CONNECTING_IP', raising=False)
+    app, ctx = _ctx({'CF-Connecting-IP': '203.0.113.9',
+                     'X-Real-IP': '198.51.100.7'})
+    with ctx:
+        assert client_ip() == '198.51.100.7'
 
 
 def test_xff_diabaikan_tanpa_cf_header():

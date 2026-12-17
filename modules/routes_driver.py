@@ -16,6 +16,7 @@ from modules.vehicle_bbm_schema import ensure_vehicle_bbm_schema  # v2.131.4
 from datetime import datetime
 import os
 import json
+import math
 import threading
 
 
@@ -39,8 +40,11 @@ def _trip_pukul(value, fallback, label):
 def _trip_km(value, label):
     """Normalisasi KM rute menjadi bilangan bulat ≥ 0."""
     try:
-        n = int(float(value or 0))
-    except (TypeError, ValueError):
+        f = float(value or 0)
+        if not math.isfinite(f):
+            raise ValueError('tidak hingga')
+        n = int(f)
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f'{label} harus angka')
     return max(0, n)
 
@@ -116,9 +120,11 @@ def register_driver_routes(app, socketio):
                 bbm_type = request.form.get('bbm_type', 'PERTALITE')
                 try:
                     nominal = float(request.form.get('nominal', 0))
+                    if not math.isfinite(nominal) or nominal < 0:
+                        raise ValueError('nominal tidak valid')
                     odo_km = int(request.form.get('odo_km', 0))
                     jumlah_appointment = int(request.form.get('jumlah_appointment', 0) or 0)
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, OverflowError):
                     return jsonify({'status': 'error', 'msg': 'Nominal, Odo KM, dan jumlah appointment harus angka'}), 400
                 spbu_type = request.form.get('spbu_type', 'rekanan')
                 # v2.107.0 — voucher rekanan BUKAN jenis transaksi baru. Baris
@@ -129,7 +135,9 @@ def register_driver_routes(app, socketio):
                 nota_no = (request.form.get('nota_no') or '').strip()[:60]
                 try:
                     liter_input = float(request.form.get('liter') or 0)
-                except (TypeError, ValueError):
+                    if not math.isfinite(liter_input) or liter_input < 0:
+                        raise ValueError('liter tidak valid')
+                except (TypeError, ValueError, OverflowError):
                     return jsonify({'status': 'error', 'msg': 'Liter harus angka'}), 400
                 requested_voucher = (
                     (request.form.get('transaction_type') or '').strip().upper() == 'VOUCHER'
@@ -575,27 +583,118 @@ def register_driver_routes(app, socketio):
         except Exception as e:
             return jsonify({'status': 'error', 'msg': str(e)}), 500
 
+    def _driver_owns_upload(filename, driver):
+        """True bila file root adalah bukti transaksi milik driver ini."""
+        conn = None
+        cur = None
+        try:
+            conn = get_db_connection()
+            if not conn:
+                return False
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT 1 FROM transactions WHERE UPPER(driver_name)=%s AND "
+                "(foto_odo_sebelum=%s OR foto_nota_odo_sesudah=%s OR "
+                "foto_struk=%s OR foto_struk_dispenser=%s) LIMIT 1",
+                (driver.upper(), filename, filename, filename, filename))
+            return bool(cur.fetchone())
+        except Exception:
+            return False
+        finally:
+            if conn:
+                if cur is not None:
+                    try:
+                        cur.close()
+                    except Exception:
+                        pass
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    def _overtime_owns_upload(filename, upload_path, nama):
+        """True bila foto overtime dirujuk baris milik user OB/Security ini."""
+        conn = None
+        cur = None
+        try:
+            conn = get_db_connection()
+            if not conn or not nama:
+                return False
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT 1 FROM overtime_ob_security WHERE "
+                "UPPER(TRIM(nama))=%s AND ("
+                "foto_mulai IN (%s,%s,%s) OR foto_selesai IN (%s,%s,%s)) LIMIT 1",
+                (nama.upper(), filename, upload_path, '/' + upload_path,
+                 filename, upload_path, '/' + upload_path))
+            return bool(cur.fetchone())
+        except Exception:
+            return False
+        finally:
+            if conn:
+                if cur is not None:
+                    try:
+                        cur.close()
+                    except Exception:
+                        pass
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
     @app.route('/uploads/<path:filename>')
     def uploaded_file(filename):
         # Auth check: require login session to access uploaded files (IDOR prevention).
         if not session.get('user_name') and not session.get('driver_name'):
             return jsonify({'error': 'Login diperlukan'}), 401
-        # v2.82.0: berkas FirstWork (foto KTP = dokumen identitas) HANYA untuk
-        # Traineer/Admin yang berhak memverifikasi. Sebelumnya cukup punya sesi
-        # login apa pun (driver/OB/marketing cabang lain) untuk membuka KTP bila
-        # nama filenya diketahui. Jalur resmi: /api/first-work/<id>/ktp
-        # (ter-scope cabang + tercatat di audit).
+        # v2.150.0 (audit BW-05): scoping per direktori/role/prefix — sesi
+        # login apa pun tidak lagi bisa membaca semua bukti (overtime, KTP,
+        # BBM, it_assets) lintas peran/cabang hanya dengan menebak nama file.
         _upload_path = str(filename or '').replace('\\', '/').lstrip('/')
-        if _upload_path.startswith('first_work/') and \
-                session.get('user_role') not in ('traineer', 'admin'):
-            return jsonify({'error': 'Akses ditolak: berkas ini hanya untuk Traineer/Admin.'}), 403
+        if '\x00' in _upload_path:
+            return jsonify({'error': 'Nama berkas tidak valid'}), 400
+        parts = _upload_path.split('/')
+        if not _upload_path or any(p in ('', '.', '..') for p in parts):
+            return jsonify({'error': 'Nama berkas tidak valid'}), 400
+        role = session.get('user_role') or ''
+        driver = session_driver_name()
+        is_it = role.startswith('it_')
+        top = parts[0] if len(parts) > 1 else ''
+        base = parts[-1]
+        allowed = False
+        if top == 'first_work':
+            # v2.82.0: foto KTP = dokumen identitas — hanya Traineer/Admin.
+            allowed = role in ('traineer', 'admin')
+        elif top == 'overtime':
+            # Foto bukti overtime: GA HR/Admin semua; OB/Security hanya miliknya.
+            if role in ('ga_hr', 'admin'):
+                allowed = True
+            elif role in ('ob', 'security'):
+                _nama = (session.get('full_name') or session.get('user_name') or '').strip()
+                allowed = _overtime_owns_upload(base, _upload_path, _nama)
+        elif top == 'agenda':
+            allowed = role not in ('', 'driver') and not is_it
+        elif top:
+            # Subfolder lain (mis. voucher): hanya back-office berwenang.
+            allowed = role in ('admin', 'ga', 'finance', 'ga_hr') or is_it
+        else:
+            if base.startswith('IT_ASSET_'):
+                allowed = role == 'admin' or is_it
+            elif base.startswith('WTR_'):
+                allowed = role in ('admin', 'finance', 'ob', 'ga')
+            elif driver:
+                allowed = _driver_owns_upload(base, driver)
+            else:
+                # Bukti BBM/trip/klaim: hanya role operasional berwenang.
+                allowed = role in ('admin', 'ga', 'finance', 'ga_hr')
+        if not allowed:
+            return jsonify({'error': 'Akses ditolak untuk berkas ini.'}), 403
         # v2.40.1: <filename> -> <path:filename> — foto bukti overtime disimpan
-        # di SUBFOLDER uploads/overtime/ (URL 2 segmen) yang tidak tertangkap
-        # route lama 1-segmen → preview & PDF foto form selalu 404.
-        # send_from_directory tetap men-guard path traversal ('..').
+        # di SUBFOLDER uploads/overtime/ (URL 2 segmen). send_from_directory
+        # tetap men-guard path traversal ('..').
         # Hardening (ISO/IEC 27001): file bukti dibuka inline, tapi cegah
         # MIME sniffing & eksekusi sebagai HTML (stored XSS).
-        resp = make_response(send_from_directory(app.config['UPLOAD_FOLDER'], filename))
+        resp = make_response(send_from_directory(app.config['UPLOAD_FOLDER'], _upload_path))
         resp.headers['X-Content-Type-Options'] = 'nosniff'
         resp.headers['Content-Disposition'] = 'inline'
         resp.headers['Cache-Control'] = 'private, max-age=3600'

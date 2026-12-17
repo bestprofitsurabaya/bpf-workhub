@@ -4,6 +4,7 @@ import os
 import json
 import re
 import ipaddress
+import math
 import secrets
 import threading
 from datetime import datetime
@@ -12,9 +13,10 @@ from concurrent.futures import ThreadPoolExecutor
 production_pool_executor = ThreadPoolExecutor(max_workers=20)
 
 def safe_float(val, default=0.0):
-    """Convert Decimal/None/str to float safely"""
+    """Convert Decimal/None/str to float safely (NaN/Inf ditolak)."""
     try:
-        return float(val) if val is not None else default
+        out = float(val) if val is not None else default
+        return out if math.isfinite(out) else default
     except (TypeError, ValueError):
         return default
 
@@ -31,6 +33,9 @@ def normalize_nik(value):
         return '', raw
     digits = re.sub(r'\D', '', raw)
     if len(digits) == 16:
+        # Tolak NIK placeholder (semua nol / digit sama berulang) — bukan NIK sah.
+        if len(set(digits)) <= 1:
+            return '', raw
         return digits, raw
     return '', raw
 
@@ -1237,6 +1242,14 @@ _LOGIN_WINDOW = 300
 _LOGIN_LOCKOUT = 900
 _login_store = _RateStore('login')
 
+# v2.150.0 (audit BW-09): lockout per-akun lintas IP — mencegah distributed
+# PIN guessing yang memakai banyak IP (spoof header / botnet) untuk mengelak
+# kunci ip|username.
+_LOGIN_ACCOUNT_MAX_FAILS = 5
+_LOGIN_ACCOUNT_WINDOW = 900
+_LOGIN_ACCOUNT_LOCKOUT = 900
+_login_account_store = _RateStore('login_acct')
+
 
 def _login_key(ip, username=''):
     """Kunci rate-limit per kombinasi IP+username (bukan IP saja).
@@ -1248,20 +1261,41 @@ def _login_key(ip, username=''):
     return f"{ip}|{str(username or '').strip().lower()}"
 
 
+def _login_account_key(username):
+    return str(username or '').strip().lower()
+
+
 def login_rate_check(ip, username=''):
-    """Cek apakah kombinasi IP+username boleh mencoba login. Return (allowed, retry_after)."""
-    return _login_store.check(_login_key(ip, username), _LOGIN_WINDOW)
+    """Cek apakah kombinasi IP+username (atau akun lintas IP) boleh login."""
+    allowed, retry = _login_store.check(_login_key(ip, username), _LOGIN_WINDOW)
+    if not allowed:
+        return allowed, retry
+    uname = _login_account_key(username)
+    if uname:
+        return _login_account_store.check(uname, _LOGIN_ACCOUNT_WINDOW)
+    return allowed, retry
 
 
 def login_fail(ip, username=''):
     """Catat percobaan login gagal; kembalikan (locked, retry_after)."""
-    return _login_store.record_fail(
+    locked, retry = _login_store.record_fail(
         _login_key(ip, username), _LOGIN_WINDOW, _LOGIN_MAX_FAILS, _LOGIN_LOCKOUT)
+    uname = _login_account_key(username)
+    if uname:
+        acct_locked, acct_retry = _login_account_store.record_fail(
+            uname, _LOGIN_ACCOUNT_WINDOW, _LOGIN_ACCOUNT_MAX_FAILS,
+            _LOGIN_ACCOUNT_LOCKOUT)
+        if acct_locked and not locked:
+            return True, acct_retry
+    return locked, retry
 
 
 def login_success(ip, username=''):
     """Reset penghitung gagal setelah login sukses."""
     _login_store.reset(_login_key(ip, username))
+    uname = _login_account_key(username)
+    if uname:
+        _login_account_store.reset(uname)
 
 
 # ============================================================
@@ -1349,9 +1383,15 @@ def client_ip():
     """
     raddr = (request.remote_addr or '').strip()
     if _is_trusted_proxy(raddr):
-        cf = (request.headers.get('CF-Connecting-IP') or '').strip()
-        if cf and _valid_ip(cf):
-            return cf
+        # v2.150.0 (audit BW-09): CF-Connecting-IP hanya dipercaya bila
+        # deployment benar-benar di belakang Cloudflare Tunnel dan operator
+        # menyalakan TRUST_CF_CONNECTING_IP=1. Default OFF — header ini
+        # sebelumnya dapat dipalsukan klien melewati nginx untuk melewati
+        # seluruh rate limit per-IP dan memalsukan IP audit.
+        if os.environ.get('TRUST_CF_CONNECTING_IP', '').strip().lower() in ('1', 'true', 'yes'):
+            cf = (request.headers.get('CF-Connecting-IP') or '').strip()
+            if cf and _valid_ip(cf):
+                return cf
         real = (request.headers.get('X-Real-IP') or '').strip()
         if real and _valid_ip(real):
             return real

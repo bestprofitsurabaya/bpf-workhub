@@ -2,10 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import SettingsView from './SettingsView.vue'
 
-const { apiMock, authMock, routerMock } = vi.hoisted(() => ({
+const { apiMock, authMock, routerMock, stepupMock } = vi.hoisted(() => ({
   apiMock: vi.fn(),
   authMock: { role: 'admin', isHoAdmin: true },
   routerMock: { query: {}, replace: vi.fn() },
+  stepupMock: { require: vi.fn((fn) => fn()) },
 }))
 vi.mock('../api', () => ({ api: apiMock }))
 // v2.37.0: SettingsView membaca auth store (Admin Pusat vs admin cabang)
@@ -16,7 +17,7 @@ vi.mock('vue-router', () => ({
   useRouter: () => routerMock,
 }))
 // v2.112.0 — seksi MFA memakai step-up store (PIN ulang sebelum simpan/reset).
-vi.mock('../stores/stepup', () => ({ useStepupStore: () => ({ require: (fn) => fn() }) }))
+vi.mock('../stores/stepup', () => ({ useStepupStore: () => stepupMock }))
 
 const DRIVERS = [{ name: 'RIVAN', nopol: 'L 1', vehicle_type: 'AVANZA', bbm_type: 'PERTALITE', is_active: true }]
 const VEHICLES = [{ id: 1, nopol: 'B 2628 SRP', vehicle_type: 'AVANZA', brand: 'Toyota', fuel_capacity: 45, initial_odo_km: 81441, is_active: true }]
@@ -32,9 +33,10 @@ const confirmYes = async (w) => {
   await flushPromises()
 }
 
-async function mountView({ tab = '', scope = 'operational', failPaths = [] } = {}) {
+async function mountView({ tab = '', scope = 'operational', failPaths = [], responses = {} } = {}) {
   routerMock.query = tab ? { tab } : {}
   apiMock.mockImplementation((path) => {
+    if (path in responses) return Promise.resolve(responses[path])
     if (failPaths.includes(path)) return Promise.reject(new Error('Server sedang sibuk'))
     if (path === '/api/drivers') return Promise.resolve(DRIVERS)
     if (path === '/api/vehicles') return Promise.resolve(VEHICLES)
@@ -363,6 +365,56 @@ describe('SettingsView', () => {
       }
       w.unmount()
     }
+  })
+
+  it('BW-03: webhook GET hanya masked; Lihat meminta step-up lalu memanggil reveal', async () => {
+    const SECRET = 'rahasia-webhook-xyz-9876'
+    const w = await mountView({
+      tab: 'receptionist-realtime',
+      responses: {
+        '/api/receptionist/webhook-config': {
+          status: 'success', secret: '', secret_masked: '••••9876',
+          has_secret: true, url_hint: 'https://nas:5000/api/receptionist/webhook',
+          header: 'X-BPF-Token',
+        },
+        '/api/receptionist/webhook-config/reveal': { status: 'success', secret: SECRET },
+      },
+    })
+    const input = w.find('#webhook-secret')
+    expect(input.attributes('type')).toBe('password')
+    expect(input.attributes('placeholder')).toBe('••••9876')
+    expect(input.element.value).toBe('')
+    expect(w.html()).not.toContain(SECRET)
+    expect(apiMock).not.toHaveBeenCalledWith('/api/receptionist/webhook-config/reveal', expect.anything())
+
+    stepupMock.require.mockClear()
+    await w.findAll('button').find((b) => b.text().includes('Lihat')).trigger('click')
+    await flushPromises()
+    expect(stepupMock.require).toHaveBeenCalled()
+    expect(apiMock).toHaveBeenCalledWith('/api/receptionist/webhook-config/reveal', { method: 'POST' })
+    expect(w.find('#webhook-secret').attributes('type')).toBe('text')
+    expect(w.find('#webhook-secret').element.value).toBe(SECRET)
+    w.unmount()
+  })
+
+  it('BW-03/BW-04: simpan URL sheet & uji URL melewati step-up', async () => {
+    const w = await mountView({
+      tab: 'sheetsync',
+      responses: {
+        '/api/receptionist/sheet-urls': {
+          status: 'success', data: { applicants: 'https://example.com/a', inout: 'https://example.com/b' },
+        },
+      },
+    })
+    stepupMock.require.mockClear()
+    await w.findAll('button').find((b) => b.text().includes('Simpan URL')).trigger('click')
+    await flushPromises()
+    expect(stepupMock.require).toHaveBeenCalled()
+    expect(apiMock).toHaveBeenCalledWith('/api/receptionist/sheet-urls', {
+      method: 'POST',
+      body: { applicants: 'https://example.com/a', inout: 'https://example.com/b' },
+    })
+    w.unmount()
   })
 
   it('Task 8: form modal cabang dan kendaraan memakai FormField berlabel', async () => {

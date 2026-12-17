@@ -181,13 +181,21 @@ def _make_report_app():
 
 
 class TestBackupEndpoint:
+    @staticmethod
+    def _login(c, role='admin', name='admin', grant=True):
+        import time as _time
+        with c.session_transaction() as s:
+            s['user_role'] = role
+            s['user_name'] = name
+            if grant:
+                s['stepup_until'] = _time.time() + 600
+
     def test_mysqldump_hilang_503(self, monkeypatch):
         def boom(*a, **k):
             raise FileNotFoundError('mysqldump')
         monkeypatch.setattr(rr.subprocess, 'run', boom)
         c = _make_report_app()
-        with c.session_transaction() as s:
-            s['user_role'] = 'admin'; s['user_name'] = 'admin'
+        self._login(c)
         r = c.get('/admin/backup')
         assert r.status_code == 503
         assert 'mysqldump' in r.get_data(as_text=True)
@@ -197,8 +205,7 @@ class TestBackupEndpoint:
                                           stdout='', stderr='Access denied')
         monkeypatch.setattr(rr.subprocess, 'run', lambda *a, **k: res)
         c = _make_report_app()
-        with c.session_transaction() as s:
-            s['user_role'] = 'admin'; s['user_name'] = 'admin'
+        self._login(c)
         r = c.get('/admin/backup')
         assert r.status_code == 503
 
@@ -207,12 +214,33 @@ class TestBackupEndpoint:
                                           stdout='-- dump isi', stderr='')
         monkeypatch.setattr(rr.subprocess, 'run', lambda *a, **k: res)
         c = _make_report_app()
-        with c.session_transaction() as s:
-            s['user_role'] = 'admin'; s['user_name'] = 'admin'
+        self._login(c)
         r = c.get('/admin/backup')
         assert r.status_code == 200
         assert r.headers['Content-Type'] == 'application/sql'
         assert '-- dump isi' in r.get_data(as_text=True)
+
+    def test_tanpa_stepup_428(self, monkeypatch):
+        """BW-01: backup database wajib step-up PIN."""
+        def _boom(*a, **k):
+            raise AssertionError('subprocess tidak boleh dipanggil tanpa step-up')
+        monkeypatch.setattr(rr.subprocess, 'run', _boom)
+        c = _make_report_app()
+        self._login(c, grant=False)
+        r = c.get('/admin/backup')
+        assert r.status_code == 428
+        assert r.get_json()['code'] == 'STEPUP_REQUIRED'
+
+    def test_admin_cabang_ditolak_ho_only(self, monkeypatch):
+        """BW-01: admin cabang (admin_sby) bukan HO → 403."""
+        def _boom(*a, **k):
+            raise AssertionError('subprocess tidak boleh dipanggil admin cabang')
+        monkeypatch.setattr(rr.subprocess, 'run', _boom)
+        c = _make_report_app()
+        self._login(c, name='admin_sby')
+        r = c.get('/admin/backup')
+        assert r.status_code == 403
+        assert r.headers.get('Content-Type', '').startswith('application/sql') is False
 
     def test_tanpa_role_admin_ditolak(self):
         c = _make_report_app()

@@ -11,8 +11,6 @@ const form = ref({
 const error = ref('')
 const loading = ref(false)
 const done = ref(null) // { display_id, msg }
-const names = ref([])
-const keterangan = ref([])
 
 // --- GPS detail (paritas dengan OT Driver) ---
 const gps = ref({ lat: '', lon: '', address: '', kelurahan: '', kecamatan: '', kota: '', provinsi: '', kode_pos: '', at: '', accuracy: null })
@@ -59,17 +57,6 @@ const fotoMulaiFile = ref(null)
 const fotoSelesaiFile = ref(null)
 const fotoMulaiPreview = ref(null)
 const fotoSelesaiPreview = ref(null)
-
-async function loadMeta() {
-  try {
-    const d = await api('/api/overtime/form-meta')
-    names.value = d.names || []
-    keterangan.value = d.keterangan || []
-  } catch {
-    names.value = []
-    keterangan.value = []
-  }
-}
 
 function today() {
   const d = new Date()
@@ -207,7 +194,6 @@ function reset() {
   error.value = ''
 }
 
-loadMeta()
 onMounted(locate)
 </script>
 
@@ -251,10 +237,11 @@ onMounted(locate)
 
         <div class="field">
           <label>Nama <span class="req">*</span></label>
-          <select class="select" v-model="form.nama" required>
-            <option value="">— Pilih Nama —</option>
-            <option v-for="n in names" :key="n" :value="n">{{ n }}</option>
-          </select>
+          <input class="input" v-model.trim="form.nama" required autocomplete="name"
+                 placeholder="Nama sesuai data kepegawaian" />
+          <p class="muted" style="font-size:11px;margin:4px 0 0;">
+            Gunakan nama yang terdaftar sebagai karyawan OB/Security.
+          </p>
         </div>
 
         <div class="field">
@@ -324,10 +311,7 @@ onMounted(locate)
 
         <div class="field">
           <label>Keterangan</label>
-          <input class="input" v-model="form.keterangan" list="ket-options" placeholder="cth: OT malam / Keamanan kantor / Standby" />
-          <datalist id="ket-options">
-            <option v-for="k in keterangan" :key="k" :value="k"></option>
-          </datalist>
+          <input class="input" v-model="form.keterangan" placeholder="cth: OT malam / Keamanan kantor / Standby" />
         </div>
 
         <div class="field">

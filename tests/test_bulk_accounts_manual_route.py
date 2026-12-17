@@ -85,6 +85,9 @@ class FakeCursor:
                 return {'id': 1}
             if params and params[0] in self.db['existing']:
                 return {'id': 1}
+        if 'FROM system_config' in s and params:
+            val = self.db.get('config', {}).get(params[0])
+            return {'config_value': val} if val is not None else None
         if 'FROM appointments' in s and params:
             for a in self.db['appts']:
                 if a.get('display_id') == params[0]:
@@ -458,6 +461,90 @@ class TestCompanyIdentity:
         db = {'drivers': [], 'members': [], 'existing': set(), 'appts': [], 'dummy_tx': [], 'config': {}}
         client, _ = self._register(monkeypatch, db, role='ga')
         r = client.put('/api/system-config/identity', json={'company_name': 'X'})
+        assert r.status_code == 403
+
+
+class TestSystemConfigGeneric:
+    """BW-02: endpoint generik /api/system-config/<key> dibatasi HO + step-up."""
+
+    def _register(self, monkeypatch, db, role='admin', username='admin',
+                  grant=False):
+        import time as _time
+        import modules.routes_api_master as ram
+        import modules.config as mc
+        conn = FakeConn(db)
+        monkeypatch.setattr(ram, 'get_db_connection', lambda: conn)
+        monkeypatch.setattr(ram, 'get_master_connection', lambda: conn)
+        monkeypatch.setattr(mc, 'get_db_connection', lambda: conn)
+        monkeypatch.setattr(mc, 'get_master_connection', lambda: conn)
+        monkeypatch.setattr(ram, 'log_activity_async', lambda *a, **k: None)
+        app = Flask(__name__)
+        app.secret_key = 'test-secret'
+        ram.register_master_api(app)
+        client = app.test_client()
+        with client.session_transaction() as s:
+            s['user_role'] = role
+            s['user_name'] = username
+            s['full_name'] = 'Admin Sesi' if username == 'admin' else username
+            if grant:
+                s['stepup_until'] = _time.time() + 600
+        return client, conn
+
+    def _db(self, config=None):
+        return {'drivers': [], 'members': [], 'existing': set(), 'appts': [],
+                'dummy_tx': [], 'config': config or {}}
+
+    def test_get_key_sensitif_diblokir(self, monkeypatch):
+        client, _ = self._register(monkeypatch, self._db(
+            {'receptionist_webhook_secret': 'rahasia',
+             'overtime_driver_sheet_url': 'https://x',
+             'mfa_global_enabled': '1'}))
+        for key in ('receptionist_webhook_secret', 'overtime_driver_sheet_url',
+                    'mfa_global_enabled', 'api_token'):
+            r = client.get('/api/system-config/' + key)
+            assert r.status_code == 403, (key, r.status_code)
+
+    def test_get_non_safe_hanya_ho(self, monkeypatch):
+        db = self._db({'some_internal_config': 'x', 'water_ga_name': 'Budi'})
+        c_ho, _ = self._register(monkeypatch, db, username='admin')
+        assert c_ho.get('/api/system-config/some_internal_config').status_code == 200
+        c_branch, _ = self._register(monkeypatch, db, username='admin_sby')
+        assert c_branch.get('/api/system-config/some_internal_config').status_code == 403
+        # key safe tetap boleh untuk admin cabang
+        r = c_branch.get('/api/system-config/water_ga_name')
+        assert r.status_code == 200
+        assert r.get_json()['value'] == 'Budi'
+
+    def test_put_non_safe_hanya_ho_dan_stepup(self, monkeypatch):
+        db = self._db()
+        c_branch, _ = self._register(monkeypatch, db, username='admin_sby')
+        r = c_branch.put('/api/system-config/some_internal_config',
+                         json={'value': 'x'})
+        assert r.status_code == 403
+
+        c_no_grant, _ = self._register(monkeypatch, db, username='admin',
+                                       grant=False)
+        r = c_no_grant.put('/api/system-config/some_internal_config',
+                           json={'value': 'x'})
+        assert r.status_code == 428
+        assert r.get_json()['code'] == 'STEPUP_REQUIRED'
+
+        c_grant, conn = self._register(monkeypatch, db, username='admin',
+                                       grant=True)
+        r = c_grant.put('/api/system-config/some_internal_config',
+                        json={'value': 'y'})
+        assert r.status_code == 200, r.get_json()
+        upserts = [p for sql, p in _all_log(conn) if 'INTO system_config' in sql]
+        assert upserts and upserts[0][1] == 'y'
+        # Audit memakai aktor sesi (bukan default body)
+        audit = [p for sql, p in _all_log(conn) if 'system_config' in sql]
+        assert audit
+
+    def test_put_key_sensitif_tetap_diblokir_walau_ho_dengan_grant(self, monkeypatch):
+        client, _ = self._register(monkeypatch, self._db(), username='admin',
+                                   grant=True)
+        r = client.put('/api/system-config/receptionist_webhook_secret',
+                       json={'value': 'x'})
         assert r.status_code == 403
 
 

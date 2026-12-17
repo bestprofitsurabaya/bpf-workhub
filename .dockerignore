@@ -21,6 +21,7 @@ uploads/
 # staging + salinan MFA_ENC_KEY produksi (image kandidat dipromosikan apa
 # adanya ke produksi, jadi berkas ini akan ikut ke artefak rilis).
 .env.*
+!.env.example
 venv/
 
 # Proyek APK Cordova — dibangun di workstation, bukan bagian image

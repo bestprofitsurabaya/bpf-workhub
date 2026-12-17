@@ -157,7 +157,7 @@ def test_absensi_cabang_di_riwayat_diizinkan():
     from modules.training_service import record_attendance
     conn = _FakeConn()
     conn.branch_history.add((CASE, 'BDG'))
-    data = record_attendance(NIK, 'BDG', 1, conn=conn)
+    data = record_attendance(NIK, 'BDG', 1, conn=conn, app_conn=conn)
     assert data['ok'] is True and data['day'] == 1
     assert conn.attendance[0]['branch_code'] == 'BDG'
 

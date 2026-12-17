@@ -18,6 +18,7 @@ Voucher dihitung sebagai beban BBM SEKALI saat pemakaian sah
 baru — karena itu tidak menambah `nominal` transaksi.
 """
 from modules.integrity import note
+import math
 import random
 from datetime import datetime
 
@@ -136,7 +137,9 @@ def register_voucher_routes(app):
         body = request.get_json(silent=True) or request.form or {}
         try:
             value = float(body.get('value', DEFAULT_VALUE))
-        except (TypeError, ValueError):
+            if not math.isfinite(value):
+                raise ValueError('tidak hingga')
+        except (TypeError, ValueError, OverflowError):
             return jsonify({'status': 'error', 'msg': 'Nilai voucher harus angka'}), 400
         if value <= 0:
             return jsonify({'status': 'error', 'msg': 'Nilai voucher harus lebih dari 0'}), 400
