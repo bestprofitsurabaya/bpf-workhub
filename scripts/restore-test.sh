@@ -18,12 +18,23 @@ OUT_DIR="/backups"
 SCRATCH_DB="restore_dr_tmp"
 
 # --- Deteksi file uji — pilih dump TERBARU dari DB master -------------------
-TEST_FILE=$(find "$OUT_DIR" -name 'bpf_bpf_asset_system_*.sql.gz' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+TEST_FILE=$(find "$OUT_DIR" -name 'bpf_bpf_asset_system_*.sql.gz*' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
 if [ -z "$TEST_FILE" ]; then
-  echo "[restore-test] GAGAL: tidak ada bpf_bpf_asset_system_*.sql.gz"
+  echo "[restore-test] GAGAL: tidak ada bpf_bpf_asset_system_*.sql.gz*"
   exit 2
 fi
 echo "[restore-test] File uji: $(basename "$TEST_FILE")"
+
+# v2.151.0: backup terenkripsi tidak bisa diuji tanpa kunci privat, dan
+# kunci privat tidak boleh ada di NAS. Drill menjadi prosedur manual dari
+# mesin offline — lihat docs/internal/BACKUP.md.
+case "$TEST_FILE" in
+  *.gpg)
+    echo "[restore-test] SKIP: backup terenkripsi (butuh kunci privat di luar NAS)."
+    echo "[restore-test] Jalankan drill manual: docs/internal/BACKUP.md"
+    exit 0
+    ;;
+esac
 
 # 1. Integritas arsip --------------------------------------------------------
 gzip -t "$TEST_FILE" && echo "[restore-test] gzip -t OK"

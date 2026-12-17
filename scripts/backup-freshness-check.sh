@@ -39,8 +39,8 @@ notify_ok() {
 [ -d "$OUT_DIR" ] || fail "folder $OUT_DIR tidak ada" 1
 
 # --- 1. Freshness: file terbaru harus cukup segar ---------------------------
-LATEST=$(find "$OUT_DIR" -name 'bpf_*.sql.gz' -printf '%T@ %T+\n' 2>/dev/null | sort -rn | head -1)
-[ -n "$LATEST" ] || fail "tidak ada file bpf_*.sql.gz di $OUT_DIR" 2
+LATEST=$(find "$OUT_DIR" -name 'bpf_*.sql.gz*' -printf '%T@ %T+\n' 2>/dev/null | sort -rn | head -1)
+[ -n "$LATEST" ] || fail "tidak ada file bpf_*.sql.gz* di $OUT_DIR" 2
 LATEST_EPOCH=$(echo "$LATEST" | awk '{print int($1)}')
 NOW_EPOCH=$(date +%s)
 AGE_H=$(( (NOW_EPOCH - LATEST_EPOCH) / 3600 ))
@@ -48,12 +48,29 @@ if [ "$AGE_H" -gt "$MAX_AGE_H" ]; then
   fail "backup terbaru berumur ${AGE_H} jam (batas ${MAX_AGE_H} jam)" 3
 fi
 
-# --- 2. Integritas gzip: semua dump hari ini pakai gzip -t ------------------
+# --- 2. Integritas: gzip -t untuk plaintext, paket GPG untuk .gpg -----------
+#     File .gpg diverifikasi strukturnya TANPA kunci privat (--list-only):
+#     cukup membuktikan file adalah paket OpenPGP yang utuh, bukan isinya.
 BAD=""
-for f in $(find "$OUT_DIR" -name 'bpf_*.sql.gz' -newermt "today" 2>/dev/null); do
-  gzip -t "$f" 2>/dev/null || BAD="${BAD} $(basename "$f")"
+for f in $(find "$OUT_DIR" -name 'bpf_*.sql.gz*' -newermt "today" 2>/dev/null); do
+  case "$f" in
+    *.gpg)
+      [ "$(stat -c %s "$f" 2>/dev/null || echo 0)" -gt 1024 ] || BAD="${BAD} $(basename "$f")"
+      if [ -n "${BACKUP_GPG_HOMEDIR:-}" ]; then
+        gpg --batch --no-tty --no-permission-warning --homedir "$BACKUP_GPG_HOMEDIR" \
+            --list-packets --list-only "$f" >/dev/null 2>&1 \
+          || BAD="${BAD} $(basename "$f")"
+      else
+        gpg --batch --no-tty --no-permission-warning --list-packets --list-only "$f" >/dev/null 2>&1 \
+          || BAD="${BAD} $(basename "$f")"
+      fi
+      ;;
+    *)
+      gzip -t "$f" 2>/dev/null || BAD="${BAD} $(basename "$f")"
+      ;;
+  esac
 done
-[ -z "$BAD" ] || fail "dump korup: ${BAD}" 4
+[ -z "$BAD" ] || fail "dump korup/tidak valid: ${BAD}" 4
 
 # --- 3. Status sizing: last-backup.txt punya minimal 1 database -------------
 if [ -f "$OUT_DIR/last-backup.txt" ]; then

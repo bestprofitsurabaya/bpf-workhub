@@ -204,7 +204,10 @@ services:
   # BACKUP DB OTOMATIS (v2.21)
   # ------------------------------------------------------------
   backup:
-    image: mariadb:10.11
+    build:
+      context: .
+      dockerfile: Dockerfile.backup
+    image: bpf-workhub-backup:2.151.0
     container_name: bpf-workhub-backup
     environment:
       - TZ=Asia/Jakarta
@@ -220,9 +223,14 @@ services:
       - BACKUP_MAX_AGE_HOURS=${BACKUP_MAX_AGE_HOURS:-30}
       # v2.49.2: drill restore otomatis mingguan (2 field "menit jam").
       # Default 0 4 = Minggu 04:00 WIB. Bisa dimatikan dgn nilai "off".
-      - RESTORE_TEST_CRON=${RESTORE_TEST_CRON:-0 4 * * 0}
+      - RESTORE_TEST_CRON=${RESTORE_TEST_CRON:-off}
+      # v2.151.0: backup terenkripsi GPG. Kunci publik ada di keyring yang
+      # di-mount read-only; kunci privat TIDAK pernah ada di NAS.
+      - BACKUP_GPG_RECIPIENT=${BACKUP_GPG_RECIPIENT:-0DFB4D40C468A751A793DC39C57559937B0CD2A2}
+      - BACKUP_GPG_HOMEDIR=/gpg/gnupg
     volumes:
-      - backups:/backups
+      - /srv/bpf-workhub-backups:/backups
+      - /home/it-ef/.config/bpf-backup:/gpg
       - ./scripts/backup-db.sh:/usr/local/bin/backup-db.sh:ro
       - ./scripts/backup-freshness-check.sh:/usr/local/bin/backup-freshness-check.sh:ro
       - ./scripts/restore-test.sh:/usr/local/bin/restore-test.sh:ro
@@ -270,8 +278,6 @@ volumes:
     name: bpf-workhub_db_data
   redis_data:
     name: bpf-workhub_redis_data
-  backups:
-    name: bpf-workhub_backups
 
 networks:
   default:

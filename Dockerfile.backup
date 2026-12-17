@@ -1,0 +1,15 @@
+# Image backup BPF WorkHub — mariadb client + gpg untuk enkripsi dump.
+#
+# v2.151.0: backup DB berisi data pribadi (NIK, KTP, transaksi). Dump tidak
+# boleh tersimpan sebagai .sql.gz terbuka. Image resmi mariadb:10.11 tidak
+# punya gpg, jadi tambahkan gnupg saja (tanpa paket lain).
+#
+# Kunci privat TIDAK PERNAH ada di image/NAS — hanya kunci publik yang
+# di-mount read-only ke /gpg. Lihat docs/internal/BACKUP.md.
+FROM mariadb:10.11
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gnupg \
+ && rm -rf /var/lib/apt/lists/*
+
+# Tidak ada ENTRYPOINT/CMD baru: compose tetap memakai loop scheduler.
