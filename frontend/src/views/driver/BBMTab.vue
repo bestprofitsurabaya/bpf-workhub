@@ -581,10 +581,6 @@ onMounted(() => {
   background: var(--bg-3, #f0fdf4); border: 1px solid var(--success, #16a34a);
 }
 html.dark .feedback-card { background: rgba(22, 163, 74, .12); }
-.badge { font-size:10px; padding:2px 8px; border-radius:8px; font-weight:800; }
-.badge-amber { background:#fef3c7; color:#92400e; }
-.badge-green { background:#d1fae5; color:#065f46; }
-.badge-red { background:#fee2e2; color:#b91c1c; }
 
 /* Kewajiban LPJ setelah kasbon cair */
 .lpj-due {

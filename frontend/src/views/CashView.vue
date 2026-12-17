@@ -537,11 +537,11 @@ onMounted(load)
               <div style="text-align:right;">
                 <div class="step-track">
                   <span v-for="(ic, i) in STEP_ICONS" :key="i" class="step-ic"
-                        :style="{ color: i <= stepOf(c.status) ? (c.status === 'COMPLETED' ? '#059669' : '#2563eb') : '#cbd5e1' }">
+                        :style="{ color: i <= stepOf(c.status) ? (c.status === 'COMPLETED' ? 'var(--success)' : 'var(--primary)') : 'var(--border)' }">
                     <Icon :name="ic" :size="13" />
                   </span>
                 </div>
-                <div class="progress"><div class="progress-bar" :style="{ width: pctOf(c.status) + '%', background: c.status === 'COMPLETED' ? '#059669' : '#2563eb' }"></div></div>
+                <div class="progress"><div class="progress-bar" :style="{ width: pctOf(c.status) + '%', background: c.status === 'COMPLETED' ? 'var(--success)' : 'var(--primary)' }"></div></div>
               </div>
             </div>
             <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:6px;">

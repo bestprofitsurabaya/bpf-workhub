@@ -326,11 +326,11 @@ onMounted(load)
           <div class="muted" style="font-size:10px;">Kasbon cair − LPJ · klik untuk lihat baris</div>
         </button>
         <button type="button" class="card card-pad grow aq-link" style="min-width:190px;text-align:left;"
-             :style="outstanding.total > 0 ? 'border-color:#d97706' : ''"
+             :style="outstanding.total > 0 ? 'border-color:var(--warning)' : ''"
              data-testid="open-kasbon-queue"
              @click="emit('open-tab', { tab: 'kasbon', filters: { kasbon: 'outstanding' }, label: 'Dana di Driver' })">
           <div class="muted aq-label"><Icon name="truck" :size="14" /> Dana di Driver</div>
-          <b style="font-size:21px;color:#d97706;" class="tnum">{{ fmtRupiah(outstanding.total) }}</b>
+          <b style="font-size:21px;color:var(--warning);" class="tnum">{{ fmtRupiah(outstanding.total) }}</b>
           <div class="muted" style="font-size:10px;">{{ outstanding.count }} kasbon belum LPJ · klik untuk buka antrean</div>
         </button>
       </div>

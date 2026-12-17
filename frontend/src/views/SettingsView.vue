@@ -1127,7 +1127,8 @@ watch(() => props.scope, () => loadScopeData())
           <summary class="muted" style="font-size:12px;cursor:pointer;">Riwayat tindakan retensi ({{ retention.actions.length }})</summary>
           <div class="table-wrap" style="margin-top:6px;">
             <table class="tbl">
-              <thead><tr><th>Waktu</th><th>Kelas</th><th>Aksi</th><th>DB</th><th>Baris</th><th>Oleh</th></tr></thead>
+              <caption class="sr-only">Riwayat tindakan retensi dokumen</caption>
+              <thead><tr><th scope="col">Waktu</th><th scope="col">Kelas</th><th scope="col">Aksi</th><th scope="col">DB</th><th scope="col">Baris</th><th scope="col">Oleh</th></tr></thead>
               <tbody>
                 <tr v-for="a in retention.actions" :key="a.id">
                   <td style="font-size:11px;">{{ fmtDT(a.created_at) }}</td>

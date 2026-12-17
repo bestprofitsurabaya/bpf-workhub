@@ -518,7 +518,8 @@ onMounted(() => { form.value.items.push(newItem()); load() })
           {{ fmtDate(selected.purchase_date) }} · {{ selected.ob_name }} · dibuat {{ fmtDateTime(selected.created_at) }}
         </p>
         <table class="tbl" style="margin-top:8px;">
-          <thead><tr><th>Jenis</th><th>Merk</th><th>Satuan</th><th>Qty</th></tr></thead>
+          <caption class="sr-only">Rincian item tanda terima air minum</caption>
+          <thead><tr><th scope="col">Jenis</th><th scope="col">Merk</th><th scope="col">Satuan</th><th scope="col">Qty</th></tr></thead>
           <tbody>
             <tr v-for="(it, i) in selected.items" :key="i">
               <td>{{ it.drink_type }}</td><td><b>{{ it.brand }}</b></td><td>{{ it.satuan }}</td>
@@ -526,13 +527,13 @@ onMounted(() => { form.value.items.push(newItem()); load() })
             </tr>
           </tbody>
         </table>
-        <div v-if="selected.status === 'verified'" style="margin-top:10px;padding:10px;background:var(--bg-alt,#f0fdf4);border:1px solid #86efac;border-radius:8px;">
+        <div v-if="selected.status === 'verified'" style="margin-top:10px;padding:10px;background:var(--success-soft);border:1px solid var(--success);border-radius:8px;">
           <StatusBadge tone="success" label="Terverifikasi" />
           <div style="font-size:13px;margin-top:4px;"><b>Remark:</b> {{ selected.remark || '-' }}</div>
           <div v-if="selected.note" style="font-size:13px;margin-top:2px;"><b>Catatan:</b> {{ selected.note }}</div>
           <div class="muted" style="font-size:11px;margin-top:4px;">Oleh {{ selected.verified_by }} · {{ fmtDateTime(selected.verified_at) }}</div>
         </div>
-        <div v-if="selected.status === 'rejected'" style="margin-top:10px;padding:10px;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;">
+        <div v-if="selected.status === 'rejected'" style="margin-top:10px;padding:10px;background:var(--danger-soft);border:1px solid var(--danger);border-radius:8px;">
           <StatusBadge tone="danger" label="Ditolak" />
           <div style="font-size:13px;margin-top:4px;">{{ selected.rejection_reason || '-' }}</div>
         </div>

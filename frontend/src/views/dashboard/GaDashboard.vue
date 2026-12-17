@@ -477,9 +477,5 @@ watch(
 .btn-sm { padding: 4px 10px; font-size: 12px; }
 .mini-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed var(--border, #e2e8f0); font-size: 13px; }
 .quick-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.badge { font-size:10px; padding:2px 8px; border-radius:8px; font-weight:700; }
-.badge-amber { background:#fef3c7; color:#92400e; }
-.badge-green { background:#d1fae5; color:#065f46; }
-.badge-red { background:#fee2e2; color:#b91c1c; }
 .svc-detail-row { display:flex; justify-content:space-between; gap:10px; padding:5px 0; border-bottom:1px dashed var(--border,#e2e8f0); font-size:12px; }
 </style>

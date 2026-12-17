@@ -644,7 +644,8 @@ onMounted(load)
                   message="Belum ada aktivitas" hint="Aksi user ini akan tercatat di sini." />
       <div v-else class="table-wrap" style="max-height:400px;overflow-y:auto;">
         <table class="tbl" style="font-size:12px;">
-          <thead><tr><th>Waktu</th><th>Aksi</th><th>Detail</th></tr></thead>
+          <caption class="sr-only">Riwayat audit aktivitas user</caption>
+          <thead><tr><th scope="col">Waktu</th><th scope="col">Aksi</th><th scope="col">Detail</th></tr></thead>
           <tbody>
             <tr v-for="log in auditLogs" :key="log.id">
               <td class="muted tnum" style="white-space:nowrap;">

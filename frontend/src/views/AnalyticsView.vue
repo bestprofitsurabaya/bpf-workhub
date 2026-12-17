@@ -293,7 +293,7 @@ onBeforeUnmount(() => { [ch1, ch2, ch3].forEach((c) => c && c.destroy()) })
           <template #cell-total_tx="{ row }">{{ num(row.total_tx) }}</template>
           <template #cell-total_nominal="{ row }">{{ fmt(row.total_nominal) }}</template>
           <template #cell-health_score="{ row }">
-            <b :style="{ color: row.health_score >= 70 ? '#059669' : row.health_score >= 40 ? '#d97706' : '#dc2626' }">{{ row.health_score }}</b>/100
+            <b :style="{ color: row.health_score >= 70 ? 'var(--success)' : row.health_score >= 40 ? 'var(--warning)' : 'var(--danger)' }">{{ row.health_score }}</b>/100
           </template>
           <template #cell-status="{ row }">
             <StatusBadge :tone="healthTone(row.status)" :label="healthLabel(row.status)" />

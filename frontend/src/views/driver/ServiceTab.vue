@@ -166,8 +166,4 @@ onMounted(() => { prefillKm(); loadHistory() })
 }
 .svc-remove { flex:0 0 30px; height:30px; margin-top:2px; color:var(--danger, #dc2626); }
 .svc-card { margin-bottom:8px; font-size:12px; }
-.badge { font-size:9px; padding:2px 7px; border-radius:8px; font-weight:700; }
-.badge-amber { background:#fef3c7; color:#92400e; }
-.badge-green { background:#d1fae5; color:#065f46; }
-.badge-red { background:#fee2e2; color:#b91c1c; }
 </style>
