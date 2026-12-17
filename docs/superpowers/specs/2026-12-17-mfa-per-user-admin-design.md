@@ -1,7 +1,7 @@
 # MFA per-user oleh Admin Cabang & Pusat, penanda nonaktif, dan tampilan QR (desain)
 
 Tanggal: 17 Desember 2026
-Status: menunggu persetujuan
+Status: disetujui & diimplementasikan
 Cakupan: kontrol MFA per user, penanda/nonaktif, reaktivasi mandiri, tampilan QR aktif
 
 ## 1. Tujuan & konteks

@@ -109,6 +109,26 @@ Buka **Profil Saya** → kartu **Verifikasi Dua Langkah (MFA)** →
 Tombol ini **nonaktif** bila peranmu diwajibkan MFA oleh Admin. Dalam kondisi
 itu, MFA hanya bisa dimatikan lewat perubahan kebijakan Admin.
 
+### MFA dinonaktifkan oleh Admin untuk akunmu
+
+Admin Pusat atau Admin Cabang dapat menonaktifkan kewajiban MFA untuk user
+tertentu tanpa menghapus pendaftaran authenticator. Bila itu terjadi:
+
+- Saat login, kamu melihat **banner penanda** bahwa MFA dinonaktifkan Admin
+  dan di Profil Saya statusnya **Dinonaktifkan Admin** (lengkap dengan nama
+  Admin dan waktunya). Rahasia TOTP dan kode pemulihanmu **tetap tersimpan**.
+- Bila kamu **sudah pernah mendaftar**, buka **Profil Saya** → klik **Aktifkan
+  kembali MFA** → masukkan PIN ulang (step-up) dan kode 6 digit dari aplikasi
+  authenticator yang sudah terdaftar.
+- Bila kamu **belum pernah mendaftar**, buka **Profil Saya** → klik
+  **Daftarkan MFA** → pindai QR / masukkan kunci manual, lalu masukkan kode
+  6 digit dari authenticator baru. Pendaftaran ini juga memerlukan PIN ulang.
+- Setelah berhasil, status MFA kembali aktif, banner hilang, dan kewajiban MFA
+  mengikuti kebijakan global lagi.
+
+Bila kebijakan global MFA sedang dimatikan (kill switch), banner tidak tampil
+meskipun pengecualian Admin tersimpan.
+
 ---
 
 ## Bagian 4 — Keamanan
@@ -152,7 +172,9 @@ Tidak. Peran **driver, ob, marketing** dikecualikan dari kebijakan default.
 
 ## Untuk Admin
 
-Ringkasan pengaturan ada di **Pengaturan → 🔐 MFA**:
+Ringkasan pengaturan ada di menu **MFA** (`/security/mfa`) untuk Admin Pusat
+dan Admin Cabang; Admin Pusat juga dapat membukanya lewat
+**Sistem & Tata Kelola → MFA** (`/system?tab=mfa`):
 
 | Kebijakan | Perilaku |
 |---|---|
@@ -162,9 +184,23 @@ Ringkasan pengaturan ada di **Pengaturan → 🔐 MFA**:
 
 - **Masa tenggang** (default 7 hari) mencegah lockout massal. Isi `0` untuk
   menegakkan segera.
-- **Reset MFA** per user memerlukan step-up PIN dan tercatat di Audit Log.
+- **Nonaktifkan MFA / Aktifkan MFA per user**: Admin Pusat dapat mengatur semua
+  user; Admin Cabang hanya user non-admin di cabangnya sendiri. Menonaktifkan
+  hanya melepas kewajiban — rahasia TOTP dan kode pemulihan tetap tersimpan.
+  Admin tidak dapat menonaktifkan MFA akunnya sendiri. Semua aksi memerlukan
+  PIN ulang (step-up) dan tercatat di Audit Log.
+- **Lihat QR**: menampilkan QR dan kunci manual dari rahasia TOTP aktif untuk
+  user yang sudah terdaftar, misalnya agar user dapat menambahkan perangkat
+  authenticator kedua. Rahasia tidak dirotasi dan tidak disimpan di browser;
+  jangan bagikan kunci manual kepada siapa pun.
+- **Kebijakan global** hanya dapat diubah Admin Pusat (Admin Cabang melihat
+  nilainya secara read-only).
+- **Reset MFA** per user tetap khusus Admin Pusat: menghapus rahasia + kode
+  pemulihan serta mengembalikan pengecualian user ke kebijakan global.
+  Memerlukan step-up PIN dan tercatat di Audit Log.
 - Pantau kolom **Status per user** sampai semua user target mendaftar sebelum
-  menurunkan tenggang.
+  menurunkan tenggang. Label status: `Aktif`, `Belum aktif`, `Wajib (Admin)`,
+  `Dinonaktifkan Admin`, dan `Dinonaktifkan Admin — belum terdaftar`.
 
 ---
 
