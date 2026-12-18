@@ -3,16 +3,21 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import PageHeader from '../components/PageHeader.vue'
+import TabsNav from '../components/TabsNav.vue'
+import SectionCard from '../components/SectionCard.vue'
 import StatCard from '../components/StatCard.vue'
+import DataTable from '../components/DataTable.vue'
+import StatusBadge from '../components/StatusBadge.vue'
+import FilterBar from '../components/FilterBar.vue'
+import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
-import LoadingState from '../components/LoadingState.vue'
-import ErrorState from '../components/ErrorState.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { formatDate, formatDateTime } from '../utils/format'
 import {
-  STATUS_LABEL, STATUS_BADGE, COND_META, EVENT_LABEL,
-  assetTitle, categoryLabel, downloadBlob,
+  STATUS_LABEL, COND_META, EVENT_LABEL,
+  assetTitle, categoryLabel, categoryIcon, downloadBlob,
+  statusTone, condTone,
 } from '../utils/itAssets'
 
 const route = useRoute()
@@ -118,11 +123,11 @@ async function saveAsset() {
   saving.value = true
   try {
     const res = await api('/api/it/assets', { method: 'POST', body: addForm.value })
-    flash(`✅ ${res.msg}`)
+    flash(res.msg)
     addModal.value = false
     await Promise.all([loadSummary(), loadAssets()])
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   } finally {
     saving.value = false
   }
@@ -156,12 +161,12 @@ async function postImport(commit) {
       importPreview.value = data
       flash(`Pratinjau: ${data.valid.length} baris siap, ${data.errors.length} error`)
     } else {
-      flash(`✅ ${data.created} aset diimpor${data.errors.length ? `, ${data.errors.length} gagal` : ''}`)
+      flash(`${data.created} aset diimpor${data.errors.length ? `, ${data.errors.length} gagal` : ''}`)
       importModal.value = false
       await Promise.all([loadSummary(), loadAssets()])
     }
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   } finally {
     importBusy.value = false
   }
@@ -173,7 +178,7 @@ async function exportCsv() {
     const blob = await api('/api/it/assets/export.csv', { raw: true })
     downloadBlob(blob, `inventaris_it_${meta.value.branch || 'SBY'}_${new Date().toISOString().slice(0, 10)}.csv`)
   } catch (e) {
-    flash('❌ Gagal ekspor: ' + e.message, 'error')
+    flash('Gagal ekspor: ' + e.message, 'error')
   }
 }
 async function downloadReport() {
@@ -186,7 +191,7 @@ async function downloadReport() {
     })
     downloadBlob(blob, `laporan_inventaris_it_${meta.value.branch || 'SBY'}_${new Date().toISOString().slice(0, 10)}.pdf`)
   } catch (e) {
-    flash('❌ Gagal membuat laporan: ' + e.message, 'error')
+    flash('Gagal membuat laporan: ' + e.message, 'error')
   }
 }
 
@@ -203,10 +208,10 @@ async function printLabels(tags = null, layout = null) {
       body: { tags: chosen || [], layout: layout || labelLayout.value },
     })
     downloadBlob(blob, `label_aset_${new Date().toISOString().slice(0, 10)}.pdf`)
-    flash('✅ PDF label diunduh — cetak pada stiker A4, uji 1 label dulu')
+    flash('PDF label diunduh — cetak pada stiker A4, uji 1 label dulu')
     await Promise.all([loadAssets(), loadSummary()])
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   } finally {
     labelBusy.value = false
   }
@@ -216,7 +221,7 @@ async function printSingle(tag) {
     const blob = await api(`/api/it/assets/${encodeURIComponent(tag)}/label.pdf`, { raw: true })
     downloadBlob(blob, `label_${tag}.pdf`)
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   }
 }
 
@@ -239,7 +244,7 @@ async function loadDiscovery() {
     candidates.value = c.data || []
     runs.value = r.data || []
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   } finally {
     discLoading.value = false
   }
@@ -248,10 +253,10 @@ async function triggerScan() {
   scanning.value = true
   try {
     const res = await api('/api/it/discovery/scan', { method: 'POST', body: {} })
-    flash(`✅ ${res.msg}`)
+    flash(res.msg)
     window.setTimeout(loadDiscovery, 4000)
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   } finally {
     scanning.value = false
   }
@@ -270,11 +275,11 @@ async function confirmAdopt() {
     const res = await api(`/api/it/discovery/candidates/${adopting.value.id}/adopt`, {
       method: 'POST', body: { ...adoptForm },
     })
-    flash(`✅ ${res.msg}`)
+    flash(res.msg)
     adopting.value = null
     await Promise.all([loadDiscovery(), loadSummary()])
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   }
 }
 async function ignoreCandidate(c) {
@@ -283,14 +288,14 @@ async function ignoreCandidate(c) {
     await api(`/api/it/discovery/candidates/${c.id}/ignore`, { method: 'POST', body: { note: 'Diabaikan IT' } })
     await loadDiscovery()
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   }
 }
-function confidenceClass(v) {
+function confidenceTone(v) {
   const n = Number(v || 0)
-  if (n >= 0.75) return 'badge-green'
-  if (n >= 0.5) return 'badge-amber'
-  return 'badge-gray'
+  if (n >= 0.75) return 'success'
+  if (n >= 0.5) return 'warning'
+  return 'neutral'
 }
 
 // ------------------------------------------------------- cakupan agen (v2.79)
@@ -305,11 +310,11 @@ const deployHelpOpen = ref(false)
 const covPercent = computed(() => Number(coverage.value?.percent || 0))
 const covBarWidth = computed(() => `${Math.min(100, Math.max(0, covPercent.value))}%`)
 
-function agentBadge(status) {
+function agentTone(status) {
   return {
-    installed: 'badge-green', failed: 'badge-red', unreachable: 'badge-amber',
-    pending: 'badge-gray', ignored: 'badge-gray',
-  }[status] || 'badge-gray'
+    installed: 'success', failed: 'danger', unreachable: 'warning',
+    pending: 'neutral', ignored: 'neutral',
+  }[status] || 'neutral'
 }
 function agentStatusLabel(status) {
   return {
@@ -328,7 +333,7 @@ async function loadCoverage() {
     agents.value = list.data || []
     agentTotal.value = list.total || 0
   } catch (e) {
-    flash('❌ Gagal memuat cakupan agen: ' + e.message, 'error')
+    flash('Gagal memuat cakupan agen: ' + e.message, 'error')
   } finally {
     covLoading.value = false
   }
@@ -338,9 +343,9 @@ async function downloadTargetsCsv() {
     const blob = await api('/api/it/agents/targets.csv', { raw: true })
     const name = `target_agen_it_${meta.value.branch || 'SBY'}_${new Date().toISOString().slice(0, 10)}.csv`
     downloadBlob(blob, name)
-    flash('✅ Daftar target (allowlist) diunduh — tinjau isinya sebelum deploy')
+    flash('Daftar target (allowlist) diunduh — tinjau isinya sebelum deploy')
   } catch (e) {
-    flash('❌ Gagal mengunduh daftar target: ' + e.message, 'error')
+    flash('Gagal mengunduh daftar target: ' + e.message, 'error')
   }
 }
 const deployCommand = computed(() => [
@@ -357,39 +362,104 @@ const stDetail = ref(null)
 const stRoom = ref('')
 const stBusy = ref(false)
 async function loadStocktake() {
-  try { stSessions.value = (await api('/api/it/stocktake')).data || [] } catch (e) { flash('❌ ' + e.message, 'error') }
+  try { stSessions.value = (await api('/api/it/stocktake')).data || [] } catch (e) { flash(e.message, 'error') }
 }
 async function startStocktake() {
   stBusy.value = true
   try {
     const res = await api('/api/it/stocktake', { method: 'POST', body: { location_room: stRoom.value } })
-    flash(`✅ Sesi #${res.data.id} dimulai (${res.data.expected} aset)`)
+    flash(`Sesi #${res.data.id} dimulai (${res.data.expected} aset)`)
     stRoom.value = ''
     await loadStocktake()
     await openStocktake(res.data.id)
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   } finally {
     stBusy.value = false
   }
 }
 async function openStocktake(id) {
-  try { stDetail.value = (await api(`/api/it/stocktake/${id}`)).data } catch (e) { flash('❌ ' + e.message, 'error') }
+  try { stDetail.value = (await api(`/api/it/stocktake/${id}`)).data } catch (e) { flash(e.message, 'error') }
 }
 async function closeStocktake() {
   if (!stDetail.value) return
   if (!await ask('Tutup sesi stok opname? Aset yang belum discan ditandai hilang.', { title: 'Tutup sesi', danger: true })) return
   try {
     const res = await api(`/api/it/stocktake/${stDetail.value.session.id}/close`, { method: 'POST', body: {} })
-    flash(`✅ ${res.msg}`)
+    flash(res.msg)
     stDetail.value = null
     await loadStocktake()
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   }
 }
 const stFound = computed(() => (stDetail.value?.items || []).filter((i) => i.result === 'found').length)
 const stMissing = computed(() => (stDetail.value?.items || []).filter((i) => i.result !== 'found').length)
+
+// ------------------------------------------------------------- tab & tabel
+const tabItems = computed(() => [
+  { key: 'dashboard', label: 'Dashboard', hint: 'Ringkasan & aksi cepat', icon: 'dashboard' },
+  { key: 'assets', label: 'Aset', hint: 'Daftar & filter', icon: 'list', count: total.value },
+  { key: 'discovery', label: 'Jaringan', hint: 'Kandidat perangkat', icon: 'globe', count: summary.value?.candidates ?? 0 },
+  { key: 'labels', label: 'Label & QR', hint: 'Prosedur cetak', icon: 'printer' },
+  { key: 'stocktake', label: 'Stok Opname', hint: 'Per ruangan', icon: 'archive' },
+])
+
+const assetColumns = [
+  { key: 'select', label: 'Pilih', width: '38px' },
+  { key: 'tag', label: 'Tag' },
+  { key: 'category', label: 'Kategori' },
+  { key: 'title', label: 'Merek / Model' },
+  { key: 'status', label: 'Status' },
+  { key: 'cond', label: 'Kondisi' },
+  { key: 'room', label: 'Ruangan' },
+  { key: 'pic', label: 'PIC' },
+  { key: 'network', label: 'Jaringan' },
+  { key: 'label', label: 'Label' },
+  { key: 'actions', label: 'Aksi', width: '58px', align: 'right' },
+]
+
+const agentColumns = [
+  { key: 'host', label: 'Host' },
+  { key: 'ip', label: 'IP' },
+  { key: 'mac', label: 'MAC' },
+  { key: 'asset', label: 'Aset' },
+  { key: 'version', label: 'Versi' },
+  { key: 'status', label: 'Status' },
+  { key: 'last_report', label: 'Lapor terakhir' },
+  { key: 'method', label: 'Metode' },
+]
+
+const candidateColumns = [
+  { key: 'ip', label: 'IP' },
+  { key: 'mac', label: 'MAC' },
+  { key: 'hostname', label: 'Hostname' },
+  { key: 'vendor', label: 'Vendor' },
+  { key: 'ports', label: 'Port' },
+  { key: 'suggest', label: 'Saran' },
+  { key: 'confidence', label: 'Keyakinan' },
+  { key: 'last_seen', label: 'Terakhir' },
+  { key: 'actions', label: 'Aksi', align: 'right' },
+]
+
+const stockItemColumns = [
+  { key: 'tag', label: 'Tag' },
+  { key: 'category', label: 'Kategori' },
+  { key: 'title', label: 'Merek/Model' },
+  { key: 'room', label: 'Ruangan' },
+  { key: 'result', label: 'Hasil' },
+  { key: 'scanned', label: 'Waktu scan' },
+]
+
+const stockSessionColumns = [
+  { key: 'id', label: '#', width: '58px' },
+  { key: 'room', label: 'Ruangan' },
+  { key: 'started_by', label: 'Oleh' },
+  { key: 'started', label: 'Mulai' },
+  { key: 'closed', label: 'Ditutup' },
+  { key: 'found', label: 'Ditemukan' },
+  { key: 'actions', label: 'Aksi', width: '80px', align: 'right' },
+]
 
 // --------------------------------------------------------------------- tab
 async function switchTab(name) {
@@ -412,207 +482,223 @@ onMounted(async () => {
 
 <template>
   <div class="it-inv">
-    <PageHeader icon="📦" title="Inventaris IT"
+    <PageHeader icon="box" title="Inventaris IT"
                 subtitle="Semua perangkat IT — termasuk yang tidak di jaringan — dengan label QR, kondisi, dan penemuan otomatis.">
-      <button class="btn btn-primary" @click="openAdd()">＋ Tambah Aset</button>
-      <button class="btn" @click="openImport()">📥 Impor</button>
-      <button class="btn" @click="router.push('/it/scan')">📷 Scan</button>
-      <button class="btn" :disabled="labelBusy" @click="printLabels(null, 'a4-24')">🏷️ Cetak Label</button>
+      <button class="btn btn-primary" @click="openAdd()">
+        <Icon name="plus" :size="16" /> Tambah Aset
+      </button>
+      <button class="btn" @click="openImport()">
+        <Icon name="upload" :size="16" /> Impor
+      </button>
+      <button class="btn" @click="router.push('/it/scan')">
+        <Icon name="camera" :size="16" /> Scan
+      </button>
+      <button class="btn" :disabled="labelBusy" @click="printLabels(null, 'a4-24')">
+        <Icon name="printer" :size="16" /> Cetak Label
+      </button>
     </PageHeader>
 
-    <div v-if="msg" class="alert" :class="msgType === 'error' ? 'alert-error' : 'alert-success'" style="margin-bottom:14px;">{{ msg }}</div>
+    <div v-if="msg" class="alert" :class="msgType === 'error' ? 'alert-error' : 'alert-success'"
+         role="status" aria-live="polite">
+      <Icon :name="msgType === 'error' ? 'alert-triangle' : 'check-circle'" :size="16" /> {{ msg }}
+    </div>
 
-    <nav class="workspace-tabs" role="tablist" aria-label="Menu Inventaris IT">
-      <button type="button" role="tab" :aria-selected="tab === 'dashboard'" :class="{ active: tab === 'dashboard' }" @click="switchTab('dashboard')">
-        <span class="workspace-tab-icon" aria-hidden="true">📊</span>
-        <span class="workspace-tab-text">Dashboard<small>Ringkasan &amp; aksi cepat</small></span>
-      </button>
-      <button type="button" role="tab" :aria-selected="tab === 'assets'" :class="{ active: tab === 'assets' }" @click="switchTab('assets')">
-        <span class="workspace-tab-icon" aria-hidden="true">🗂️</span>
-        <span class="workspace-tab-text">Aset<small>Daftar &amp; filter</small></span>
-        <span class="workspace-tab-count">{{ total }}</span>
-      </button>
-      <button type="button" role="tab" :aria-selected="tab === 'discovery'" :class="{ active: tab === 'discovery' }" @click="switchTab('discovery')">
-        <span class="workspace-tab-icon" aria-hidden="true">🌐</span>
-        <span class="workspace-tab-text">Jaringan<small>Kandidat perangkat</small></span>
-        <span v-if="summary" class="workspace-tab-count">{{ summary.candidates }}</span>
-      </button>
-      <button type="button" role="tab" :aria-selected="tab === 'labels'" :class="{ active: tab === 'labels' }" @click="switchTab('labels')">
-        <span class="workspace-tab-icon" aria-hidden="true">🏷️</span>
-        <span class="workspace-tab-text">Label &amp; QR<small>Prosedur cetak</small></span>
-      </button>
-      <button type="button" role="tab" :aria-selected="tab === 'stocktake'" :class="{ active: tab === 'stocktake' }" @click="switchTab('stocktake')">
-        <span class="workspace-tab-icon" aria-hidden="true">📋</span>
-        <span class="workspace-tab-text">Stok Opname<small>Per ruangan</small></span>
-      </button>
-    </nav>
+    <TabsNav :items="tabItems" :model-value="tab" aria-label="Menu Inventaris IT"
+             @update:model-value="switchTab" />
 
     <!-- ============================== DASHBOARD ============================== -->
-    <section v-if="tab === 'dashboard'" class="workspace-section">
+    <section v-if="tab === 'dashboard'" id="panel-dashboard" class="workspace-section"
+             role="tabpanel" aria-labelledby="tab-dashboard">
       <div class="stat-grid" style="margin-bottom:16px;">
-        <StatCard icon="📦" label="Total Aset" :value="summary?.total ?? '—'" color="#2563eb" :sub="'Cabang ' + (meta.branch || 'SBY')" />
-        <StatCard icon="✅" label="Aktif" :value="summary?.by_status?.aktif ?? 0" color="#059669" />
-        <StatCard icon="⛔" label="Rusak Berat" :value="summary?.broken ?? 0" color="#dc2626" />
-        <StatCard icon="🏷️" label="Belum Berlabel" :value="summary?.unlabeled ?? 0" color="#d97706" />
-        <StatCard icon="🌐" label="Kandidat Baru" :value="summary?.candidates ?? 0" color="#0891b2" />
-        <StatCard icon="📅" label="Garansi < 30 hari" :value="summary?.warranty_soon ?? 0" color="#7c3aed" />
+        <StatCard icon="box" label="Total Aset" :value="summary?.total ?? '—'" color="#2563eb" :sub="'Cabang ' + (meta.branch || 'SBY')" />
+        <StatCard icon="check-circle" label="Aktif" :value="summary?.by_status?.aktif ?? 0" color="#059669" />
+        <StatCard icon="alert-triangle" label="Rusak Berat" :value="summary?.broken ?? 0" color="#dc2626" />
+        <StatCard icon="printer" label="Belum Berlabel" :value="summary?.unlabeled ?? 0" color="#d97706" />
+        <StatCard icon="globe" label="Kandidat Baru" :value="summary?.candidates ?? 0" color="#0891b2" />
+        <StatCard icon="calendar" label="Garansi < 30 hari" :value="summary?.warranty_soon ?? 0" color="#7c3aed" />
       </div>
 
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <h3>Aksi Cepat</h3>
+      <SectionCard title="Aksi Cepat" icon="settings">
         <div class="row">
-          <button class="btn btn-primary" @click="openAdd()">＋ Tambah Manual</button>
-          <button class="btn" @click="switchTab('discovery')">🌐 Pindai Jaringan</button>
-          <button class="btn" @click="switchTab('labels')">🏷️ Cetak Label</button>
-          <button class="btn" @click="router.push('/it/scan')">📷 Scan / Ubah Kondisi</button>
-          <button class="btn" @click="exportCsv">⬇️ Ekspor CSV</button>
-          <button class="btn" @click="downloadReport">📄 Laporan PDF</button>
+          <button class="btn btn-primary" @click="openAdd()">
+            <Icon name="plus" :size="16" /> Tambah Manual
+          </button>
+          <button class="btn" @click="switchTab('discovery')">
+            <Icon name="globe" :size="16" /> Pindai Jaringan
+          </button>
+          <button class="btn" @click="switchTab('labels')">
+            <Icon name="printer" :size="16" /> Cetak Label
+          </button>
+          <button class="btn" @click="router.push('/it/scan')">
+            <Icon name="camera" :size="16" /> Scan / Ubah Kondisi
+          </button>
+          <button class="btn" @click="exportCsv">
+            <Icon name="download" :size="16" /> Ekspor CSV
+          </button>
+          <button class="btn" @click="downloadReport">
+            <Icon name="file" :size="16" /> Laporan PDF
+          </button>
         </div>
-      </div>
+      </SectionCard>
 
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <h3>Garansi Akan Habis (30 hari)</h3>
-        <div v-if="!warranty.length" class="muted">Tidak ada garansi yang segera habis.</div>
+      <SectionCard title="Garansi Akan Habis (30 hari)" icon="calendar">
+        <EmptyState v-if="!warranty.length" icon="check-circle"
+                    message="Tidak ada garansi yang segera habis." />
         <ul v-else class="timeline">
           <li v-for="w in warranty" :key="w.id">
-            <span class="badge badge-amber">📅 {{ formatDate(w.warranty_until) }}</span>
+            <StatusBadge tone="warning" icon="calendar" :label="formatDate(w.warranty_until)" />
             <router-link :to="`/it/assets/${w.asset_tag}`" class="mono">{{ w.asset_tag }}</router-link>
             <span>{{ assetTitle(w) }}</span>
             <span class="muted">{{ w.location_room || '—' }}</span>
             <span class="when">{{ w.assigned_to || '—' }}</span>
           </li>
         </ul>
-      </div>
+      </SectionCard>
 
-      <div class="card card-pad">
-        <h3>Aktivitas Terakhir</h3>
-        <div v-if="!summary?.recent?.length" class="muted">Belum ada aktivitas.</div>
+      <SectionCard title="Aktivitas Terakhir" icon="history">
+        <EmptyState v-if="!summary?.recent?.length" icon="history" message="Belum ada aktivitas." />
         <ul v-else class="timeline">
           <li v-for="(ev, i) in summary.recent" :key="i">
-            <span class="badge badge-gray">{{ EVENT_LABEL[ev.kind] || ev.kind }}</span>
+            <StatusBadge tone="neutral" :label="EVENT_LABEL[ev.kind] || ev.kind" />
             <router-link :to="`/it/assets/${ev.asset_tag}`" class="mono">{{ ev.asset_tag }}</router-link>
             <span class="muted">{{ ev.note || '' }}</span>
-            <span class="when">{{ formatDateTime(ev.created_at) }} · {{ ev.actor || '—' }}</span>
+            <span class="when tnum">{{ formatDateTime(ev.created_at) }} · {{ ev.actor || '—' }}</span>
           </li>
         </ul>
-      </div>
+      </SectionCard>
     </section>
 
     <!-- ================================ ASET ================================= -->
-    <section v-else-if="tab === 'assets'" class="workspace-section">
-      <div class="card card-pad" style="margin-bottom:14px;">
-        <div class="filters">
-          <input class="input grow" v-model="filters.q" placeholder="🔍 Cari tag / merek / model / serial / hostname / PIC…" @keyup.enter="searchAssets" />
-          <select class="select" v-model="filters.category" @change="searchAssets">
-            <option value="">Semua kategori</option>
-            <option v-for="c in meta.categories" :key="c.code" :value="c.code">{{ c.icon }} {{ c.label }}</option>
-          </select>
-          <select class="select" v-model="filters.status" @change="searchAssets">
-            <option value="">Semua status</option>
-            <option v-for="s in meta.statuses" :key="s" :value="s">{{ STATUS_LABEL[s] || s }}</option>
-          </select>
-          <select class="select" v-model="filters.cond" @change="searchAssets">
-            <option value="">Semua kondisi</option>
-            <option v-for="c in meta.conditions" :key="c" :value="c">{{ COND_META[c]?.label || c }}</option>
-          </select>
-          <input class="input" v-model="filters.room" placeholder="Ruangan" style="max-width:150px;" @keyup.enter="searchAssets" />
-          <button class="btn" @click="searchAssets">Terapkan</button>
-          <button class="btn" @click="resetFilters">Reset</button>
-        </div>
-        <div class="row" style="margin-top:12px;justify-content:space-between;">
-          <div class="row">
-            <button class="btn btn-sm" :disabled="!selected.length" @click="printLabels(selected)">
-              🏷️ Cetak label terpilih ({{ selected.length }})
-            </button>
-            <button class="btn btn-sm" :disabled="!unlabeledOnPage.length" @click="printLabels(unlabeledOnPage.map(a => a.asset_tag))">
-              🏷️ Label yang belum tercetak ({{ unlabeledOnPage.length }})
-            </button>
-            <button class="btn btn-sm" @click="exportCsv">⬇️ CSV</button>
-            <button class="btn btn-sm" @click="downloadReport">📄 Laporan PDF</button>
-          </div>
-          <div class="muted">Menampilkan {{ assets.length }} dari {{ total }}</div>
+    <section v-else-if="tab === 'assets'" id="panel-assets" class="workspace-section"
+             role="tabpanel" aria-labelledby="tab-assets">
+      <FilterBar :result-count="total" unit="aset">
+        <input class="input grow" v-model="filters.q" aria-label="Cari aset"
+               placeholder="Cari tag / merek / model / serial / hostname / PIC…"
+               @keyup.enter="searchAssets" />
+        <select class="select" v-model="filters.category" aria-label="Filter kategori" @change="searchAssets">
+          <option value="">Semua kategori</option>
+          <option v-for="c in meta.categories" :key="c.code" :value="c.code">{{ c.label }}</option>
+        </select>
+        <select class="select" v-model="filters.status" aria-label="Filter status" @change="searchAssets">
+          <option value="">Semua status</option>
+          <option v-for="s in meta.statuses" :key="s" :value="s">{{ STATUS_LABEL[s] || s }}</option>
+        </select>
+        <select class="select" v-model="filters.cond" aria-label="Filter kondisi" @change="searchAssets">
+          <option value="">Semua kondisi</option>
+          <option v-for="c in meta.conditions" :key="c" :value="c">{{ COND_META[c]?.label || c }}</option>
+        </select>
+        <input class="input" v-model="filters.room" aria-label="Filter ruangan"
+               placeholder="Ruangan" style="max-width:150px;" @keyup.enter="searchAssets" />
+        <button class="btn" @click="searchAssets">
+          <Icon name="search" :size="15" /> Terapkan
+        </button>
+        <button class="btn" @click="resetFilters">
+          <Icon name="refresh" :size="15" /> Reset
+        </button>
+        <template #meta>
+          <span class="muted tiny tnum">Menampilkan {{ assets.length }} dari {{ total }}</span>
+        </template>
+      </FilterBar>
+
+      <div class="action-row">
+        <div class="row">
+          <button class="btn btn-sm" :disabled="!selected.length" @click="printLabels(selected)">
+            <Icon name="printer" :size="15" /> Cetak label terpilih ({{ selected.length }})
+          </button>
+          <button class="btn btn-sm" :disabled="!unlabeledOnPage.length"
+                  @click="printLabels(unlabeledOnPage.map(a => a.asset_tag))">
+            <Icon name="printer" :size="15" /> Label yang belum tercetak ({{ unlabeledOnPage.length }})
+          </button>
+          <button class="btn btn-sm" @click="exportCsv">
+            <Icon name="download" :size="15" /> CSV
+          </button>
+          <button class="btn btn-sm" @click="downloadReport">
+            <Icon name="file" :size="15" /> Laporan PDF
+          </button>
         </div>
       </div>
 
-      <LoadingState v-if="loading" />
-      <ErrorState v-else-if="err" :message="err" @retry="loadAssets" />
-      <EmptyState v-else-if="!assets.length" icon="📦" message="Belum ada aset"
-                  hint="Tambah manual, impor CSV/XLSX, atau pindai jaringan untuk menemukan kandidat." />
-      <div v-else class="table-wrap">
-        <table class="tbl">
-          <thead>
-            <tr>
-              <th style="width:34px;"><input type="checkbox" :checked="allSelected" @change="toggleAll" aria-label="Pilih semua" /></th>
-              <th>Tag</th>
-              <th>Kategori</th>
-              <th>Merek / Model</th>
-              <th>Status</th>
-              <th>Kondisi</th>
-              <th>Ruangan</th>
-              <th>PIC</th>
-              <th>Jaringan</th>
-              <th>Label</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="a in assets" :key="a.id">
-              <td><input type="checkbox" :checked="selected.includes(a.asset_tag)" @change="toggleOne(a.asset_tag)" :aria-label="'Pilih ' + a.asset_tag" /></td>
-              <td><router-link :to="`/it/assets/${a.asset_tag}`" class="mono strong">{{ a.asset_tag }}</router-link></td>
-              <td>{{ categoryLabel(a.category) }}</td>
-              <td>{{ assetTitle(a) }}<div v-if="a.serial_number" class="muted tiny">SN {{ a.serial_number }}</div></td>
-              <td><span class="badge" :class="STATUS_BADGE[a.status] || 'badge-gray'">{{ STATUS_LABEL[a.status] || a.status }}</span></td>
-              <td><span class="badge" :class="COND_META[a.cond]?.badge || 'badge-gray'">{{ COND_META[a.cond]?.icon }} {{ COND_META[a.cond]?.label || a.cond }}</span></td>
-              <td>{{ a.location_room || '—' }}</td>
-              <td>{{ a.assigned_to || '—' }}</td>
-              <td class="tiny">{{ a.hostname || a.ip_address || '—' }}</td>
-              <td>
-                <span v-if="a.label_printed_at" class="badge badge-green" :title="formatDate(a.label_printed_at)">tercetak</span>
-                <span v-else class="badge badge-amber">belum</span>
-              </td>
-              <td class="ta-r">
-                <button class="btn btn-sm" @click="printSingle(a.asset_tag)" title="Cetak label tunggal">🏷️</button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div v-if="pageCount > 1" class="row" style="justify-content:center;margin-top:14px;">
-        <button class="btn btn-sm" :disabled="page === 1" @click="goPage(page - 1)">‹ Sebelumnya</button>
-        <span class="muted">Halaman {{ page }} / {{ pageCount }}</span>
-        <button class="btn btn-sm" :disabled="page === pageCount" @click="goPage(page + 1)">Berikutnya ›</button>
-      </div>
+      <DataTable :columns="assetColumns" :rows="assets" row-key="asset_tag"
+                 :loading="loading" :error="err" caption="Daftar aset IT"
+                 :page="page" :page-count="pageCount" :total="total" unit="aset"
+                 @update:page="goPage" @retry="loadAssets">
+        <template #header-select>
+          <input type="checkbox" :checked="allSelected" :disabled="!assets.length"
+                 aria-label="Pilih semua aset di halaman ini" @change="toggleAll" />
+        </template>
+        <template #cell-select="{ row }">
+          <input type="checkbox" :checked="selected.includes(row.asset_tag)"
+                 :aria-label="'Pilih ' + row.asset_tag" @change="toggleOne(row.asset_tag)" />
+        </template>
+        <template #cell-tag="{ row }">
+          <router-link :to="`/it/assets/${row.asset_tag}`" class="mono strong">{{ row.asset_tag }}</router-link>
+        </template>
+        <template #cell-category="{ row }">
+          <span class="cat-cell"><Icon :name="categoryIcon(row.category)" :size="14" /> {{ categoryLabel(row.category) }}</span>
+        </template>
+        <template #cell-title="{ row }">
+          {{ assetTitle(row) }}
+          <div v-if="row.serial_number" class="muted tiny">SN {{ row.serial_number }}</div>
+        </template>
+        <template #cell-status="{ row }">
+          <StatusBadge :tone="statusTone(row.status)" :label="STATUS_LABEL[row.status] || row.status" />
+        </template>
+        <template #cell-cond="{ row }">
+          <StatusBadge :tone="condTone(row.cond)" :icon="COND_META[row.cond]?.icon || 'info'"
+                       :label="COND_META[row.cond]?.label || row.cond" />
+        </template>
+        <template #cell-room="{ row }">{{ row.location_room || '—' }}</template>
+        <template #cell-pic="{ row }">{{ row.assigned_to || '—' }}</template>
+        <template #cell-network="{ row }">
+          <span class="tiny">{{ row.hostname || row.ip_address || '—' }}</span>
+        </template>
+        <template #cell-label="{ row }">
+          <StatusBadge v-if="row.label_printed_at" tone="success" label="tercetak"
+                       :title="formatDate(row.label_printed_at)" />
+          <StatusBadge v-else tone="warning" label="belum" />
+        </template>
+        <template #cell-actions="{ row }">
+          <button class="btn-icon" :aria-label="`Cetak label ${row.asset_tag}`"
+                  :title="`Cetak label ${row.asset_tag}`" @click="printSingle(row.asset_tag)">
+            <Icon name="printer" :size="16" />
+          </button>
+        </template>
+        <template #empty>
+          <EmptyState icon="box" message="Belum ada aset"
+                      hint="Tambah manual, impor CSV/XLSX, atau pindai jaringan untuk menemukan kandidat." />
+        </template>
+      </DataTable>
     </section>
 
     <!-- ============================== JARINGAN =============================== -->
-    <section v-else-if="tab === 'discovery'" class="workspace-section">
+    <section v-else-if="tab === 'discovery'" id="panel-discovery" class="workspace-section"
+             role="tabpanel" aria-labelledby="tab-discovery">
       <!-- Cakupan agen: ukuran keberhasilan rollout, bukan sekadar daftar kandidat -->
-      <div class="card card-pad" style="margin-bottom:14px;">
-        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
-          <div>
-            <h3 style="margin:0;">Cakupan Agen</h3>
-            <p class="muted tiny" style="margin:4px 0 0;">
-              Deployment terkontrol: hanya PC di allowlist (<code>targets.csv</code>) yang menerima agen.
-              Angka di bawah berasal dari laporan agen, bukan perkiraan.
-            </p>
-          </div>
-          <div class="row">
-            <button class="btn" :disabled="covLoading" @click="loadCoverage">🔄 Muat ulang</button>
-            <button class="btn" @click="downloadTargetsCsv">⤓ Unduh targets.csv</button>
-            <button class="btn btn-primary" @click="deployHelpOpen = true">🚀 Cara Deploy</button>
-          </div>
-        </div>
+      <SectionCard title="Cakupan Agen" icon="users"
+                   description="Deployment terkontrol: hanya PC di allowlist (targets.csv) yang menerima agen. Angka di bawah berasal dari laporan agen, bukan perkiraan.">
+        <template #actions>
+          <button class="btn" :disabled="covLoading" @click="loadCoverage">
+            <Icon name="refresh" :size="16" /> Muat ulang
+          </button>
+          <button class="btn" @click="downloadTargetsCsv">
+            <Icon name="download" :size="16" /> Unduh targets.csv
+          </button>
+          <button class="btn btn-primary" @click="deployHelpOpen = true">
+            <Icon name="upload" :size="16" /> Cara Deploy
+          </button>
+        </template>
 
         <div v-if="coverage">
           <div class="cov-head">
             <strong>{{ coverage.covered }}/{{ coverage.targets }} PC tercakup</strong>
-            <span class="muted tiny">
+            <span class="muted tiny tnum">
               {{ covPercent }}% · {{ coverage.missing }} belum ·
               {{ coverage.hosts_stale }} basi · {{ coverage.hosts_failed }} gagal ·
               {{ coverage.hosts_outdated }} versi lama · {{ coverage.discovered_windows }} kandidat Windows
             </span>
           </div>
-          <div class="cov-bar" role="progressbar" :aria-valuenow="covPercent" aria-valuemin="0" aria-valuemax="100">
+          <div class="cov-bar" role="progressbar" :aria-label="`Cakupan agen ${covPercent}%`"
+               :aria-valuenow="covPercent" aria-valuemin="0" aria-valuemax="100">
             <span :style="{ width: covBarWidth }"></span>
           </div>
           <div v-if="!coverage.targets" class="muted tiny" style="margin-top:8px;">
@@ -632,10 +718,12 @@ onMounted(async () => {
         </div>
         <div v-else class="muted tiny">Memuat ringkasan cakupan…</div>
 
-        <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap;">
-          <input class="input" v-model="agentQuery" placeholder="Cari host / IP / MAC / tag"
-                 style="max-width:260px;" @keyup.enter="loadCoverage" />
-          <select class="select" v-model="agentStatus" @change="loadCoverage" style="max-width:180px;">
+        <div class="row coverage-filters">
+          <input class="input" v-model="agentQuery" aria-label="Cari host agen"
+                 placeholder="Cari host / IP / MAC / tag" style="max-width:260px;"
+                 @keyup.enter="loadCoverage" />
+          <select class="select" v-model="agentStatus" aria-label="Filter status agen"
+                  @change="loadCoverage" style="max-width:180px;">
             <option value="">Semua status</option>
             <option value="installed">Terpasang</option>
             <option value="pending">Menunggu</option>
@@ -643,144 +731,138 @@ onMounted(async () => {
             <option value="unreachable">Tak terjangkau</option>
             <option value="ignored">Diabaikan</option>
           </select>
-          <span class="muted tiny">{{ agentTotal }} host di registry</span>
+          <span class="muted tiny tnum">{{ agentTotal }} host di registry</span>
         </div>
 
-        <div v-if="agents.length" class="table-wrap" style="margin-top:10px;">
-          <table class="tbl">
-            <thead>
-              <tr><th>Host</th><th>IP</th><th>MAC</th><th>Aset</th><th>Versi</th><th>Status</th><th>Lapor terakhir</th><th>Metode</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="h in agents" :key="h.id">
-                <td>{{ h.hostname || h.host_key }}</td>
-                <td class="mono tiny">{{ h.ip || '—' }}</td>
-                <td class="mono tiny">{{ h.mac || '—' }}</td>
-                <td class="mono tiny">{{ h.asset_tag || '—' }}</td>
-                <td class="tiny">
-                  {{ h.agent_version || '—' }}
-                  <span v-if="h.outdated" class="badge badge-amber" style="margin-left:4px;">lama</span>
-                </td>
-                <td>
-                  <span class="badge" :class="agentBadge(h.deploy_status)">{{ agentStatusLabel(h.deploy_status) }}</span>
-                  <span v-if="h.is_stale" class="badge badge-amber" style="margin-left:4px;">basi</span>
-                </td>
-                <td class="tiny">
-                  {{ h.last_report_at || '—' }}
-                  <span v-if="h.days_since_report !== null && h.days_since_report !== undefined" class="muted">
-                    ({{ h.days_since_report }} hr)
-                  </span>
-                </td>
-                <td class="tiny">{{ h.install_method || '—' }}</td>
-              </tr>
-            </tbody>
-          </table>
+        <DataTable :columns="agentColumns" :rows="agents" row-key="id"
+                   :loading="covLoading" caption="Daftar host agen IT">
+          <template #cell-host="{ row }">{{ row.hostname || row.host_key }}</template>
+          <template #cell-ip="{ row }"><span class="mono tiny">{{ row.ip || '—' }}</span></template>
+          <template #cell-mac="{ row }"><span class="mono tiny">{{ row.mac || '—' }}</span></template>
+          <template #cell-asset="{ row }"><span class="mono tiny">{{ row.asset_tag || '—' }}</span></template>
+          <template #cell-version="{ row }">
+            <span class="tiny">{{ row.agent_version || '—' }}</span>
+            <StatusBadge v-if="row.outdated" tone="warning" label="lama" style="margin-left:4px;" />
+          </template>
+          <template #cell-status="{ row }">
+            <StatusBadge :tone="agentTone(row.deploy_status)" :label="agentStatusLabel(row.deploy_status)" />
+            <StatusBadge v-if="row.is_stale" tone="warning" label="basi" style="margin-left:4px;" />
+          </template>
+          <template #cell-last_report="{ row }">
+            <span class="tiny tnum">
+              {{ row.last_report_at || '—' }}
+              <span v-if="row.days_since_report !== null && row.days_since_report !== undefined" class="muted">
+                ({{ row.days_since_report }} hr)
+              </span>
+            </span>
+          </template>
+          <template #cell-method="{ row }"><span class="tiny">{{ row.install_method || '—' }}</span></template>
+          <template #empty>
+            <EmptyState icon="users" message="Belum ada host yang melapor"
+                        hint="Jalankan deploy lewat Cara Deploy; host akan muncul di sini setelah laporan pertama." />
+          </template>
+        </DataTable>
+      </SectionCard>
+
+      <SectionCard title="Sapuan Jaringan" icon="search"
+                   description="Kandidat tidak pernah menjadi aset otomatis. Tinjau bukti (port, OUI, hostname) lalu pilih Jadikan Aset atau Abaikan.">
+        <div class="row" style="margin-bottom:10px;">
+          <button class="btn btn-primary" :disabled="scanning" @click="triggerScan">
+            <Icon :name="scanning ? 'clock' : 'search'" :size="16" />
+            {{ scanning ? 'Memindai…' : 'Pindai Jaringan Sekarang' }}
+          </button>
+          <select class="select" v-model="discState" aria-label="Filter state kandidat"
+                  @change="loadDiscovery" style="max-width:160px;">
+            <option value="new">Kandidat baru</option>
+            <option value="ignored">Diabaikan</option>
+            <option value="adopted">Sudah jadi aset</option>
+            <option value="all">Semua</option>
+          </select>
+          <button class="btn" @click="loadDiscovery">
+            <Icon name="refresh" :size="16" /> Muat ulang
+          </button>
+          <span class="muted tiny">
+            Agen host: <code>scripts/it_discovery_agent.py</code> · agen WMI: <code>scripts/it_inventory_agent.ps1</code>
+          </span>
         </div>
-        <p v-else-if="!covLoading" class="muted tiny" style="margin-top:10px;">
-          Belum ada host yang melapor. Jalankan deploy lewat <strong>Cara Deploy</strong>; host akan muncul di sini setelah laporan pertama.
-        </p>
-      </div>
 
-      <div class="card card-pad" style="margin-bottom:14px;">
-        <div class="row" style="justify-content:space-between;">
-          <div class="row">
-            <button class="btn btn-primary" :disabled="scanning" @click="triggerScan">
-              {{ scanning ? '⏳ Memindai…' : '🌐 Pindai Jaringan Sekarang' }}
-            </button>
-            <select class="select" v-model="discState" @change="loadDiscovery" style="max-width:160px;">
-              <option value="new">Kandidat baru</option>
-              <option value="ignored">Diabaikan</option>
-              <option value="adopted">Sudah jadi aset</option>
-              <option value="all">Semua</option>
-            </select>
-            <button class="btn" @click="loadDiscovery">🔄 Muat ulang</button>
-          </div>
-          <div class="muted tiny">Agen host: <code>scripts/it_discovery_agent.py</code> · agen WMI: <code>scripts/it_inventory_agent.ps1</code></div>
-        </div>
-        <p class="muted tiny" style="margin-top:8px;">
-          Kandidat tidak pernah menjadi aset otomatis. Tinjau bukti (port, OUI, hostname) lalu pilih
-          <strong>Jadikan Aset</strong> atau <strong>Abaikan</strong>.
-        </p>
-      </div>
+        <DataTable :columns="candidateColumns" :rows="candidates" row-key="id"
+                   :loading="discLoading" caption="Kandidat perangkat jaringan">
+          <template #cell-ip="{ row }"><span class="mono">{{ row.ip || '—' }}</span></template>
+          <template #cell-mac="{ row }"><span class="mono tiny">{{ row.mac || '—' }}</span></template>
+          <template #cell-hostname="{ row }">{{ row.hostname || '—' }}</template>
+          <template #cell-vendor="{ row }">{{ row.vendor || '—' }}</template>
+          <template #cell-ports="{ row }"><span class="tiny">{{ row.open_ports || '—' }}</span></template>
+          <template #cell-suggest="{ row }">{{ categoryLabel(row.category_suggest) }}</template>
+          <template #cell-confidence="{ row }">
+            <StatusBadge :tone="confidenceTone(row.confidence)"
+                         :label="`${Math.round(Number(row.confidence || 0) * 100)}%`" />
+            <div v-if="row.reasons?.length" class="muted tiny">{{ row.reasons.join(' · ') }}</div>
+          </template>
+          <template #cell-last_seen="{ row }">
+            <span class="tiny tnum">{{ formatDateTime(row.last_seen) }}</span>
+          </template>
+          <template #cell-actions="{ row }">
+            <div class="row actions-cell">
+              <template v-if="row.state === 'new'">
+                <button class="btn btn-sm btn-primary" @click="openAdopt(row)">Jadikan Aset</button>
+                <button class="btn btn-sm" @click="ignoreCandidate(row)">Abaikan</button>
+              </template>
+              <StatusBadge v-else tone="neutral" :label="row.state" />
+            </div>
+          </template>
+          <template #empty>
+            <EmptyState icon="globe" message="Belum ada kandidat"
+                        hint="Jalankan sapuan dari tombol di atas, atau pasang agen host agar hasil otomatis masuk." />
+          </template>
+        </DataTable>
+      </SectionCard>
 
-      <LoadingState v-if="discLoading" />
-      <EmptyState v-else-if="!candidates.length" icon="🌐" message="Belum ada kandidat"
-                  hint="Jalankan sapuan dari tombol di atas, atau pasang agen host agar hasil otomatis masuk." />
-      <div v-else class="table-wrap">
-        <table class="tbl">
-          <thead>
-            <tr><th>IP</th><th>MAC</th><th>Hostname</th><th>Vendor</th><th>Port</th><th>Saran</th><th>Keyakinan</th><th>Terakhir</th><th></th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="c in candidates" :key="c.id">
-              <td class="mono">{{ c.ip || '—' }}</td>
-              <td class="mono tiny">{{ c.mac || '—' }}</td>
-              <td>{{ c.hostname || '—' }}</td>
-              <td>{{ c.vendor || '—' }}</td>
-              <td class="tiny">{{ c.open_ports || '—' }}</td>
-              <td>{{ categoryLabel(c.category_suggest) }}</td>
-              <td>
-                <span class="badge" :class="confidenceClass(c.confidence)">{{ Math.round(Number(c.confidence || 0) * 100) }}%</span>
-                <div v-if="c.reasons?.length" class="muted tiny">{{ c.reasons.join(' · ') }}</div>
-              </td>
-              <td class="tiny">{{ formatDateTime(c.last_seen) }}</td>
-              <td class="ta-r" style="white-space:nowrap;">
-                <template v-if="c.state === 'new'">
-                  <button class="btn btn-sm btn-primary" @click="openAdopt(c)">Jadikan Aset</button>
-                  <button class="btn btn-sm" @click="ignoreCandidate(c)">Abaikan</button>
-                </template>
-                <span v-else class="badge badge-gray">{{ c.state }}</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="card card-pad" style="margin-top:16px;">
-        <h3>Riwayat Sapuan</h3>
-        <div v-if="!runs.length" class="muted">Belum ada sapuan.</div>
+      <SectionCard title="Riwayat Sapuan" icon="history">
+        <EmptyState v-if="!runs.length" icon="history" message="Belum ada sapuan." />
         <ul v-else class="timeline">
           <li v-for="r in runs" :key="r.id">
-            <span class="badge" :class="r.status === 'ok' ? 'badge-green' : (r.status === 'error' ? 'badge-red' : 'badge-amber')">{{ r.status }}</span>
-            <strong>#{{ r.id }}</strong> {{ r.method }} · {{ r.subnet || '—' }}
-            <span class="muted">ditemukan {{ r.found }}, baru {{ r.new_count }}</span>
-            <span class="when">{{ formatDateTime(r.started_at) }}</span>
+            <StatusBadge :tone="r.status === 'ok' ? 'success' : (r.status === 'error' ? 'danger' : 'warning')"
+                         :label="r.status" />
+            <strong class="tnum">#{{ r.id }}</strong> {{ r.method }} · {{ r.subnet || '—' }}
+            <span class="muted tnum">ditemukan {{ r.found }}, baru {{ r.new_count }}</span>
+            <span class="when tnum">{{ formatDateTime(r.started_at) }}</span>
             <div v-if="r.error" class="muted tiny">{{ r.error }}</div>
           </li>
         </ul>
-      </div>
+      </SectionCard>
     </section>
 
     <!-- =============================== LABEL ================================= -->
-    <section v-else-if="tab === 'labels'" class="workspace-section">
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <h3>Cetak Label QR</h3>
+    <section v-else-if="tab === 'labels'" id="panel-labels" class="workspace-section"
+             role="tabpanel" aria-labelledby="tab-labels">
+      <SectionCard title="Cetak Label QR" icon="printer">
         <div class="form-grid">
           <div class="field">
-            <label>Layout stiker</label>
-            <select class="select" v-model="labelLayout">
+            <label for="label-layout">Layout stiker</label>
+            <select id="label-layout" class="select" v-model="labelLayout">
               <option value="a4-24">A4 · 3×8 (24 label 63×35 mm) — standar</option>
               <option value="a4-16">A4 · 2×8 (16 label lebih besar)</option>
               <option value="a4-12">A4 · 2×6 (12 label besar)</option>
             </select>
           </div>
           <div class="field">
-            <label>Cakupan</label>
-            <div class="muted" style="font-size:12px;">
+            <span class="field-title">Cakupan</span>
+            <div class="muted scope-note">
               {{ selected.length ? selected.length + ' aset terpilih' : 'semua aset yang belum pernah dicetak (maks 120)' }}
             </div>
           </div>
         </div>
         <div class="row" style="margin-top:8px;">
           <button class="btn btn-primary" :disabled="labelBusy" @click="printLabels(selected.length ? selected : null)">
-            {{ labelBusy ? '⏳ Membuat PDF…' : '🏷️ Unduh PDF Label' }}
+            <Icon :name="labelBusy ? 'clock' : 'printer'" :size="16" />
+            {{ labelBusy ? 'Membuat PDF…' : 'Unduh PDF Label' }}
           </button>
           <router-link class="btn" to="/it/inventory?tab=assets">Pilih aset dulu</router-link>
         </div>
-      </div>
+      </SectionCard>
 
-      <div class="card card-pad">
-        <h3>Prosedur Baku Pelabelan</h3>
+      <SectionCard title="Prosedur Baku Pelabelan" icon="list">
         <ol class="procedure">
           <li><strong>Data minimum</strong> — kategori, merek/model, nomor seri, ruangan, PIC sudah terisi.</li>
           <li><strong>Cetak</strong> pada stiker vinyl A4 tahan air; gunakan layout 3×8 (24 label) untuk perangkat biasa.</li>
@@ -800,134 +882,140 @@ onMounted(async () => {
           <li><strong>Cetak ulang</strong> wajib mengisi alasan; cabut label lama agar tidak ganda.</li>
         </ol>
         <p class="muted tiny">Isi QR: URL publik aplikasi menuju detail aset. Bila perangkat tanpa akses internet, tag tetap bisa dicari manual di halaman Scan.</p>
-      </div>
+      </SectionCard>
     </section>
 
     <!-- ============================ STOK OPNAME ============================== -->
-    <section v-else-if="tab === 'stocktake'" class="workspace-section">
-      <div class="card card-pad" style="margin-bottom:16px;">
-        <h3>Mulai Sesi Stok Opname</h3>
+    <section v-else-if="tab === 'stocktake'" id="panel-stocktake" class="workspace-section"
+             role="tabpanel" aria-labelledby="tab-stocktake">
+      <SectionCard title="Mulai Sesi Stok Opname" icon="archive">
         <div class="row">
-          <input class="input" v-model="stRoom" placeholder="Ruangan (kosongkan = semua aset cabang)" style="max-width:340px;" />
-          <button class="btn btn-primary" :disabled="stBusy" @click="startStocktake">▶ Mulai Sesi</button>
+          <input class="input" v-model="stRoom" aria-label="Ruangan stok opname"
+                 placeholder="Ruangan (kosongkan = semua aset cabang)" style="max-width:340px;" />
+          <button class="btn btn-primary" :disabled="stBusy" @click="startStocktake">
+            <Icon name="check-circle" :size="16" /> Mulai Sesi
+          </button>
         </div>
         <p class="muted tiny" style="margin-top:8px;">Setiap aset pada ruangan otomatis masuk daftar perkiraan; scan QR di halaman Scan (atau pilih sesi) menandai ditemukan.</p>
-      </div>
+      </SectionCard>
 
-      <div v-if="stDetail" class="card card-pad" style="margin-bottom:16px;">
-        <div class="row" style="justify-content:space-between;">
-          <h3 style="margin:0;">Sesi #{{ stDetail.session.id }} — {{ stDetail.session.location_room || 'Semua ruangan' }}</h3>
-          <div class="row">
-            <span class="badge badge-green">✅ {{ stFound }} ditemukan</span>
-            <span class="badge badge-red">⛔ {{ stMissing }} belum</span>
-            <button class="btn btn-sm" @click="stDetail = null">Tutup tampilan</button>
-            <button v-if="!stDetail.session.closed_at" class="btn btn-sm btn-danger" @click="closeStocktake">Akhiri Sesi</button>
-          </div>
-        </div>
-        <div class="table-wrap" style="margin-top:12px;max-height:420px;">
-          <table class="tbl">
-            <thead><tr><th>Tag</th><th>Kategori</th><th>Merek/Model</th><th>Ruangan</th><th>Hasil</th><th>Waktu scan</th></tr></thead>
-            <tbody>
-              <tr v-for="i in stDetail.items" :key="i.id">
-                <td class="mono">{{ i.asset_tag }}</td>
-                <td>{{ categoryLabel(i.category) }}</td>
-                <td>{{ assetTitle(i) }}</td>
-                <td>{{ i.location_room || '—' }}</td>
-                <td><span class="badge" :class="i.result === 'found' ? 'badge-green' : 'badge-red'">{{ i.result }}</span></td>
-                <td class="tiny">{{ i.result === 'found' ? formatDateTime(i.scanned_at) : '—' }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <SectionCard v-if="stDetail" icon="archive"
+                   :title="`Sesi #${stDetail.session.id} — ${stDetail.session.location_room || 'Semua ruangan'}`">
+        <template #actions>
+          <StatusBadge tone="success" icon="check-circle" :label="`${stFound} ditemukan`" />
+          <StatusBadge tone="danger" icon="alert-triangle" :label="`${stMissing} belum`" />
+          <button class="btn btn-sm" @click="stDetail = null">Tutup tampilan</button>
+          <button v-if="!stDetail.session.closed_at" class="btn btn-sm btn-danger" @click="closeStocktake">Akhiri Sesi</button>
+        </template>
+        <DataTable :columns="stockItemColumns" :rows="stDetail.items || []" row-key="id"
+                   caption="Aset dalam sesi stok opname">
+          <template #cell-tag="{ row }"><span class="mono">{{ row.asset_tag }}</span></template>
+          <template #cell-category="{ row }">{{ categoryLabel(row.category) }}</template>
+          <template #cell-title="{ row }">{{ assetTitle(row) }}</template>
+          <template #cell-room="{ row }">{{ row.location_room || '—' }}</template>
+          <template #cell-result="{ row }">
+            <StatusBadge :tone="row.result === 'found' ? 'success' : 'danger'" :label="row.result" />
+          </template>
+          <template #cell-scanned="{ row }">
+            <span class="tiny tnum">{{ row.result === 'found' ? formatDateTime(row.scanned_at) : '—' }}</span>
+          </template>
+        </DataTable>
+      </SectionCard>
 
-      <div class="card card-pad">
-        <h3>Riwayat Sesi</h3>
-        <EmptyState v-if="!stSessions.length" icon="📋" message="Belum ada sesi stok opname" />
-        <div v-else class="table-wrap">
-          <table class="tbl">
-            <thead><tr><th>#</th><th>Ruangan</th><th>Oleh</th><th>Mulai</th><th>Ditutup</th><th>Ditemukan</th><th></th></tr></thead>
-            <tbody>
-              <tr v-for="s in stSessions" :key="s.id">
-                <td>#{{ s.id }}</td>
-                <td>{{ s.location_room || 'Semua ruangan' }}</td>
-                <td>{{ s.started_by }}</td>
-                <td class="tiny">{{ formatDateTime(s.started_at) }}</td>
-                <td class="tiny">{{ s.closed_at ? formatDateTime(s.closed_at) : '—' }}</td>
-                <td>{{ s.total_found }} / {{ s.total_expected }}</td>
-                <td class="ta-r"><button class="btn btn-sm" @click="openStocktake(s.id)">Lihat</button></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <SectionCard title="Riwayat Sesi" icon="history">
+        <EmptyState v-if="!stSessions.length" icon="archive" message="Belum ada sesi stok opname" />
+        <DataTable v-else :columns="stockSessionColumns" :rows="stSessions" row-key="id"
+                   caption="Riwayat sesi stok opname">
+          <template #cell-id="{ row }"><span class="tnum">#{{ row.id }}</span></template>
+          <template #cell-room="{ row }">{{ row.location_room || 'Semua ruangan' }}</template>
+          <template #cell-started_by="{ row }">{{ row.started_by }}</template>
+          <template #cell-started="{ row }"><span class="tiny tnum">{{ formatDateTime(row.started_at) }}</span></template>
+          <template #cell-closed="{ row }">
+            <span class="tiny tnum">{{ row.closed_at ? formatDateTime(row.closed_at) : '—' }}</span>
+          </template>
+          <template #cell-found="{ row }"><span class="tnum">{{ row.total_found }} / {{ row.total_expected }}</span></template>
+          <template #cell-actions="{ row }">
+            <button class="btn btn-sm" @click="openStocktake(row.id)">Lihat</button>
+          </template>
+        </DataTable>
+      </SectionCard>
     </section>
 
     <!-- ============================== MODAL TAMBAH =========================== -->
-    <Modal v-if="addModal" title="＋ Tambah Aset IT" wide @close="addModal = false">
+    <Modal v-if="addModal" title="Tambah Aset IT" wide @close="addModal = false">
       <div class="form-grid">
         <div class="field">
-          <label>Kategori <span class="req">*</span></label>
-          <select class="select" v-model="addForm.category">
-            <option v-for="c in meta.categories" :key="c.code" :value="c.code">{{ c.icon }} {{ c.label }}</option>
+          <label for="add-category">Kategori <span class="req">*</span></label>
+          <select id="add-category" class="select" v-model="addForm.category">
+            <option v-for="c in meta.categories" :key="c.code" :value="c.code">{{ c.label }}</option>
           </select>
         </div>
-        <div class="field"><label>Merek</label><input class="input" v-model="addForm.brand" placeholder="cth: Dell" /></div>
-        <div class="field"><label>Model</label><input class="input" v-model="addForm.model" placeholder="cth: OptiPlex 7080" /></div>
-        <div class="field"><label>Nomor Seri</label><input class="input" v-model="addForm.serial_number" placeholder="SN perangkat" /></div>
+        <div class="field"><label for="add-brand">Merek</label><input id="add-brand" class="input" v-model="addForm.brand" placeholder="cth: Dell" /></div>
+        <div class="field"><label for="add-model">Model</label><input id="add-model" class="input" v-model="addForm.model" placeholder="cth: OptiPlex 7080" /></div>
+        <div class="field"><label for="add-serial">Nomor Seri</label><input id="add-serial" class="input" v-model="addForm.serial_number" placeholder="SN perangkat" /></div>
         <div class="field">
-          <label>Status</label>
-          <select class="select" v-model="addForm.status">
+          <label for="add-status">Status</label>
+          <select id="add-status" class="select" v-model="addForm.status">
             <option v-for="s in meta.statuses" :key="s" :value="s">{{ STATUS_LABEL[s] || s }}</option>
           </select>
         </div>
         <div class="field">
-          <label>Kondisi</label>
-          <select class="select" v-model="addForm.cond">
+          <label for="add-cond">Kondisi</label>
+          <select id="add-cond" class="select" v-model="addForm.cond">
             <option v-for="c in meta.conditions" :key="c" :value="c">{{ COND_META[c]?.label || c }}</option>
           </select>
         </div>
-        <div class="field"><label>Ruangan</label><input class="input" v-model="addForm.location_room" placeholder="cth: Lantai 2 - Trading" /></div>
-        <div class="field"><label>Detail Lokasi</label><input class="input" v-model="addForm.location_detail" placeholder="cth: Meja TRD02" /></div>
-        <div class="field"><label>PIC / Pemakai</label><input class="input" v-model="addForm.assigned_to" placeholder="Nama karyawan" /></div>
-        <div class="field"><label>Vendor / Toko</label><input class="input" v-model="addForm.vendor" /></div>
-        <div class="field"><label>Tanggal Beli</label><input class="input" type="date" v-model="addForm.purchase_date" /></div>
-        <div class="field"><label>Harga Beli (Rp)</label><input class="input" type="number" min="0" v-model="addForm.purchase_price" /></div>
-        <div class="field"><label>Garansi Sampai</label><input class="input" type="date" v-model="addForm.warranty_until" /></div>
-        <div class="field"><label>Hostname</label><input class="input" v-model="addForm.hostname" placeholder="cth: PC-TRD02" /></div>
-        <div class="field"><label>IP Address</label><input class="input" v-model="addForm.ip_address" placeholder="192.168.2.10" /></div>
-        <div class="field"><label>MAC Address</label><input class="input" v-model="addForm.mac_address" placeholder="AA:BB:CC:DD:EE:FF" /></div>
-        <div class="field"><label>OS</label><input class="input" v-model="addForm.os_name" placeholder="cth: Windows 11 Pro" /></div>
+        <div class="field"><label for="add-room">Ruangan</label><input id="add-room" class="input" v-model="addForm.location_room" placeholder="cth: Lantai 2 - Trading" /></div>
+        <div class="field"><label for="add-location">Detail Lokasi</label><input id="add-location" class="input" v-model="addForm.location_detail" placeholder="cth: Meja TRD02" /></div>
+        <div class="field"><label for="add-pic">PIC / Pemakai</label><input id="add-pic" class="input" v-model="addForm.assigned_to" placeholder="Nama karyawan" /></div>
+        <div class="field"><label for="add-vendor">Vendor / Toko</label><input id="add-vendor" class="input" v-model="addForm.vendor" /></div>
+        <div class="field"><label for="add-purchase-date">Tanggal Beli</label><input id="add-purchase-date" class="input" type="date" v-model="addForm.purchase_date" /></div>
+        <div class="field"><label for="add-price">Harga Beli (Rp)</label><input id="add-price" class="input" type="number" min="0" v-model="addForm.purchase_price" /></div>
+        <div class="field"><label for="add-warranty">Garansi Sampai</label><input id="add-warranty" class="input" type="date" v-model="addForm.warranty_until" /></div>
+        <div class="field"><label for="add-hostname">Hostname</label><input id="add-hostname" class="input" v-model="addForm.hostname" placeholder="cth: PC-TRD02" /></div>
+        <div class="field"><label for="add-ip">IP Address</label><input id="add-ip" class="input" v-model="addForm.ip_address" placeholder="192.168.2.10" /></div>
+        <div class="field"><label for="add-mac">MAC Address</label><input id="add-mac" class="input" v-model="addForm.mac_address" placeholder="AA:BB:CC:DD:EE:FF" /></div>
+        <div class="field"><label for="add-os">OS</label><input id="add-os" class="input" v-model="addForm.os_name" placeholder="cth: Windows 11 Pro" /></div>
       </div>
-      <div class="field"><label>Catatan</label><textarea class="textarea" rows="2" v-model="addForm.notes"></textarea></div>
+      <div class="field"><label for="add-notes">Catatan</label><textarea id="add-notes" class="textarea" rows="2" v-model="addForm.notes"></textarea></div>
       <p class="muted tiny">Tag inventaris dibuat otomatis: <code>{{ meta.branch }}-IT-{{ (addForm.category || 'pc').toUpperCase() }}-0001</code> dst.</p>
       <div class="row" style="justify-content:flex-end;margin-top:10px;">
         <button class="btn" @click="addModal = false">Batal</button>
-        <button class="btn btn-primary" :disabled="saving" @click="saveAsset">{{ saving ? 'Menyimpan…' : 'Simpan Aset' }}</button>
+        <button class="btn btn-primary" :disabled="saving" @click="saveAsset">
+          <Icon name="save" :size="16" /> {{ saving ? 'Menyimpan…' : 'Simpan Aset' }}
+        </button>
       </div>
     </Modal>
 
     <!-- =============================== MODAL IMPOR =========================== -->
-    <Modal v-if="importModal" title="📥 Impor Massal Aset" wide @close="importModal = false">
+    <Modal v-if="importModal" title="Impor Massal Aset" wide @close="importModal = false">
       <p class="muted" style="font-size:12px;">
         Unggah CSV atau XLSX. Kolom yang dikenali: <code>kategori, merek, model, serial, status, kondisi,
         ruangan, detail_lokasi, pic, hostname, ip, mac, os, tanggal_beli, garansi, harga, vendor, catatan</code>.
         Kolom <code>asset_tag</code> opsional — kosong berarti dibuat otomatis.
       </p>
       <div class="field">
-        <label>Berkas</label>
-        <input class="input" type="file" accept=".csv,.xlsx,.xlsm" @change="e => { importFile = e.target.files[0]; importPreview = null }" />
+        <label for="import-file">Berkas</label>
+        <input id="import-file" class="input" type="file" accept=".csv,.xlsx,.xlsm"
+               @change="e => { importFile = e.target.files[0]; importPreview = null }" />
       </div>
       <div v-if="importPreview" style="margin-top:10px;">
         <div class="row" style="margin-bottom:8px;">
-          <span class="badge badge-green">{{ importPreview.valid.length }} baris siap</span>
-          <span class="badge badge-red">{{ importPreview.errors.length }} error</span>
-          <span class="muted">dari {{ importPreview.total }} baris</span>
+          <StatusBadge tone="success" :label="`${importPreview.valid.length} baris siap`" />
+          <StatusBadge tone="danger" :label="`${importPreview.errors.length} error`" />
+          <span class="muted tnum">dari {{ importPreview.total }} baris</span>
         </div>
         <div v-if="importPreview.errors.length" class="table-wrap" style="max-height:180px;">
           <table class="tbl">
-            <thead><tr><th>Baris</th><th>Masalah</th></tr></thead>
-            <tbody><tr v-for="e in importPreview.errors" :key="e.row"><td>{{ e.row }}</td><td>{{ e.msg }}</td></tr></tbody>
+            <caption class="sr-only">Kesalahan baris impor</caption>
+            <thead>
+              <tr><th scope="col">Baris</th><th scope="col">Masalah</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="e in importPreview.errors" :key="e.row">
+                <td class="tnum">{{ e.row }}</td><td>{{ e.msg }}</td>
+              </tr>
+            </tbody>
           </table>
         </div>
         <details style="margin-top:8px;">
@@ -937,9 +1025,11 @@ onMounted(async () => {
       </div>
       <div class="row" style="justify-content:flex-end;margin-top:12px;">
         <button class="btn" @click="importModal = false">Batal</button>
-        <button class="btn" :disabled="importBusy || !importFile" @click="postImport(false)">🔍 Pratinjau</button>
+        <button class="btn" :disabled="importBusy || !importFile" @click="postImport(false)">
+          <Icon name="search" :size="15" /> Pratinjau
+        </button>
         <button class="btn btn-primary" :disabled="importBusy || !importPreview || !importPreview.valid.length" @click="postImport(true)">
-          ✅ Impor {{ importPreview?.valid.length || 0 }} baris
+          <Icon name="check-circle" :size="15" /> Impor {{ importPreview?.valid.length || 0 }} baris
         </button>
       </div>
     </Modal>
@@ -953,15 +1043,15 @@ onMounted(async () => {
       <div v-if="adopting.reasons?.length" class="muted tiny" style="margin-bottom:10px;">Bukti: {{ adopting.reasons.join(' · ') }}</div>
       <div class="form-grid">
         <div class="field">
-          <label>Kategori</label>
-          <select class="select" v-model="adoptForm.category">
-            <option v-for="c in meta.categories" :key="c.code" :value="c.code">{{ c.icon }} {{ c.label }}</option>
+          <label for="adopt-category">Kategori</label>
+          <select id="adopt-category" class="select" v-model="adoptForm.category">
+            <option v-for="c in meta.categories" :key="c.code" :value="c.code">{{ c.label }}</option>
           </select>
         </div>
-        <div class="field"><label>Merek</label><input class="input" v-model="adoptForm.brand" /></div>
-        <div class="field"><label>Model</label><input class="input" v-model="adoptForm.model" /></div>
-        <div class="field"><label>Ruangan</label><input class="input" v-model="adoptForm.location_room" /></div>
-        <div class="field"><label>PIC</label><input class="input" v-model="adoptForm.assigned_to" /></div>
+        <div class="field"><label for="adopt-brand">Merek</label><input id="adopt-brand" class="input" v-model="adoptForm.brand" /></div>
+        <div class="field"><label for="adopt-model">Model</label><input id="adopt-model" class="input" v-model="adoptForm.model" /></div>
+        <div class="field"><label for="adopt-room">Ruangan</label><input id="adopt-room" class="input" v-model="adoptForm.location_room" /></div>
+        <div class="field"><label for="adopt-pic">PIC</label><input id="adopt-pic" class="input" v-model="adoptForm.assigned_to" /></div>
       </div>
       <div class="row" style="justify-content:flex-end;margin-top:10px;">
         <button class="btn" @click="adopting = null">Batal</button>
@@ -969,7 +1059,7 @@ onMounted(async () => {
       </div>
     </Modal>
 
-    <Modal v-if="deployHelpOpen" title="🚀 Deploy Agen Terkontrol" wide @close="deployHelpOpen = false">
+    <Modal v-if="deployHelpOpen" title="Deploy Agen Terkontrol" wide @close="deployHelpOpen = false">
       <ol class="procedure" style="margin-top:0;">
         <li>
           <strong>Unduh allowlist</strong> — tombol <em>Unduh targets.csv</em>. Isinya hanya PC yang sudah
@@ -1009,11 +1099,15 @@ onMounted(async () => {
 
 <style scoped>
 .it-inv { display: flex; flex-direction: column; }
-.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.filters .grow { flex: 1; min-width: 220px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .strong { font-weight: 700; }
 .tiny { font-size: 11px; }
+.action-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.cat-cell { display: inline-flex; align-items: center; gap: 6px; }
+.actions-cell { justify-content: flex-end; gap: 6px; flex-wrap: nowrap; }
+.coverage-filters { margin-top: 12px; gap: 8px; }
+.scope-note { font-size: 12px; }
+.field-title { font-size: 11px; font-weight: 600; color: var(--text-2); }
 .timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .timeline li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 12.5px; padding-bottom: 8px; border-bottom: 1px dashed var(--border); }
 .timeline li:last-child { border-bottom: none; }
@@ -1021,7 +1115,7 @@ onMounted(async () => {
 .procedure { font-size: 13px; line-height: 1.7; padding-left: 18px; }
 .procedure ul { margin-top: 4px; }
 .cov-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-.cov-bar { height: 10px; border-radius: 999px; background: var(--surface-3, #e5e7eb); overflow: hidden; margin-top: 6px; }
+.cov-bar { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 6px; }
 .cov-bar span { display: block; height: 100%; background: var(--success); transition: width .3s ease; }
 .cmd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
 </style>
