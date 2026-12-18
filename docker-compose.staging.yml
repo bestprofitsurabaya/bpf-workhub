@@ -97,6 +97,7 @@ services:
       - IT_DISCOVERY_TOKEN=${IT_DISCOVERY_TOKEN:-}
       - IT_ASSET_PUBLIC_BASE=${IT_ASSET_PUBLIC_BASE:-}
       - IT_DISCOVERY_SUBNETS=${IT_DISCOVERY_SUBNETS:-192.168.2.0/23}
+      - IT_DISCOVERY_SERVER_BRANCH=${IT_DISCOVERY_SERVER_BRANCH:-SBY}
       # CCTV mati di staging: jangan menyentuh DVR produksi.
       - CCTV_ENABLED=0
     depends_on:

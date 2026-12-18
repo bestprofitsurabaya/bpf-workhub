@@ -1,79 +1,142 @@
 #!/usr/bin/env python3
-"""Agen penemuan perangkat Inventaris IT — DIJALANKAN DI HOST NAS (bukan container).
+"""Agen penemuan perangkat Inventaris IT — host Linux atau Windows cabang.
 
-Kenapa di host: tabel ARP LAN hanya terlihat di network namespace host.
-Container `bpf-workhub-web` memakai bridge Docker dan tidak bisa membaca MAC
-tetangga. Skrip ini TIDAK butuh root:
+Dijalankan di LAN cabang (bukan di dalam container aplikasi): tabel ARP LAN
+hanya terlihat dari network namespace host. Skrip ini hanya memakai stdlib,
+tanpa root/admin untuk sapuan TCP:
 
   - sapuan TCP  : `socket.connect_ex()` biasa
-  - MAC lokal   : `/proc/net/arp` (world-readable)
+  - MAC lokal   : `/proc/net/arp` (Linux) atau `arp -a` (Windows/POSIX)
   - MikroTik    : `librouteros` (opsional; API 8728 harus diaktifkan IT)
 
 Hasil dikirim ke BPF WorkHub lewat `POST /api/it/discovery/agent` dengan
 header `X-IT-TOKEN` (= env `IT_DISCOVERY_TOKEN` di `.env` aplikasi).
 
-Contoh pemakaian di host NAS:
+Konfigurasi per cabang dapat disimpan di berkas JSON (`--config` atau env
+`IT_DISCOVERY_CONFIG`) dengan kunci: branch, subnets, url, token, ports,
+timeout, workers, mikrotik_host, mikrotik_user, mikrotik_password,
+mikrotik_port. Prioritas: argumen CLI > environment > berkas config > default.
+
+Contoh pemakaian (Linux/Windows):
 
     # 1) uji tanpa mengirim (lihat hasil di layar)
     python3 scripts/it_discovery_agent.py --dry-run --subnets 192.168.2.0/24
 
-    # 2) kirim ke aplikasi (port 5001 = bind 127.0.0.1:5001 dari compose)
+    # 2) dengan config cabang (dibuat oleh installer Linux/Windows)
+    python3 scripts/it_discovery_agent.py --config discovery-config.json
+
+    # 3) langsung lewat argumen / environment
     IT_DISCOVERY_TOKEN=xxxx python3 scripts/it_discovery_agent.py \
-        --branch SBY --subnets 192.168.2.0/24 \
-        --url http://127.0.0.1:5001
+        --branch BDG --subnets 192.168.10.0/24 \
+        --url https://bpf.example.id --token "$IT_DISCOVERY_TOKEN"
 
-    # 3) tambah DHCP lease MikroTik (hostname lebih akurat)
-    IT_DISCOVERY_TOKEN=xxxx python3 scripts/it_discovery_agent.py \
-        --branch SBY --subnets 192.168.2.0/24 \
-        --mikrotik-host 192.168.2.1 --mikrotik-user itsby \
-        --mikrotik-pass '***'
-
-Cron host (2x/hari, di luar jam sibuk):
-
-    0 12,20 * * *  cd /home/it-ef/bpf-workhub && \
-        set -a; . ./.env; set +a; \
-        python3 scripts/it_discovery_agent.py --branch SBY \
-          --subnets 192.168.2.0/24 >> /tmp/it-discovery.log 2>&1
-
-Aman dijalankan berulang: server melakukan dedupe per (cabang, MAC) dan
-tidak pernah membuat aset otomatis — perangkat hanya menjadi *kandidat*
-yang harus disetujui IT.
+Satu kali sapuan dibatasi MAX_TARGETS (1024 IP). Aman dijalankan berulang:
+server melakukan dedupe per (cabang, MAC) dan tidak pernah membuat aset
+otomatis — perangkat hanya menjadi *kandidat* yang harus disetujui IT.
 """
 import argparse
 import concurrent.futures as futures
+import ipaddress
 import json
 import os
+import re
 import socket
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 
 DEFAULT_PORTS = [135, 445, 139, 3389, 5985, 9100, 631, 515, 80, 443, 22, 53, 554, 8000]
+DEFAULT_SUBNETS = '192.168.2.0/24'
+MAX_TARGETS = 1024
 
 
 # --------------------------------------------------------------------------- ARP
 
 
-def read_arp_table():
-    """Baca /proc/net/arp → {ip: mac}. Melewati entri tidak lengkap (00:00...)."""
+def normalize_mac(raw):
+    """Normalisasi MAC ke `AA:BB:CC:DD:EE:FF`; tolak nol/broadcast/multicast."""
+    if not raw:
+        return ''
+    text = str(raw).strip().upper().replace('-', ':')
+    if not re.fullmatch(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}', text):
+        compact = re.sub(r'[^0-9A-F]', '', text)
+        if len(compact) != 12:
+            return ''
+        text = ':'.join(compact[i:i + 2] for i in range(0, 12, 2))
+    if text == '00:00:00:00:00:00':
+        return ''
+    # Oktet pertama ganjil = multicast/broadcast (termasuk FF:FF:...).
+    if int(text[:2], 16) & 1:
+        return ''
+    return text
+
+
+def _valid_ipv4(value):
+    try:
+        return str(ipaddress.IPv4Address(value))
+    except (ipaddress.AddressValueError, ValueError):
+        return ''
+
+
+def parse_proc_arp(text):
+    """Parse isi `/proc/net/arp` → {ip: mac}."""
     table = {}
+    for line in str(text or '').splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        ip = _valid_ipv4(parts[0])
+        mac = normalize_mac(parts[3])
+        if ip and mac:
+            table[ip] = mac
+    return table
+
+
+def parse_arp_command(text):
+    """Parse keluaran `arp -a` Windows atau `arp -an`/`arp -a` POSIX."""
+    table = {}
+    win_re = re.compile(
+        r'^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9A-Fa-f:-]{12,17})(?:\s|$)')
+    unix_re = re.compile(
+        r'\((\d{1,3}(?:\.\d{1,3}){3})\)\s+at\s+([0-9A-Fa-f:-]{12,17})(?:\s|$)')
+    for line in str(text or '').splitlines():
+        match = unix_re.search(line)
+        if not match:
+            match = win_re.search(line)
+        if not match:
+            continue
+        ip = _valid_ipv4(match.group(1))
+        mac = normalize_mac(match.group(2))
+        if ip and mac:
+            table[ip] = mac
+    return table
+
+
+def read_arp_table():
+    """Baca tabel ARP lokal lintas OS → {ip: mac}.
+
+    Linux: `/proc/net/arp`. Bila tidak tersedia (mis. Windows/POSIX lain),
+    fallback ke perintah `arp -a` (Windows) atau `arp -an` (POSIX).
+    """
     try:
         with open('/proc/net/arp', 'r', encoding='utf-8', errors='replace') as fh:
-            next(fh, None)  # header
-            for line in fh:
-                parts = line.split()
-                if len(parts) < 4:
-                    continue
-                ip, mac = parts[0], parts[3]
-                if not mac or mac == '00:00:00:00:00:00':
-                    continue
-                if len(mac.replace(':', '')) != 12:
-                    continue
-                table[ip] = mac.upper()
-    except OSError as e:
-        print(f'[arp] tidak bisa membaca /proc/net/arp: {e}', file=sys.stderr)
-    return table
+            return parse_proc_arp(fh.read())
+    except OSError:
+        pass
+    cmd = ['arp', '-a'] if os.name == 'nt' else ['arp', '-an']
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=8,
+                             check=False)
+        if res.returncode == 0:
+            return parse_arp_command(res.stdout or '')
+        print(f'[arp] {cmd[0]} keluar {res.returncode}; tabel ARP dianggap kosong',
+              file=sys.stderr)
+    except Exception as e:
+        print(f'[arp] gagal menjalankan {cmd[0]} ({e}); tabel ARP dianggap kosong',
+              file=sys.stderr)
+    return {}
 
 
 # ------------------------------------------------------------------------ sapuan
@@ -192,30 +255,130 @@ def send(url, token, payload, timeout=60):
         return 0, str(e)
 
 
+def load_config_file(path):
+    """Baca config JSON agen; lempar ValueError bila isi bukan objek."""
+    with open(path, 'r', encoding='utf-8-sig') as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict):
+        raise ValueError('config harus berupa objek JSON')
+    return data
+
+
+def _as_list(value):
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return [str(v).strip() for v in value if str(v).strip()]
+    return [part.strip() for part in str(value).split(',') if part.strip()]
+
+
+def _as_int(value, default):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _as_float(value, default):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _first(*values):
+    for value in values:
+        if value is not None and str(value).strip() != '':
+            return value
+    return None
+
+
+def resolve_settings(args, cfg, env=None):
+    """Gabungkan CLI > environment > config > default jadi dict setelan."""
+    env = os.environ if env is None else env
+    cfg = cfg or {}
+
+    def pick(attr, env_key, cfg_key, default):
+        value = _first(getattr(args, attr, None),
+                       env.get(env_key), cfg.get(cfg_key))
+        return default if value is None else value
+
+    branch = str(pick('branch', 'IT_BRANCH', 'branch', 'SBY')).strip().upper()
+    subnets = _as_list(pick('subnets', 'IT_DISCOVERY_SUBNETS', 'subnets',
+                            DEFAULT_SUBNETS))
+    port_values = _as_list(pick('ports', 'IT_DISCOVERY_PORTS', 'ports',
+                                DEFAULT_PORTS))
+    ports = []
+    for value in port_values:
+        if str(value).isdigit():
+            port = int(value)
+            if 1 <= port <= 65535:
+                ports.append(port)
+    if not ports:
+        ports = list(DEFAULT_PORTS)
+    timeout = _as_float(pick('timeout', 'IT_DISCOVERY_TIMEOUT', 'timeout', 0.35), 0.35)
+    workers = max(1, _as_int(pick('workers', 'IT_DISCOVERY_WORKERS', 'workers', 96), 96))
+    url = str(pick('url', 'IT_API_URL', 'url',
+                   cfg.get('api_url') or 'http://127.0.0.1:5001')).strip()
+    token = str(pick('token', 'IT_DISCOVERY_TOKEN', 'token', '')).strip()
+    return {
+        'branch': branch,
+        'subnets': subnets,
+        'ports': ports,
+        'timeout': timeout,
+        'workers': workers,
+        'url': url,
+        'token': token,
+        'mikrotik_host': str(pick('mikrotik_host', 'MIKROTIK_HOST',
+                                  'mikrotik_host', '')).strip(),
+        'mikrotik_user': str(pick('mikrotik_user', 'MIKROTIK_USER',
+                                  'mikrotik_user', '')).strip(),
+        'mikrotik_password': str(pick('mikrotik_pass', 'MIKROTIK_PASSWORD',
+                                      'mikrotik_password', '')),
+        'mikrotik_port': _as_int(pick('mikrotik_port', 'MIKROTIK_PORT',
+                                      'mikrotik_port', 8728), 8728),
+    }
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='Agen penemuan Inventaris IT (host NAS)')
-    ap.add_argument('--branch', default=os.environ.get('IT_BRANCH', 'SBY'),
-                    help='kode cabang (SBY, BDG, ...) — default SBY')
-    ap.add_argument('--subnets', default=os.environ.get(
-        'IT_DISCOVERY_SUBNETS', '192.168.2.0/24'),
-        help='daftar CIDR dipisah koma')
-    ap.add_argument('--ports', default=','.join(str(p) for p in DEFAULT_PORTS),
-                    help='port TCP yang diprobe (dipisah koma)')
-    ap.add_argument('--timeout', type=float, default=0.35, help='timeout per port (detik)')
-    ap.add_argument('--workers', type=int, default=96, help='thread paralel')
-    ap.add_argument('--url', default=os.environ.get('IT_API_URL', 'http://127.0.0.1:5001'),
-                    help='basis URL aplikasi')
-    ap.add_argument('--token', default=os.environ.get('IT_DISCOVERY_TOKEN', ''),
-                    help='token agen (env IT_DISCOVERY_TOKEN)')
-    ap.add_argument('--mikrotik-host', default=os.environ.get('MIKROTIK_HOST', ''))
-    ap.add_argument('--mikrotik-user', default=os.environ.get('MIKROTIK_USER', ''))
-    ap.add_argument('--mikrotik-pass', default=os.environ.get('MIKROTIK_PASSWORD', ''))
-    ap.add_argument('--mikrotik-port', type=int, default=8728)
-    ap.add_argument('--dry-run', action='store_true', help='jangan kirim, cetak JSON')
+    ap = argparse.ArgumentParser(
+        description='Agen penemuan Inventaris IT (host Linux/Windows cabang)')
+    ap.add_argument('--config', default=None,
+                    help='berkas config JSON (atau env IT_DISCOVERY_CONFIG)')
+    ap.add_argument('--branch', default=None,
+                    help='kode cabang (SBY, BDG, ...) — env IT_BRANCH')
+    ap.add_argument('--subnets', default=None,
+                    help='daftar CIDR dipisah koma — env IT_DISCOVERY_SUBNETS')
+    ap.add_argument('--ports', default=None,
+                    help='port TCP dipisah koma — env IT_DISCOVERY_PORTS')
+    ap.add_argument('--timeout', type=float, default=None,
+                    help='timeout per port (detik) — env IT_DISCOVERY_TIMEOUT')
+    ap.add_argument('--workers', type=int, default=None,
+                    help='thread paralel — env IT_DISCOVERY_WORKERS')
+    ap.add_argument('--url', default=None,
+                    help='basis URL aplikasi — env IT_API_URL')
+    ap.add_argument('--token', default=None,
+                    help='token agen — env IT_DISCOVERY_TOKEN')
+    ap.add_argument('--mikrotik-host', default=None, help='host RouterOS')
+    ap.add_argument('--mikrotik-user', default=None, help='user RouterOS')
+    ap.add_argument('--mikrotik-pass', default=None, help='password RouterOS')
+    ap.add_argument('--mikrotik-port', type=int, default=None,
+                    help='port API RouterOS (default 8728)')
+    ap.add_argument('--dry-run', action='store_true',
+                    help='jangan kirim, cetak JSON')
     args = ap.parse_args(argv)
 
-    subnets = [s.strip() for s in str(args.subnets).split(',') if s.strip()]
-    ports = [int(p) for p in str(args.ports).split(',') if p.strip().isdigit()]
+    cfg_path = args.config or os.environ.get('IT_DISCOVERY_CONFIG')
+    cfg = {}
+    if cfg_path:
+        try:
+            cfg = load_config_file(cfg_path)
+        except Exception as e:
+            print(f'[error] gagal membaca config {cfg_path}: {e}', file=sys.stderr)
+            return 2
+    settings = resolve_settings(args, cfg)
+    subnets = settings['subnets']
+    ports = settings['ports']
     started = time.time()
 
     ips = []
@@ -224,9 +387,18 @@ def main(argv=None):
             ips.extend(expand_cidr(cidr))
         except ValueError as e:
             print(f'[skip] {cidr}: {e}', file=sys.stderr)
-    print(f'[scan] {len(ips)} IP pada {", ".join(subnets)} — {len(ports)} port/thread pool {args.workers}')
+    if len(ips) > MAX_TARGETS:
+        print(f'[error] target {len(ips)} IP melebihi batas {MAX_TARGETS} target '
+              f'per sapuan — persempit --subnets', file=sys.stderr)
+        return 2
+    if not settings['token'] and not args.dry_run:
+        print('[error] token kosong — set IT_DISCOVERY_TOKEN, --token, '
+              'atau token di config', file=sys.stderr)
+        return 2
+    print(f'[scan] {len(ips)} IP pada {", ".join(subnets)} — {len(ports)} port '
+          f'thread pool {settings["workers"]}')
 
-    alive = sweep(ips, ports, args.timeout, args.workers)
+    alive = sweep(ips, ports, settings['timeout'], settings['workers'])
     arp = read_arp_table()
     devices = {}
     for ip, open_ports in alive.items():
@@ -242,9 +414,11 @@ def main(argv=None):
             devices[mac] = {'ip': ip, 'mac': mac, 'hostname': reverse_name(ip),
                             'ports': [], 'vendor': '', 'source': 'arp-only'}
 
-    if args.mikrotik_host and args.mikrotik_user:
-        leases = mikrotik_leases(args.mikrotik_host, args.mikrotik_user,
-                                 args.mikrotik_pass, args.mikrotik_port)
+    if settings['mikrotik_host'] and settings['mikrotik_user']:
+        leases = mikrotik_leases(settings['mikrotik_host'],
+                                 settings['mikrotik_user'],
+                                 settings['mikrotik_password'],
+                                 settings['mikrotik_port'])
         print(f'[mikrotik] {len(leases)} lease/ARP dari router')
         for lease in leases:
             key = lease['mac']
@@ -261,8 +435,8 @@ def main(argv=None):
                 }
 
     payload = {
-        'branch_code': args.branch,
-        'method': 'mixed' if args.mikrotik_host else 'sweep',
+        'branch_code': settings['branch'],
+        'method': 'mixed' if settings['mikrotik_host'] else 'sweep',
         'subnets': subnets,
         'devices': list(devices.values()),
     }
@@ -273,11 +447,7 @@ def main(argv=None):
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
 
-    if not args.token:
-        print('[error] token kosong — set IT_DISCOVERY_TOKEN atau pakai --token',
-              file=sys.stderr)
-        return 2
-    status, body = send(args.url, args.token, payload)
+    status, body = send(settings['url'], settings['token'], payload)
     print(f'[kirim] HTTP {status}: {body[:400]}')
     return 0 if 200 <= status < 300 else 1
 

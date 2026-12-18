@@ -114,6 +114,19 @@ def _is_admin():
     return (session.get('user_role') or '') == 'admin'
 
 
+def _discovery_server_branch():
+    return (os.environ.get('IT_DISCOVERY_SERVER_BRANCH') or 'SBY').strip().upper()
+
+
+def _discovery_server_subnets():
+    raw = os.environ.get('IT_DISCOVERY_SUBNETS') or '192.168.2.0/23'
+    return [s.strip() for s in str(raw).split(',') if s.strip()]
+
+
+def _discovery_scan_allowed(branch):
+    return str(branch or '').strip().upper() == _discovery_server_branch()
+
+
 def _jsonable(value):
     if isinstance(value, (datetime, date)):
         return value.strftime('%Y-%m-%d %H:%M:%S') if isinstance(value, datetime) else value.isoformat()
@@ -659,6 +672,10 @@ def register_it_asset_routes(app):
             'statuses': IT_STATUSES,
             'conditions': IT_CONDITIONS,
             'branch': _branch(),
+            'server_scan': {
+                'allowed': _discovery_scan_allowed(_branch()),
+                'server_branch': _discovery_server_branch(),
+            },
         })
 
     # --------------------------------------------------------------- ringkasan
@@ -1139,15 +1156,24 @@ def register_it_asset_routes(app):
     @app.route('/api/it/discovery/scan', methods=['POST'])
     @role_required(ALLOWED)
     def api_it_scan():
-        """Mulai sapuan TCP dari server (tanpa MAC; agen host menambah ARP)."""
+        """Mulai sapuan TCP dari server lokal (tanpa MAC; agen host menambah ARP).
+
+        Hanya untuk cabang tempat server berada (`IT_DISCOVERY_SERVER_BRANCH`,
+        default SBY) dan subnet dari `IT_DISCOVERY_SUBNETS`. Cabang lain wajib
+        memakai agen discovery di PC cabang agar tidak salah subnet/cabang.
+        """
+        branch = _branch()
+        if not _discovery_scan_allowed(branch):
+            return jsonify({
+                'status': 'error',
+                'msg': (f'Sapuan server hanya untuk cabang {_discovery_server_branch()}. '
+                        f'Cabang {branch} memakai agen discovery di PC cabang '
+                        f'(scripts/it_discovery_agent.py + installer).'),
+            }), 409
         if not _SCAN_LOCK.acquire(blocking=False):
             return jsonify({'status': 'error', 'msg': 'Sapuan lain sedang berjalan'}), 409
         try:
-            data = request.get_json(silent=True) or {}
-            subnets = data.get('subnets') or os.environ.get(
-                'IT_DISCOVERY_SUBNETS', '192.168.2.0/23').split(',')
-            subnets = [s.strip() for s in subnets if str(s).strip()]
-            branch = _branch()
+            subnets = _discovery_server_subnets()
             conn = get_db_connection()
             cur = conn.cursor()
             cur.execute("INSERT INTO it_discovery_runs (branch_code, method, subnet, started_at, status, actor) "
