@@ -152,7 +152,7 @@ describe('TranscoderView — daftar job & hasil', () => {
     await flushPromises()
     expect(w.findAll('.job').length).toBe(2)
 
-    const doneTab = w.findAll('.tab').find(t => t.text() === 'Selesai')
+    const doneTab = w.findAll('[role="tab"]').find(t => t.text() === 'Selesai')
     await doneTab.trigger('click')
     expect(w.findAll('.job').length).toBe(1)
     expect(w.text()).toContain('tc000001')
