@@ -98,12 +98,12 @@ set -a; . ./.env.staging; set +a
 bash scripts/staging_sync.sh
 
 # 4. Nyalakan web dengan image kandidat
-WEB_IMAGE=bpf-workhub-web:v2.148.0 \
+WEB_IMAGE=bpf-workhub-web:v2.152.0 \
   docker compose -p bpf-workhub-staging --env-file .env.staging \
   -f docker-compose.staging.yml up -d web
 
 # 5. Smoke (cocokkan dengan tag kandidat)
-EXPECTED_VERSION=v2.148.0 bash scripts/staging_smoke.sh
+EXPECTED_VERSION=v2.152.0 bash scripts/staging_smoke.sh
 ```
 
 `staging_smoke.sh` lulus hanya bila `status=ok` (DB sehat, deploy tidak
@@ -118,18 +118,18 @@ kegagalan dicetak dalam satu baris, lalu `SMOKE OK — running_version <versi>`.
 ## Alur rilis (wajib berurutan)
 
 1. **Build kandidat sekali** di NAS:
-   `docker build -t bpf-workhub-web:v2.148.0 .`, lalu pastikan tidak ada
+   `docker build -t bpf-workhub-web:v2.152.0 .`, lalu pastikan tidak ada
    `.env.staging` yang ikut ke image:
-   `docker run --rm --entrypoint ls bpf-workhub-web:v2.148.0 -a /app/.env.staging`
+   `docker run --rm --entrypoint ls bpf-workhub-web:v2.152.0 -a /app/.env.staging`
    → harus `No such file or directory`.
-2. **Uji di staging** dengan tag kandidat (`WEB_IMAGE=bpf-workhub-web:v2.148.0`),
+2. **Uji di staging** dengan tag kandidat (`WEB_IMAGE=bpf-workhub-web:v2.152.0`),
    setelah `staging_sync.sh`.
-3. **Smoke + uji manual**: `EXPECTED_VERSION=v2.148.0 bash scripts/staging_smoke.sh`,
+3. **Smoke + uji manual**: `EXPECTED_VERSION=v2.152.0 bash scripts/staging_smoke.sh`,
    login (termasuk akun MFA), buka halaman yang berubah, lakukan satu aksi tulis
    per modul, cek tidak ada galat konsol.
 4. **Tag rollback produksi**:
-   `docker tag bpf-workhub-web:latest bpf-workhub-web:pre-v2.148.0`.
-5. **Promosikan image yang sama**: `docker tag bpf-workhub-web:v2.148.0
+   `docker tag bpf-workhub-web:latest bpf-workhub-web:pre-v2.152.0`.
+5. **Promosikan image yang sama**: `docker tag bpf-workhub-web:v2.152.0
    bpf-workhub-web:latest`, lalu di repo produksi
    `docker compose up -d web` (tanpa `build`).
 6. **Health + stamp produksi**:

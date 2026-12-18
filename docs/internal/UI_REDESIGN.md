@@ -290,3 +290,36 @@ Audit kode + `impeccable detect` atas `frontend/src` menemukan:
 
 Langkah berikutnya tetap sesuai bagian 5: batch 3 → 4 → 5 dengan persetujuan
 per batch; audit ini tidak mengubah API, izin, atau data.
+
+## 13. Hasil Batch 3 (18 Desember 2026)
+
+- **Rilis:** v2.152.0 (Batch 3: inventaris IT & utilitas); staging lulus
+  sebelum promosi produksi.
+- **Cakupan:** lima halaman — News Scraper (`ItEfView`), Inventaris IT
+  (`ItInventoryView`), Detail Aset (`ItAssetDetailView`), Scan Aset
+  (`ItScanView`), dan Transcoder (`TranscoderView`). Tanpa perubahan API,
+  izin, atau data.
+- **Komponen:** kelima halaman memakai `PageHeader`, `TabsNav` (`role=tab` +
+  panel `role=tabpanel`), `SectionCard`, `StatCard`, `FilterBar`,
+  `DataTable` (caption + `th[scope=col]` + slot `header-<key>`),
+  `StatusBadge`, `Modal`, `ConfirmDialog`, `EmptyState`/`LoadingState`/
+  `ErrorState`, dan `Icon`. `utils/itAssets.js` memetakan kategori/kondisi
+  ke nama ikon registri dan tone badge, sehingga emoji dari `/api/it/meta`
+  tidak lagi tampil.
+- **Kebersihan UI:** deklarasi lokal `.card`/`.btn`/`.badge`/`.tab`/
+  `.stat-card` dihapus dari kelima view; emoji dihapus; tombol ikon
+  ber-`aria-label` + `title`; `alert()`/`confirm()`/`prompt()` native
+  diganti `ConfirmDialog` atau pesan inline.
+- **Artefak visual** (`docs/internal/ui/batch3/`): `before-*` dan `after-*`
+  untuk 6 tangkapan (news-scraper, inventaris, inventaris-aset, aset-detail,
+  scan, transcoder) × 1440/768/390 × terang/gelap = 72 PNG.
+- **Verifikasi:** 809 tes Vitest lulus (97 berkas) dengan `node_modules`
+  bersih, `npm run lint` bersih, `npm run build` sukses, 13 tes Playwright
+  Batch 3 lulus (tanpa gulir horizontal, dark mode aktif, label aksesibel,
+  konten tanpa emoji).
+- **Catatan audit §12:** definisi lokal `.card`/`.btn` di ItEfView dan
+  TranscoderView sudah hilang; OvertimeView, FirstWorkView,
+  RecruitmentCasesView, GaDashboard, DriverView, dan PdfKitView/MfaView
+  tetap menjadi pekerjaan Batch 4–5.
+- **Batch berikutnya:** pipeline rekrutmen (batch 4), lalu HR/keuangan/status
+  (batch 5), dengan persetujuan per batch.

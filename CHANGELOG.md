@@ -7,6 +7,31 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.152.0 — 18 Desember 2026 (Batch 3 UI: inventaris IT & utilitas)
+
+- **Cakupan:** lima halaman IT/utilitas dirapikan ke bahasa visual Batch 1–2
+  tanpa perubahan API, izin, atau data — News Scraper (`ItEfView`), Inventaris
+  IT (`ItInventoryView`), Detail Aset (`ItAssetDetailView`), Scan Aset
+  (`ItScanView`), dan Transcoder (`TranscoderView`).
+- **Komponen:** kelima halaman memakai `PageHeader`, `TabsNav`, `SectionCard`,
+  `StatCard`, `FilterBar`, `DataTable`, `StatusBadge`, `Modal`,
+  `ConfirmDialog`, `EmptyState`/`LoadingState`/`ErrorState`, dan `Icon`.
+  `DataTable` mendapat slot `header-<key>` untuk kontrol select-all di kolom
+  tabel; `utils/itAssets.js` memetakan kategori/kondisi ke nama ikon registri
+  dan tone badge (`categoryIcon`, `statusTone`, `condTone`).
+- **Aksesibilitas & kebersihan UI:** deklarasi lokal `.card`/`.btn`/`.badge`/
+  `.tab`/`.stat-card` dihapus, emoji diganti ikon registri (termasuk ikon dari
+  `/api/it/meta`), tombol ikon ber-`aria-label` + `title`, tab memakai
+  `role=tablist` + panel `role=tabpanel`, tabel ber-caption dan `scope="col"`,
+  serta konfirmasi memakai `ConfirmDialog` (tanpa `confirm`/`prompt` native).
+- **Tes:** tes Vitest baru untuk Inventaris IT, Detail Aset, dan Scan Aset;
+  tes News Scraper/Transcoder diperbarui mengikuti label aksesibel; suite
+  penuh 809 tes lulus (97 berkas) dengan `node_modules` bersih, lint dan build
+  bersih. Playwright Batch 3: 13 tes lulus (6 halaman × 1440/768/390 ×
+  terang/gelap, 72 PNG `before`/`after` di `docs/internal/ui/batch3/`).
+
+---
+
 ## v2.151.0 — 17 Desember 2026 (Pengerasan P0–P3: backup, NIK, signed URL, SSRF)
 
 - **Backup terenkripsi GPG**: seluruh dump database dan arsip uploads
