@@ -350,10 +350,16 @@ async function downloadTargetsCsv() {
     flash('Gagal mengunduh daftar target: ' + e.message, 'error')
   }
 }
+function currentAppBaseUrl() {
+  const origin = window.location.origin || 'https://nasbpfsby.duckdns.org'
+  const match = (window.location.pathname || '').match(/^(.*?)\/app(?:\/|$)/)
+  return origin + (match ? match[1] : '/workhub')
+}
+const publicBaseUrl = currentAppBaseUrl()
 const deployCommand = computed(() => [
   '.\\deploy_it_agent.ps1',
   '-Targets .\\target_agen_it_' + (meta.value.branch || 'SBY') + '.csv',
-  '-ApiUrl ' + (window.location.origin || 'https://nasbpfsby.duckdns.org:5000'),
+  '-ApiUrl ' + publicBaseUrl,
   '-Branch ' + (meta.value.branch || 'SBY'),
   '-MaxHosts 25 -DryRun',
 ].join(' '))
@@ -797,11 +803,11 @@ onMounted(async () => {
           </p>
           <p class="tiny" style="margin:0 0 4px;">
             <strong>Linux:</strong>
-            <code>sudo bash scripts/install_it_discovery_agent.sh --branch {{ meta.branch || 'KODE' }} --subnets &lt;CIDR&gt; --url &lt;URL aplikasi&gt; --token-file &lt;berkas token&gt;</code>
+            <code>sudo bash scripts/install_it_discovery_agent.sh --branch {{ meta.branch || 'KODE' }} --subnets &lt;CIDR&gt; --url {{ publicBaseUrl }} --token-file &lt;berkas token&gt;</code>
           </p>
           <p class="tiny" style="margin:0 0 4px;">
             <strong>Windows:</strong>
-            <code>.\install_it_discovery_agent.ps1 -Branch {{ meta.branch || 'KODE' }} -Subnets &lt;CIDR&gt; -ApiUrl &lt;URL aplikasi&gt; -TokenFile &lt;berkas token&gt;</code>
+            <code>.\install_it_discovery_agent.ps1 -Branch {{ meta.branch || 'KODE' }} -Subnets &lt;CIDR&gt; -ApiUrl {{ publicBaseUrl }} -TokenFile &lt;berkas token&gt;</code>
           </p>
           <p class="muted tiny" style="margin:8px 0 0;">
             Jika installer menulis <strong>Python 3 tidak terdeteksi</strong>, pasang Python 3.8 atau

@@ -261,6 +261,8 @@ describe('ItInventoryView — tab Jaringan & stok opname', () => {
     expect(panel.text()).toContain('install_it_discovery_agent.ps1')
     expect(panel.text()).toContain('Python 3')
     expect(panel.text()).toContain('--dry-run')
+    expect(panel.text()).toContain('/workhub')
+    expect(panel.text()).not.toContain(':5000')
     expect(w.findAll('[data-icon-missing]')).toHaveLength(0)
   })
 

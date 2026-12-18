@@ -36,7 +36,8 @@ PC Linux/Windows cabang (LAN cabang)
 
 - Python 3.8 atau lebih baru di host/PC yang menjalankan agen.
 - Host/PC berada di LAN cabang yang sama dengan perangkat yang dipindai dan
-  dapat menjangkau URL BPF WorkHub (HTTPS, biasanya port 8446).
+  dapat menjangkau BPF WorkHub di `https://nasbpfsby.duckdns.org/workhub`
+  (HTTPS port 443, path `/workhub`).
 - Token `IT_DISCOVERY_TOKEN` dari `.env` aplikasi, disimpan di berkas mode 600
   (Linux) atau ACL SYSTEM/Administrators (Windows).
 - Satu kali sapuan dibatasi **1024 target IP** (`MAX_TARGETS`). Subnet lebih
@@ -51,7 +52,7 @@ printf '%s' '<IT_DISCOVERY_TOKEN>' > /root/.it-discovery-token
 chmod 600 /root/.it-discovery-token
 sudo bash scripts/install_it_discovery_agent.sh \
   --branch BDG --subnets 192.168.10.0/24 \
-  --url https://<host-aplikasi>:8446 \
+  --url https://nasbpfsby.duckdns.org/workhub \
   --token-file /root/.it-discovery-token
 ```
 
@@ -78,7 +79,7 @@ Jalankan PowerShell **sebagai Administrator** dari folder yang berisi
 ```powershell
 printf '%s' '<IT_DISCOVERY_TOKEN>' | Set-Content -NoNewline .\token.txt
 .\install_it_discovery_agent.ps1 -Branch BDG -Subnets 192.168.10.0/24 `
-  -ApiUrl https://<host-aplikasi>:8446 -TokenFile .\token.txt
+  -ApiUrl https://nasbpfsby.duckdns.org/workhub -TokenFile .\token.txt
 Remove-Item .\token.txt
 ```
 
@@ -108,7 +109,7 @@ Berkas JSON (`--config` atau env `IT_DISCOVERY_CONFIG`):
 {
   "branch": "BDG",
   "subnets": ["192.168.10.0/24"],
-  "url": "https://<host-aplikasi>:8446",
+  "url": "https://nasbpfsby.duckdns.org/workhub",
   "token": "<IT_DISCOVERY_TOKEN>",
   "workers": 96,
   "timeout": 0.35,
@@ -179,7 +180,8 @@ Lalu jalankan ulang `install_it_discovery_agent.sh`. RHEL/Fedora:
      `C:\ProgramData\BPFWorkHub\Discovery\agent.log`.
 2. Jalankan `--dry-run` dengan config yang sama; pastikan JSON payload berisi
    `branch_code` yang benar dan `devices`.
-3. Pastikan `url` dapat dijangkau dari PC cabang (firewall/port 8446/DNS).
+3. Pastikan `url` dapat dijangkau dari PC cabang (HTTPS port 443, path
+   `/workhub`, DNS). `url` harus memuat path `/workhub`, bukan hanya domain.
    Uji dari PC cabang, bukan dari NAS.
 4. Pastikan token di config sama dengan `IT_DISCOVERY_TOKEN` aplikasi. HTTP
    401 pada log berarti token salah/kosong.

@@ -15,7 +15,7 @@ SERVICE_NAME="bpf-workhub-it-discovery"
 usage() {
   cat <<'EOF'
 Pemakaian: sudo bash install_it_discovery_agent.sh \
-  --branch BDG --subnets 192.168.10.0/24 --url https://bpf.example.id \
+  --branch BDG --subnets 192.168.10.0/24 --url https://bpf.example.id/workhub \
   (--token-file /path/token.txt | --token TOKEN | env IT_DISCOVERY_TOKEN)
 
 Opsi:

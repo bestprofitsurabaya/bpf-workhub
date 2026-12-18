@@ -9,7 +9,7 @@
 
 .EXAMPLE
   .\install_it_discovery_agent.ps1 -Branch BDG -Subnets 192.168.10.0/24 `
-      -ApiUrl https://bpf.example.id -TokenFile .\token.txt
+      -ApiUrl https://bpf.example.id/workhub -TokenFile .\token.txt
 #>
 [CmdletBinding()]
 param(
