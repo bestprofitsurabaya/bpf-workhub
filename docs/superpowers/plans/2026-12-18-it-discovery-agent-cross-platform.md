@@ -55,7 +55,7 @@
 **Interfaces:**
 - Produces: `normalize_mac(raw: str) -> str`, `parse_proc_arp(text: str) -> dict[str, str]`, `parse_arp_command(text: str) -> dict[str, str]`, `read_arp_table() -> dict[str, str]`.
 
-- [ ] **Step 1: Tulis tes parser yang gagal**
+- [x] **Step 1: Tulis tes parser yang gagal**
 
 `tests/test_it_discovery.py`:
 
@@ -98,12 +98,12 @@ def test_normalize_mac():
     assert normalize_mac('bukan-mac') == ''
 ```
 
-- [ ] **Step 2: Jalankan tes, pastikan gagal**
+- [x] **Step 2: Jalankan tes, pastikan gagal**
 
 Run: `cd /home/it-ef/bpf-workhub && python3 -m pytest tests/test_it_discovery.py -q`
 Expected: FAIL — fungsi belum ada / parser belum lintas OS.
 
-- [ ] **Step 3: Implementasikan parser + fallback `read_arp_table`**
+- [x] **Step 3: Implementasikan parser + fallback `read_arp_table`**
 
 Ganti `read_arp_table` di `scripts/it_discovery_agent.py` dengan:
 - `normalize_mac`: uppercase, ubah `-`→`:`, validasi 6 oktet hex, tolak nol/broadcast/multicast (oktet pertama ganjil).
@@ -111,12 +111,12 @@ Ganti `read_arp_table` di `scripts/it_discovery_agent.py` dengan:
 - `parse_arp_command`: regex Windows `^\s*(IP)\s+(MAC)\b` dan regex Unix `\((IP)\)\s+at\s+(MAC)`, pakai `normalize_mac`.
 - `read_arp_table`: coba buka `/proc/net/arp` lalu `parse_proc_arp`; bila OSError jalankan `subprocess.run(['arp','-a'] if os.name == 'nt' else ['arp','-an'], capture_output=True, text=True, timeout=5)` lalu `parse_arp_command`; semua kegagalan dicetak warning dan return `{}`.
 
-- [ ] **Step 4: Jalankan tes, pastikan lulus**
+- [x] **Step 4: Jalankan tes, pastikan lulus**
 
 Run: `python3 -m pytest tests/test_it_discovery.py -q`
 Expected: PASS (4 tes parser).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/it_discovery_agent.py tests/test_it_discovery.py
@@ -135,7 +135,7 @@ git commit -m "feat(it-discovery): parser ARP lintas Linux dan Windows"
 - Produces: `MAX_TARGETS = 1024`, `load_config_file(path: str) -> dict`, `resolve_settings(args, cfg: dict, env=None) -> dict`.
 - `resolve_settings` returns keys: `branch, subnets (list[str]), ports (list[int]), timeout (float), workers (int), url (str), token (str), mikrotik_host, mikrotik_user, mikrotik_password (str), mikrotik_port (int)`.
 
-- [ ] **Step 1: Tulis tes config & batas**
+- [x] **Step 1: Tulis tes config & batas**
 
 Tambahkan ke `tests/test_it_discovery.py`:
 
@@ -176,12 +176,12 @@ def test_batas_target_dan_token_kosong(capsys, monkeypatch):
     assert MAX_TARGETS == 1024
 ```
 
-- [ ] **Step 2: Jalankan tes, pastikan gagal**
+- [x] **Step 2: Jalankan tes, pastikan gagal**
 
 Run: `python3 -m pytest tests/test_it_discovery.py -q`
 Expected: FAIL — `load_config_file`/`resolve_settings` belum ada.
 
-- [ ] **Step 3: Implementasikan config & batas**
+- [x] **Step 3: Implementasikan config & batas**
 
 Di `scripts/it_discovery_agent.py`:
 - Tambah `--config` (default `None`), semua argumen lain default `None` agar precedence bisa diterapkan; pertahankan `--dry-run`.
@@ -190,14 +190,14 @@ Di `scripts/it_discovery_agent.py`:
 - Di `main`: muat config dari `--config` atau env `IT_DISCOVERY_CONFIG`; panggil `resolve_settings`; setelah `expand_cidr` cek `len(ips) > MAX_TARGETS` → print error ke stderr dan `return 2`; token kosong → pesan error + `return 2`.
 - Update docstring: bisa dijalankan di host Linux atau Windows cabang; contoh `--config`; sebut installer.
 
-- [ ] **Step 4: Verifikasi tes + dry-run loopback**
+- [x] **Step 4: Verifikasi tes + dry-run loopback**
 
 Run: `python3 -m pytest tests/test_it_discovery.py -q`
 Expected: PASS (semua tes Task 1–2).
 Run: `python3 scripts/it_discovery_agent.py --dry-run --subnets 127.0.0.1/32 --ports 1 --timeout 0.05 --branch SBY`
 Expected: JSON payload valid dengan `"branch_code": "SBY"`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add scripts/it_discovery_agent.py tests/test_it_discovery.py
@@ -218,7 +218,7 @@ git commit -m "feat(it-discovery): config JSON dan batas target agen"
 - `/api/it/meta` menambah `server_scan: {allowed: bool, server_branch: str}`.
 - `POST /api/it/discovery/scan` mengembalikan 409 untuk cabang non-lokal dengan pesan berisi `agen`.
 
-- [ ] **Step 1: Tulis tes guard route**
+- [x] **Step 1: Tulis tes guard route**
 
 Tambahkan ke `tests/test_it_discovery.py`:
 
@@ -264,23 +264,23 @@ def test_meta_server_scan_bdg(it_app):
     assert data['server_scan'] == {'allowed': False, 'server_branch': 'SBY'}
 ```
 
-- [ ] **Step 2: Jalankan tes, pastikan gagal**
+- [x] **Step 2: Jalankan tes, pastikan gagal**
 
 Run: `python3 -m pytest tests/test_it_discovery.py -q`
 Expected: FAIL — helper/field belum ada; cabang BDG masih mendapat 202.
 
-- [ ] **Step 3: Implementasikan guard + env passthrough**
+- [x] **Step 3: Implementasikan guard + env passthrough**
 
 - `modules/routes_it_assets.py`: tambah tiga helper dekat `_branch`; di `api_it_meta` tambah `'server_scan': {...}`; di `api_it_scan` cek `_discovery_scan_allowed(branch)` sebelum lock dan kembalikan 409; ambil subnet hanya dari `_discovery_server_subnets()` (abaikan `subnets` dari body); docstring diperbarui.
 - `docker-compose.yml` & `docker-compose.staging.yml`: tambah `- IT_DISCOVERY_SERVER_BRANCH=${IT_DISCOVERY_SERVER_BRANCH:-SBY}` di environment web dekat `IT_DISCOVERY_SUBNETS`.
 - `.env.example`: tambah komentar `IT_DISCOVERY_TOKEN`, `IT_DISCOVERY_SERVER_BRANCH=SBY`, `IT_DISCOVERY_SUBNETS=192.168.2.0/23` tanpa nilai token asli.
 
-- [ ] **Step 4: Jalankan tes backend target**
+- [x] **Step 4: Jalankan tes backend target**
 
 Run: `python3 -m pytest tests/test_it_discovery.py tests/test_it_assets.py tests/test_it_agent_rollout.py -q`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add modules/routes_it_assets.py docker-compose.yml docker-compose.staging.yml .env.example tests/test_it_discovery.py
@@ -302,7 +302,7 @@ git commit -m "feat(it-discovery): batasi sapuan server ke cabang lokal"
 - Linux installer flags: `--branch`, `--subnets`, `--url`, `--token-file`/`--token`/env `IT_DISCOVERY_TOKEN`, `--install-dir`, `--run-as`.
 - Installer memasang agen dengan `--config <path>`; tidak mencetak token.
 
-- [ ] **Step 1: Tulis tes statis installer & docs**
+- [x] **Step 1: Tulis tes statis installer & docs**
 
 Tambahkan:
 
@@ -337,12 +337,12 @@ def test_docs_lintas_os_dan_troubleshooting():
         assert needle in text
 ```
 
-- [ ] **Step 2: Jalankan tes, pastikan gagal**
+- [x] **Step 2: Jalankan tes, pastikan gagal**
 
 Run: `python3 -m pytest tests/test_it_discovery.py -q`
 Expected: FAIL — berkas installer/dokumen belum ada.
 
-- [ ] **Step 3: Buat installer Windows**
+- [x] **Step 3: Buat installer Windows**
 
 `scripts/install_it_discovery_agent.ps1` (PowerShell 5.1):
 - Wajib Administrator; validasi `-Branch`, `-Subnets`, `-ApiUrl`, token dari `-Token`/`-TokenFile`/prompt tersembunyi.
@@ -352,7 +352,7 @@ Expected: FAIL — berkas installer/dokumen belum ada.
 - Daftarkan Scheduled Task harian `12:05` dan `20:05` sebagai SYSTEM memakai `Register-ScheduledTask`, fallback `schtasks` bila gagal; pakai `-TaskName`.
 - Ringkasan akhir: path, nama task, perintah cek `Get-ScheduledTask`, `--dry-run`, lokasi log.
 
-- [ ] **Step 4: Buat installer Linux + dokumentasi**
+- [x] **Step 4: Buat installer Linux + dokumentasi**
 
 `scripts/install_it_discovery_agent.sh`:
 - `set -euo pipefail`, parse flag, wajib root untuk install (kecuali validasi argumen), cek `python3` dan versi; bila tidak ada cetak instruksi `sudo apt update && sudo apt install -y python3` lalu keluar 2.
@@ -363,12 +363,12 @@ Expected: FAIL — berkas installer/dokumen belum ada.
   - **Agen tidak muncul di Riwayat Sapuan** (token/URL/cabang/subnet, outbound HTTPS 5000, log task/journal, jam/jadwal, uji dry-run, cek `GET /api/it/discovery/runs`).
   - **Tidak ada kandidat** (ARP kosong/beda VLAN/firewall/router isolation; opsi MikroTik).
 
-- [ ] **Step 5: Jalankan tes, pastikan lulus**
+- [x] **Step 5: Jalankan tes, pastikan lulus**
 
 Run: `python3 -m pytest tests/test_it_discovery.py -q` dan `bash -n scripts/install_it_discovery_agent.sh`
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add scripts/install_it_discovery_agent.ps1 scripts/install_it_discovery_agent.sh docs/internal/IT_DISCOVERY_AGENT.md tests/test_it_discovery.py
@@ -388,7 +388,7 @@ git commit -m "feat(it-discovery): installer Linux/Windows + panduan troubleshoo
 - `meta.server_scan = {allowed, server_branch}` dari backend; default `allowed=true` bila field tidak ada untuk kompatibilitas tes lama.
 - Tab `discovery`: tombol `Pindai Jaringan Sekarang` hanya jika allowed; bila false tampilkan blok `.discovery-agent-guide` berisi `install_it_discovery_agent.sh`, `install_it_discovery_agent.ps1`, `Python 3`, `--dry-run`, dan teks troubleshooting singkat.
 
-- [ ] **Step 1: Tulis tes UI yang gagal**
+- [x] **Step 1: Tulis tes UI yang gagal**
 
 Di `ItInventoryView.test.js`:
 - Tambah `server_scan: { allowed: true, server_branch: 'SBY' }` ke `META`.
@@ -417,22 +417,22 @@ it('cabang non-SBY tidak menampilkan tombol sapuan server dan menampilkan pandua
 
 Tambahkan juga assertion di tes discovery lama bahwa tombol `Pindai Jaringan Sekarang` ada untuk `META` SBY.
 
-- [ ] **Step 2: Jalankan tes, pastikan gagal**
+- [x] **Step 2: Jalankan tes, pastikan gagal**
 
 Run: `cd frontend && npx vitest run src/views/ItInventoryView.test.js`
 Expected: FAIL — cabang BDG masih menampilkan tombol.
 
-- [ ] **Step 3: Implementasikan UI + fixture**
+- [x] **Step 3: Implementasikan UI + fixture**
 
 - `ItInventoryView.vue`: computed `serverScanAllowed = computed(() => meta.value.server_scan?.allowed !== false)` dan `serverBranch = computed(() => meta.value.server_scan?.server_branch || 'SBY')`; ganti tombol di SectionCard Sapuan Jaringan dengan `v-if="serverScanAllowed"`; tambah blok panduan `v-else` (teks Bahasa Indonesia, perintah Linux & Windows dengan `<code>`, langkah singkat jika Python tidak terdeteksi, ajakan cek Riwayat Sapuan / log).
 - `frontend/e2e/fixtures/batch3.ts`: tambah `server_scan: { allowed: true, server_branch: 'SBY' }` ke `IT_META`.
 
-- [ ] **Step 4: Jalankan tes, pastikan lulus**
+- [x] **Step 4: Jalankan tes, pastikan lulus**
 
 Run: `cd frontend && npx vitest run src/views/ItInventoryView.test.js src/views/ItAssetDetailView.test.js src/views/ItScanView.test.js src/views/ItEfView.test.js src/views/TranscoderView.test.js src/components/DataTable.test.js`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add frontend/src/views/ItInventoryView.vue frontend/src/views/ItInventoryView.test.js frontend/e2e/fixtures/batch3.ts
@@ -445,18 +445,18 @@ git commit -m "feat(it): panduan agen discovery untuk cabang non-lokal"
 
 **Files:** tidak ada berkas baru.
 
-- [ ] **Step 1: Tes backend target + suite terkait**
+- [x] **Step 1: Tes backend target + suite terkait**
 
 Run: `python3 -m pytest tests/test_it_discovery.py tests/test_it_assets.py tests/test_it_agent_rollout.py -q`
 Expected: PASS.
 
-- [ ] **Step 2: Tes frontend target + lint + build**
+- [x] **Step 2: Tes frontend target + lint + build**
 
 Run: `cd frontend && npx vitest run src/views/ItInventoryView.test.js src/views/ItAssetDetailView.test.js src/views/ItScanView.test.js src/views/ItEfView.test.js src/views/TranscoderView.test.js src/components/DataTable.test.js`
 Run: `npm run lint && npm run build`
 Expected: PASS, lint bersih, build sukses.
 
-- [ ] **Step 3: Uji agen Linux nyata (aman)**
+- [x] **Step 3: Uji agen Linux nyata (aman)**
 
 Run:
 ```bash
@@ -465,7 +465,7 @@ python3 scripts/it_discovery_agent.py --config /tmp/it-discovery-test.json --dry
 dengan config sementara subnet `127.0.0.1/32`, port `1`, timeout kecil, branch `SBY`; pastikan JSON payload benar dan tidak ada error.
 Run: `python3 -m pytest tests/test_it_discovery.py -q`
 
-- [ ] **Step 4: Staging smoke (bila rilis kandidat)**
+- [x] **Step 4: Staging smoke (bila rilis kandidat)**
 
 Bila perubahan akan dirilis: build image kandidat, staging smoke `EXPECTED_VERSION=...`, cek endpoint meta & UI tab Jaringan. Jangan menyentuh produksi tanpa persetujuan.
 Checklist manual Windows (dijalankan di PC cabang):
@@ -473,6 +473,6 @@ Checklist manual Windows (dijalankan di PC cabang):
 2. Setelah pasang Python: `py -3 --version` jalan; installer membuat task; jalankan `schtasks /Run /TN BPFWorkHub-IT-Discovery`; cek log `C:\ProgramData\BPFWorkHub\Discovery\agent.log`.
 3. Di aplikasi: Riwayat Sapuan bertambah untuk cabang yang benar; kandidat muncul.
 
-- [ ] **Step 5: Commit (bila ada perbaikan dari verifikasi) dan laporkan hasil**
+- [x] **Step 5: Commit (bila ada perbaikan dari verifikasi) dan laporkan hasil**
 
 Laporkan hasil tes nyata + checklist Windows yang belum bisa dijalankan dari perangkat ini.
