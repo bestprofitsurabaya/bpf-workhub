@@ -82,6 +82,24 @@ describe('DataTable', () => {
     expect(w.find('table').classes()).toEqual(['tbl', 'tbl-logs', 'tbl-stick'])
   })
 
+  it('merender slot header-<key> di dalam th ber-scope col', () => {
+    const w = mount(DataTable, {
+      props: {
+        columns: [{ key: 'select', label: 'Pilih' }, ...COLUMNS],
+        rows: ROWS,
+      },
+      slots: {
+        'header-select': '<input type="checkbox" aria-label="Pilih semua" />',
+      },
+    })
+    const first = w.findAll('thead th')[0]
+    expect(first.attributes('scope')).toBe('col')
+    expect(first.find('input[aria-label="Pilih semua"]').exists()).toBe(true)
+    expect(first.text()).toBe('')
+    // kolom tanpa slot tetap memakai label kolom
+    expect(w.findAll('thead th')[1].text()).toBe('Nama')
+  })
+
   it('merender slot table-footer di dalam tfoot', () => {
     const w = mount(DataTable, {
       props: { columns: COLUMNS, rows: ROWS },

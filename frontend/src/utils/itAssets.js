@@ -19,6 +19,28 @@ export const CATEGORY_LABEL = {
   other: 'Lainnya',
 }
 
+// Nama ikon dari registri config/icons.js (tanpa emoji).
+export const CATEGORY_ICON = {
+  pc: 'box',
+  laptop: 'box',
+  monitor: 'box',
+  printer: 'printer',
+  network: 'globe',
+  ups: 'power',
+  projector: 'video',
+  cctv: 'camera',
+  server: 'database',
+  phone: 'phone',
+  peripheral: 'key',
+  license: 'file',
+  consumable: 'box',
+  other: 'box',
+}
+
+export function categoryIcon(code) {
+  return CATEGORY_ICON[code] || 'box'
+}
+
 export const STATUS_LABEL = {
   stok: 'Stok',
   aktif: 'Aktif',
@@ -35,10 +57,11 @@ export const COND_LABEL = {
   rusak_berat: 'Rusak Berat',
 }
 
+// `icon` adalah nama registri Icon.vue; `tone` untuk StatusBadge.
 export const COND_META = {
-  baik: { label: 'Baik', icon: '✅', color: '#059669', badge: 'badge-green' },
-  rusak_ringan: { label: 'Rusak Ringan', icon: '⚠️', color: '#d97706', badge: 'badge-amber' },
-  rusak_berat: { label: 'Rusak Berat', icon: '⛔', color: '#dc2626', badge: 'badge-red' },
+  baik: { label: 'Baik', icon: 'check-circle', tone: 'success', color: '#059669', badge: 'badge-green' },
+  rusak_ringan: { label: 'Rusak Ringan', icon: 'alert-triangle', tone: 'warning', color: '#d97706', badge: 'badge-amber' },
+  rusak_berat: { label: 'Rusak Berat', icon: 'alert-triangle', tone: 'danger', color: '#dc2626', badge: 'badge-red' },
 }
 
 export const STATUS_BADGE = {
@@ -49,6 +72,24 @@ export const STATUS_BADGE = {
   rusak: 'badge-red',
   hilang: 'badge-red',
   disposed: 'badge-gray',
+}
+
+export const STATUS_TONE = {
+  stok: 'neutral',
+  aktif: 'success',
+  dipinjam: 'info',
+  service: 'warning',
+  rusak: 'danger',
+  hilang: 'danger',
+  disposed: 'neutral',
+}
+
+export function statusTone(status) {
+  return STATUS_TONE[status] || 'neutral'
+}
+
+export function condTone(cond) {
+  return COND_META[cond]?.tone || 'neutral'
 }
 
 export const EVENT_LABEL = {

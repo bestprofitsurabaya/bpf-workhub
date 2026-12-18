@@ -44,7 +44,7 @@ function keyFor(row, index) {
             <tr>
               <th v-for="col in columns" :key="col.key"
                   :style="{ width: col.width, textAlign: col.align || 'left' }"
-                  :scope="'col'">{{ col.label }}</th>
+                  :scope="'col'"><slot :name="`header-${col.key}`" :column="col">{{ col.label }}</slot></th>
             </tr>
           </thead>
           <tbody>
