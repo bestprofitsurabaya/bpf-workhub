@@ -13,11 +13,17 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     body = SEHAT
     html_status = 200
 
+    identity = b'{"system_version":"v9.9.9"}'
+
     def do_GET(self):
         if self.path.startswith('/api/health'):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(self.body)
+        elif self.path.startswith('/api/system-config/identity'):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(self.identity)
         else:
             self.send_response(self.html_status)
             self.end_headers()
@@ -103,6 +109,31 @@ def test_smoke_gagal_bila_health_bukan_json():
     with _server(b'<html>bukan json</html>') as s:
         r = _run(s.url)
     assert r.returncode != 0
+
+
+def test_smoke_lulus_payload_ringkas_publik_dan_identity():
+    ringkas = b'{"status":"ok"}'
+    with _server(ringkas) as s:
+        r = _run(s.url, EXPECTED_VERSION='v9.9.9')
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert 'v9.9.9' in r.stdout
+    assert 'SMOKE OK' in r.stdout
+
+
+def test_smoke_gagal_payload_ringkas_versi_beda():
+    ringkas = b'{"status":"ok"}'
+    with _server(ringkas) as s:
+        r = _run(s.url, EXPECTED_VERSION='v1.2.3')
+    assert r.returncode != 0
+    assert 'EXPECTED_VERSION' in (r.stdout + r.stderr)
+
+
+def test_smoke_gagal_payload_ringkas_degraded():
+    ringkas = b'{"status":"degraded"}'
+    with _server(ringkas) as s:
+        r = _run(s.url)
+    assert r.returncode != 0
+    assert 'status=degraded' in (r.stdout + r.stderr)
 
 
 def test_smoke_gagal_bila_halaman_spa_bukan_200():

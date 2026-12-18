@@ -24,7 +24,14 @@ fail() {
 health=$(curl -fsS --max-time 10 "$BASE_URL/api/health") \
   || fail "health tidak bisa diakses ($BASE_URL/api/health)"
 
-parsed=$(printf '%s' "$health" | python3 -c '
+has_checks=$(printf '%s' "$health" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print("1" if isinstance(d.get("checks"), dict) else "0")
+' 2>/dev/null) || fail "respons health bukan JSON yang dikenal"
+
+if [ "$has_checks" = "1" ]; then
+  parsed=$(printf '%s' "$health" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 checks = d.get("checks") or {}
@@ -35,8 +42,25 @@ print(
     str(deploy.get("stale", "?")).lower(),
     deploy.get("running_version") or "?",
 )' 2>/dev/null) || fail "respons health bukan JSON yang dikenal"
-
-read -r status database stale version <<< "$parsed"
+  read -r status database stale version <<< "$parsed"
+else
+  # v2.150.0 (audit BW-11): /api/health publik hanya {"status": ...}.
+  # status "ok" berarti DB sehat, deploy tidak stale, dan tidak ada
+  # kegagalan integritas kritis. Versi berjalan diambil dari endpoint
+  # identitas publik.
+  status=$(printf '%s' "$health" | python3 -c '
+import json, sys
+print(json.load(sys.stdin).get("status", "?"))
+' 2>/dev/null) || fail "respons health bukan JSON yang dikenal"
+  database="ok"
+  stale="false"
+  ident=$(curl -fsS --max-time 10 "$BASE_URL/api/system-config/identity") \
+    || fail "identitas tidak bisa diakses ($BASE_URL/api/system-config/identity)"
+  version=$(printf '%s' "$ident" | python3 -c '
+import json, sys
+print(json.load(sys.stdin).get("system_version") or "?")
+' 2>/dev/null) || fail "respons identitas bukan JSON yang dikenal"
+fi
 
 # Kumpulkan semua kegagalan sekaligus agar operator tahu penyebab sebenarnya,
 # bukan hanya nilai `status` turunannya.

@@ -106,9 +106,13 @@ WEB_IMAGE=bpf-workhub-web:v2.148.0 \
 EXPECTED_VERSION=v2.148.0 bash scripts/staging_smoke.sh
 ```
 
-`staging_smoke.sh` lulus hanya bila `status=ok`, `database=ok`,
-`deploy.stale=false`, `running_version` berformat `vX.Y.Z` (dan sama dengan
-`EXPECTED_VERSION` bila diisi), serta `/app/` dan `/app/app/` HTTP 200. Semua
+`staging_smoke.sh` lulus hanya bila `status=ok` (DB sehat, deploy tidak
+stale, tanpa kegagalan integritas kritis), `running_version` berformat
+`vX.Y.Z` (dan sama dengan `EXPECTED_VERSION` bila diisi), serta `/app/` dan
+`/app/app/` HTTP 200. Sejak v2.150.0 `/api/health` publik hanya
+`{"status":"ok"}`; versi berjalan diambil dari endpoint publik
+`/api/system-config/identity`. Bila sesi admin dipakai dan payload rinci
+tersedia, `database=ok` dan `deploy.stale=false` ikut diperiksa. Semua
 kegagalan dicetak dalam satu baris, lalu `SMOKE OK — running_version <versi>`.
 
 ## Alur rilis (wajib berurutan)

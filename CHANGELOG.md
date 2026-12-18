@@ -34,6 +34,9 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 - **Dokumentasi**: `docs/internal/SECURITY.md` dan
   `docs/internal/BACKUP.md` diperbarui untuk backup terenkripsi, tautan
   bertanda tangan, validasi SSRF, dan rotasi rahasia.
+- **Smoke staging**: `scripts/staging_smoke.sh` menerima `/api/health` publik
+  yang ringkas (`{"status":"ok"}`, audit BW-11) dan mengambil versi berjalan
+  dari `/api/system-config/identity`; payload rinci tetap didukung.
 - **Keseragaman UI**: warna status di Water/Cash/Analytics/Expenses memakai
   token (dark mode utuh), tabel mentah Settings/Users/Water diberi caption,
   dan override badge lokal GaDashboard/BBMTab/ServiceTab dihapus agar memakai
