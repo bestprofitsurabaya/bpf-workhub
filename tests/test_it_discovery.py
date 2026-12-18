@@ -245,3 +245,67 @@ def test_docs_lintas_os_dan_troubleshooting():
     for needle in ['Linux', 'Windows', 'Python 3 tidak terdeteksi',
                    'Riwayat Sapuan', '--dry-run', 'install_it_discovery_agent']:
         assert needle in text
+
+
+def test_route_scan_cabang_lokal_pakai_subnet_env_dan_abaikan_body(monkeypatch):
+    import modules.routes_it_assets as routes
+
+    monkeypatch.setenv('IT_DISCOVERY_SERVER_BRANCH', 'SBY')
+    monkeypatch.setenv('IT_DISCOVERY_SUBNETS', '127.0.0.0/32')
+    app = Flask(__name__)
+    app.secret_key = 'test'
+    register_it_asset_routes(app)
+
+    @app.before_request
+    def _fake_session():
+        if not session.get('user_role'):
+            session['user_role'] = 'it_sby'
+            session['user_name'] = 'tester-sby'
+            session['branch_code'] = 'SBY'
+
+    executed = []
+
+    class FakeCursor:
+        lastrowid = 42
+
+        def execute(self, sql, params=None):
+            executed.append((sql, params))
+
+        def close(self):
+            pass
+
+    class FakeConn:
+        def cursor(self):
+            return FakeCursor()
+
+        def commit(self):
+            pass
+
+        def close(self):
+            pass
+
+    captured = {}
+
+    class FakeThread:
+        def __init__(self, target=None, args=(), daemon=None, **kwargs):
+            captured['target'] = target
+            captured['args'] = args
+
+        def start(self):
+            captured['started'] = True
+
+    monkeypatch.setattr(routes, '_SCAN_LOCK', __import__('threading').Lock())
+    monkeypatch.setattr(routes, 'get_db_connection', lambda *a, **k: FakeConn())
+    monkeypatch.setattr(routes.threading, 'Thread', FakeThread)
+    monkeypatch.setattr(routes, 'log_activity_async', lambda *a, **k: None)
+
+    r = app.test_client().post('/api/it/discovery/scan',
+                               json={'subnets': ['10.9.9.0/24']})
+    assert r.status_code == 202
+    assert r.get_json()['run_id'] == 42
+    assert captured['started'] is True
+    assert captured['args'][0] == 'SBY'
+    assert captured['args'][1] == ['127.0.0.0/32']
+    inserted = executed[0][1]
+    assert inserted[0] == 'SBY'
+    assert inserted[1] == '127.0.0.0/32'
