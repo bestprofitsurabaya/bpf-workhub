@@ -1,5 +1,7 @@
 # Agen Sapuan Jaringan Inventaris IT — Linux & Windows per Cabang
 
+Rilis: **v2.153.0** (18 Desember 2026).
+
 Dokumen ini menjelaskan cara menjalankan sapuan jaringan Inventaris IT di LAN
 masing-masing cabang memakai host Linux atau PC Windows. Sapuan menemukan
 kandidat perangkat (IP, MAC, port terbuka, hostname) dan mengirimnya ke BPF

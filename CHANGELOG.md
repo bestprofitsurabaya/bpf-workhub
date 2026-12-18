@@ -7,6 +7,38 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.153.0 — 18 Desember 2026 (Sapuan jaringan Inventaris IT lintas OS)
+
+- **Agen discovery lintas OS:** `scripts/it_discovery_agent.py` berjalan di
+  Linux dan Windows (stdlib + `librouteros` opsional). Tabel ARP dibaca dari
+  `/proc/net/arp` di Linux atau `arp -a`/`arp -an` sebagai fallback; entri
+  nol/broadcast/multicast ditolak. Config JSON per cabang (`--config` atau
+  `IT_DISCOVERY_CONFIG`, prioritas CLI > environment > config > default),
+  batas aman 1024 target IP, validasi token, dan mode `--dry-run`.
+- **Installer Linux & Windows:** `scripts/install_it_discovery_agent.ps1`
+  (Scheduled Task 12:05/20:05, ACL `icacls`) dan
+  `scripts/install_it_discovery_agent.sh` (systemd service + timer, config
+  mode 600). Keduanya mendeteksi Python 3 lebih dulu dan berhenti dengan
+  `Python 3 tidak terdeteksi` (exit 2) berisi instruksi pemasangan; token
+  tidak pernah dicetak.
+- **Guard tombol sapuan server:** tombol **Pindai Jaringan Sekarang** hanya
+  untuk cabang lokal `IT_DISCOVERY_SERVER_BRANCH` (default `SBY`) dengan
+  subnet dari `IT_DISCOVERY_SUBNETS`. Cabang lain mendapat HTTP 409 dari
+  `/api/it/discovery/scan` dan panduan agen Linux/Windows di tab Jaringan.
+  `/api/it/meta` menyertakan `server_scan`. Tanpa perubahan izin atau logika
+  bisnis.
+- **Dokumentasi:** `docs/internal/IT_DISCOVERY_AGENT.md` (arsitektur,
+  contoh perintah per cabang, verifikasi, troubleshooting Python 3 tidak
+  terdeteksi/riwayat kosong/ARP kosong), `.env.example`, dan compose
+  meneruskan `IT_DISCOVERY_SERVER_BRANCH`.
+- **Tes:** backend target 112 tes lulus (container dengan `segno`), frontend
+  target 52 tes lulus, lint dan build bersih; staging smoke lulus dan uji
+  nyata agen cabang `BDG` tercatat di Riwayat Sapuan/kandidat cabang `BDG`
+  (data uji dibersihkan). Uji manual installer Windows di PC cabang tetap
+  perlu dijalankan.
+
+---
+
 ## v2.152.0 — 18 Desember 2026 (Batch 3 UI: inventaris IT & utilitas)
 
 - **Cakupan:** lima halaman IT/utilitas dirapikan ke bahasa visual Batch 1–2
