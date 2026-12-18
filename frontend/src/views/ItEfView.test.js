@@ -165,7 +165,7 @@ describe('ItEfView — activity log modal (siapa menghapus apa)', () => {
   async function openLog() {
     const w = mount(ItEfView)
     await flushPromises()
-    const logBtn = w.findAll('button').find(b => b.text().includes('📝'))
+    const logBtn = w.find('button[aria-label="Log aktivitas"]')
     await logBtn.trigger('click')
     await flushPromises()
     return w

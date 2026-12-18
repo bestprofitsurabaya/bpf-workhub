@@ -1,15 +1,34 @@
 <script setup>
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, reactive, onMounted, computed } from 'vue'
 import { api } from '../api'
+import PageHeader from '../components/PageHeader.vue'
+import TabsNav from '../components/TabsNav.vue'
+import SectionCard from '../components/SectionCard.vue'
+import StatCard from '../components/StatCard.vue'
+import DataTable from '../components/DataTable.vue'
+import StatusBadge from '../components/StatusBadge.vue'
+import EmptyState from '../components/EmptyState.vue'
+import LoadingState from '../components/LoadingState.vue'
+import ErrorState from '../components/ErrorState.vue'
+import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import FilterBar from '../components/FilterBar.vue'
 
 // --- State ---
 const loading = ref(true)
 const err = ref('')
 const msg = ref('')
+const msgType = ref('success')
 const busy = ref(false)
+
+function flash(text, type = 'success') {
+  msg.value = text
+  msgType.value = type
+  window.clearTimeout(flash._t)
+  flash._t = window.setTimeout(() => { msg.value = '' }, 6000)
+}
 const activeTab = ref('dashboard')
-const darkMode = ref(localStorage.getItem('scraper_dark') === 'true')
 const showOnboarding = ref(false)
 
 // Dashboard stats
@@ -23,8 +42,6 @@ const sites = ref([])
 const showSiteForm = ref(false)
 const siteForm = ref({ name: '', wp_url: '', wp_media_url: '', username: '', app_password: '', branch_code: '' })
 const showFormPassword = ref(false)
-import { reactive } from 'vue'
-import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const confirmRef = ref(null)
 const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
@@ -46,7 +63,7 @@ const sourceCount = computed(() => {
   articles.value.forEach(a => { if (counts[a.source] !== undefined) counts[a.source]++ })
   return counts
 })
-const sourceLabel = (src) => ({ newsmaker: '📰 Newsmaker.id', detik_finance: '📰 Detik Finance' })[src] || src
+const sourceLabel = (src) => ({ newsmaker: 'Newsmaker.id', detik_finance: 'Detik Finance' })[src] || src
 
 // Upload
 const selectedSite = ref('')
@@ -104,8 +121,11 @@ const logCategories = computed(() => {
   return [...set].sort()
 })
 function logLevelColor(level) {
-  const colors = { ERROR: '#ef4444', WARNING: '#f59e0b', INFO: '#10b981', DEBUG: '#6b7280', CRITICAL: '#ec4899' }
-  return colors[level] || '#6b7280'
+  const colors = {
+    ERROR: 'var(--danger)', WARNING: 'var(--warning)', INFO: 'var(--success)',
+    DEBUG: 'var(--text-3)', CRITICAL: 'var(--danger)',
+  }
+  return colors[level] || 'var(--text-3)'
 }
 function formatLogTime(ts) {
   if (!ts) return ''
@@ -129,31 +149,25 @@ const showFab = ref(false)
 const siteNames = computed(() => sites.value.map(s => s.name))
 const selectedCount = computed(() => selectedArticles.value.size)
 const tabList = [
-  { key: 'dashboard', icon: '📊', label: 'Dashboard' },
-  { key: 'sites', icon: '🌐', label: 'Sites' },
-  { key: 'scrape', icon: '🔍', label: 'Scrape' },
-  { key: 'upload', icon: '📤', label: 'Upload' },
-  { key: 'seo', icon: '🔗', label: 'SEO' },
-  { key: 'analytics', icon: '📈', label: 'Analytics' },
-  { key: 'report', icon: '📋', label: 'Report' },
+  { key: 'dashboard', icon: 'dashboard', label: 'Dashboard' },
+  { key: 'sites', icon: 'globe', label: 'Sites' },
+  { key: 'scrape', icon: 'search', label: 'Scrape' },
+  { key: 'upload', icon: 'upload', label: 'Upload' },
+  { key: 'seo', icon: 'link', label: 'SEO' },
+  { key: 'analytics', icon: 'chart', label: 'Analytics' },
+  { key: 'report', icon: 'list', label: 'Report' },
 ]
 const onboardingTasks = [
-  { icon: '🌐', text: 'Add WordPress Site', done: computed(() => sites.value.length > 0) },
-  { icon: '🔌', text: 'Test Connection', done: computed(() => false) },
-  { icon: '🔗', text: 'Configure Backlinks', done: computed(() => Object.keys(keywordMapping.value).length > 0) },
-  { icon: '🔍', text: 'Scrape Articles', done: computed(() => articles.value.length > 0) },
-  { icon: '📤', text: 'Upload to WordPress', done: computed(() => (uploadResult.value?.new_posts || 0) + (uploadResult.value?.updated_posts || 0) > 0) },
-  { icon: '📊', text: 'View Analytics', done: computed(() => false) },
+  { icon: 'globe', text: 'Add WordPress Site', done: computed(() => sites.value.length > 0) },
+  { icon: 'power', text: 'Test Connection', done: computed(() => false) },
+  { icon: 'link', text: 'Configure Backlinks', done: computed(() => Object.keys(keywordMapping.value).length > 0) },
+  { icon: 'search', text: 'Scrape Articles', done: computed(() => articles.value.length > 0) },
+  { icon: 'upload', text: 'Upload to WordPress', done: computed(() => (uploadResult.value?.new_posts || 0) + (uploadResult.value?.updated_posts || 0) > 0) },
+  { icon: 'chart', text: 'View Analytics', done: computed(() => false) },
 ]
 const onboardingProgress = computed(() => {
   const done = onboardingTasks.filter(t => t.done.value).length
   return Math.round((done / onboardingTasks.length) * 100)
-})
-
-// --- Dark Mode ---
-watch(darkMode, (v) => {
-  localStorage.setItem('scraper_dark', v)
-  document.documentElement.classList.toggle('dark', v)
 })
 
 // --- Load ---
@@ -186,9 +200,9 @@ async function saveDailyLimit() {
     const r = await api('/api/scraper/settings', { method: 'POST', body: { daily_limit: scraperSettings.value.daily_limit } })
     if (r.ok) {
       schedule.value.daily_limit = r.settings.daily_limit
-      msg.value = `✅ Limit diubah ke ${r.settings.daily_limit}/hari`
+      flash(`Limit diubah ke ${r.settings.daily_limit}/hari`)
     }
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { flash(e.message, 'error') }
 }
 
 // --- Progress ---
@@ -217,33 +231,33 @@ async function saveSite() {
     const body = { ...siteForm.value }
     if (!body.app_password && body.name) delete body.app_password
     await api('/api/scraper/sites', { method: 'POST', body })
-    msg.value = '✅ Site disimpan'; showSiteForm.value = false; await loadSites()
-  } catch (e) { msg.value = '❌ ' + e.message }
+    flash('Site disimpan'); showSiteForm.value = false; await loadSites()
+  } catch (e) { flash(e.message, 'error') }
   finally { busy.value = false }
 }
 async function deleteSite(name) {
   if (!(await ask(`Hapus "${name}"?`, { confirmText: 'Ya, lanjutkan', danger: true }))) return
   busy.value = true
-  try { await api(`/api/scraper/sites/${encodeURIComponent(name)}`, { method: 'DELETE' }); msg.value = `✅ "${name}" dihapus`; await loadSites() }
-  catch (e) { msg.value = '❌ ' + e.message }
+  try { await api(`/api/scraper/sites/${encodeURIComponent(name)}`, { method: 'DELETE' }); flash(`"${name}" dihapus`); await loadSites() }
+  catch (e) { flash(e.message, 'error') }
   finally { busy.value = false }
 }
 async function testConnection(site) {
-  msg.value = '⏳ Menguji koneksi...'
+  flash('Menguji koneksi...', 'info')
   try {
     const r = await api('/api/scraper/test-connection', { method: 'POST', body: { site_name: site.name } })
-    msg.value = r.ok ? '✅ ' + r.message : '❌ ' + r.message
-  } catch (e) { msg.value = '❌ ' + e.message }
+    flash(r.message || (r.ok ? 'Koneksi berhasil' : 'Koneksi gagal'), r.ok ? 'success' : 'error')
+  } catch (e) { flash(e.message, 'error') }
 }
 async function testFromForm() {
-  msg.value = '⏳ Menguji koneksi...'
+  flash('Menguji koneksi...', 'info')
   try {
     const r = await api('/api/scraper/test-connection', {
       method: 'POST',
       body: { wp_url: siteForm.value.wp_url, username: siteForm.value.username, app_password: siteForm.value.app_password }
     })
-    msg.value = r.ok ? '✅ ' + r.message : '❌ ' + r.message
-  } catch (e) { msg.value = '❌ ' + e.message }
+    flash(r.message || (r.ok ? 'Koneksi berhasil' : 'Koneksi gagal'), r.ok ? 'success' : 'error')
+  } catch (e) { flash(e.message, 'error') }
 }
 
 // --- Scrape ---
@@ -256,8 +270,8 @@ async function scrapeArticles() {
     articles.value = r.articles || []
     // Auto-select all
     articles.value.forEach((_, i) => selectedArticles.value.add(i))
-    msg.value = r.ok ? `✅ ${r.count} artikel ditemukan` : '⚠️ Tidak ada artikel'
-  } catch (e) { msg.value = '❌ ' + e.message }
+    flash(r.ok ? `${r.count} artikel ditemukan` : 'Tidak ada artikel', r.ok ? 'success' : 'info')
+  } catch (e) { flash(e.message, 'error') }
   finally { scrapeBusy.value = false }
 }
 
@@ -279,9 +293,9 @@ function toggleAllArticles() {
 
 // --- Upload ---
 async function uploadToWP() {
-  if (!selectedSite.value) { msg.value = '⚠️ Pilih site'; return }
+  if (!selectedSite.value) { flash('Pilih site', 'info'); return }
   const toUpload = articles.value.filter((_, i) => selectedArticles.value.has(i))
-  if (!toUpload.length) { msg.value = '⚠️ Pilih artikel'; return }
+  if (!toUpload.length) { flash('Pilih artikel', 'info'); return }
   uploadBusy.value = true; msg.value = ''; uploadResult.value = null; uploadLog.value = []; showUploadLog.value = true
   const taskId = `upload_${Date.now()}`
   pollProgress(taskId)
@@ -293,9 +307,9 @@ async function uploadToWP() {
     uploadResult.value = r
     uploadLog.value.push({ time: new Date().toLocaleTimeString('id-ID'), type: 'success', text: `Selesai: ${r.new_posts} baru, ${r.updated_posts} update` })
     if (r.errors?.length) r.errors.forEach(e => uploadLog.value.push({ time: new Date().toLocaleTimeString('id-ID'), type: 'error', text: e }))
-    msg.value = `✅ ${r.new_posts} baru, ${r.updated_posts} update`
+    flash(`${r.new_posts} baru, ${r.updated_posts} update`)
     loadDashboard()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { flash(e.message, 'error') }
   finally { uploadBusy.value = false }
 }
 
@@ -318,7 +332,7 @@ async function deleteDuplicate(postIds) {
   if (!postIds?.length) return
   const keepId = postIds[0]
   const toDelete = postIds.slice(1)
-  if (!toDelete.length) { msg.value = 'ℹ️ Hanya ada 1 post di grup ini — tidak ada yang perlu dihapus'; return }
+  if (!toDelete.length) { flash('Hanya ada 1 post di grup ini — tidak ada yang perlu dihapus', 'info'); return }
   if (!(await ask(`Hapus ${toDelete.length} duplikat dan simpan 1 terbaru (post #${keepId})?`, { confirmText: 'Ya, lanjutkan', danger: true }))) return
   dupBusy.value = true
   try {
@@ -326,38 +340,38 @@ async function deleteDuplicate(postIds) {
       method: 'POST',
       body: { site_name: dupSite.value, post_ids: toDelete, keep_ids: [keepId] },
     })
-    msg.value = `🗑 ${r.deleted} duplikat dihapus${r.failed ? `, ${r.failed} gagal` : ''} — tersimpan post #${keepId}`
+    flash(`${r.deleted} duplikat dihapus${r.failed ? `, ${r.failed} gagal` : ''} — tersimpan post #${keepId}`)
     await checkDuplicates()
     loadLog()
   }
-  catch (e) { msg.value = '❌ ' + e.message }
+  catch (e) { flash(e.message, 'error') }
   finally { dupBusy.value = false }
 }
 // Bulk cleanup: hapus SEMUA duplikat di site (keep terbaru per grup).
 // Server memproses maks 150 hapus per request, jadi di-loop sampai remaining=0.
 async function cleanupAllDuplicates() {
   if (!dupSite.value || cleanupBusy.value) return
-  if (!(await ask(`⚠️ Hapus SEMUA artikel duplikat di "${dupSite.value}"?\n\nHanya duplikat yang dihapus — dari tiap grup duplikat, artikel TERBARU dipertahankan. Tindakan ini PERMANEN.`, { confirmText: 'Ya, lanjutkan', danger: true }))) return
+  if (!(await ask(`Hapus SEMUA artikel duplikat di "${dupSite.value}"?\n\nHanya duplikat yang dihapus — dari tiap grup duplikat, artikel TERBARU dipertahankan. Tindakan ini PERMANEN.`, { confirmText: 'Ya, lanjutkan', danger: true }))) return
   cleanupBusy.value = true
   if (!cleanupStartTs.value) { cleanupDone.value = 0; cleanupStartTs.value = Date.now() }
   try {
     let rounds = 0
     while (rounds < 40) {
       rounds++
-      if (Date.now() - cleanupStartTs.value > 10 * 60 * 1000) { msg.value = '⏹ Loop cleanup dihentikan (>10 menit). Cek ulang dan lanjutkan jika perlu.'; break }
+      if (Date.now() - cleanupStartTs.value > 10 * 60 * 1000) { flash('Loop cleanup dihentikan (>10 menit). Cek ulang dan lanjutkan jika perlu.', 'info'); break }
       const r = await api('/api/scraper/duplicates/cleanup', {
         method: 'POST',
         body: { site_name: dupSite.value },
       })
       cleanupDone.value += r.deleted || 0
-      msg.value = `🧹 Cleanup berjalan: ${cleanupDone.value} duplikat terhapus...`
+      flash(`Cleanup berjalan: ${cleanupDone.value} duplikat terhapus...`, 'info')
       if (!r.remaining || !r.deleted) break
     }
-    msg.value = `✅ Cleanup selesai: ${cleanupDone.value} duplikat dihapus dari "${dupSite.value}"`
+    flash(`Cleanup selesai: ${cleanupDone.value} duplikat dihapus dari "${dupSite.value}"`)
     await checkDuplicates()
     loadLog()
   }
-  catch (e) { msg.value = '❌ ' + e.message }
+  catch (e) { flash(e.message, 'error') }
   finally { cleanupBusy.value = false; cleanupStartTs.value = 0 }
 }
 
@@ -369,7 +383,7 @@ async function deleteAllPosts() {
     ? `Ringkasan cek terakhir: ${dupCount} post dalam ${duplicates.value.length} grup duplikat. PERHATIAN: SEMUA post di site ini akan dihapus, bukan hanya duplikat.`
     : 'PERHATIAN: SEMUA post di site ini akan dihapus (bukan hanya duplikat). Jalankan Check dulu untuk ringkasan.'
   // Confirm 1: summary + permanence warning
-  if (!(await ask(`⚠️ Hapus SEMUA post di "${dupSite.value}"?\n\n${summary}\nTindakan ini PERMANEN dan tidak bisa dibatalkan!`, { confirmText: 'Ya, lanjutkan', danger: true }))) return
+  if (!(await ask(`Hapus SEMUA post di "${dupSite.value}"?\n\n${summary}\nTindakan ini PERMANEN dan tidak bisa dibatalkan!`, { confirmText: 'Ya, lanjutkan', danger: true }))) return
   // Confirm 2: typed confirmation token
   const token = (await ask(`Konfirmasi final: ketik "HAPUS SEMUA" untuk menghapus semua post di "${dupSite.value}":`, {
     title: 'Konfirmasi final',
@@ -387,12 +401,12 @@ async function deleteAllPosts() {
       method: 'POST',
       body: { site_name: dupSite.value, confirm: token },
     })
-    msg.value = `🗑 Hapus semua selesai: ${r.deleted}/${r.total_posts} post dihapus${r.truncated ? ' (jumlah post melebihi batas paginasi)' : ''}`
+    flash(`Hapus semua selesai: ${r.deleted}/${r.total_posts} post dihapus${r.truncated ? ' (jumlah post melebihi batas paginasi)' : ''}`)
     await checkDuplicates()
     // Activity log: refresh agar aksi ini langsung tampil (siapa menghapus apa).
     loadLog()
   }
-  catch (e) { msg.value = '❌ ' + e.message }
+  catch (e) { flash(e.message, 'error') }
   finally { dupBusy.value = false }
 }
 
@@ -450,228 +464,292 @@ function resetReportFilter() {
   loadReport()
 }
 
-// --- SEO Score Visual ---
-function seoColor(score) { return score >= 80 ? '#10b981' : score >= 60 ? '#f59e0b' : '#ef4444' }
+// --- Tab & tabel report ---
+function selectTab(key) {
+  activeTab.value = key
+  if (key === 'report') loadReport()
+}
 
-onMounted(() => { loadSites(); loadDashboard(); document.documentElement.classList.toggle('dark', darkMode.value) })
+const reportColumns = [
+  { key: 'uploaded', label: 'Tanggal' },
+  { key: 'title', label: 'Judul' },
+  { key: 'category', label: 'Kategori' },
+  { key: 'source', label: 'Sumber' },
+  { key: 'status', label: 'Status' },
+  { key: 'seo', label: 'SEO' },
+  { key: 'site', label: 'Site' },
+]
+const reportRows = computed(() => reportArticles.value.map((a, i) => ({ ...a, __rowKey: a.id ?? i })))
+
+async function clearLog() {
+  try {
+    await api('/api/scraper/log', { method: 'DELETE' })
+    logs.value = []
+    flash('Log dibersihkan')
+  } catch (e) {
+    flash(e.message, 'error')
+  }
+}
+
+// --- SEO Score Visual ---
+function seoColor(score) { return score >= 80 ? 'var(--success)' : score >= 60 ? 'var(--warning)' : 'var(--danger)' }
+
+onMounted(() => { loadSites(); loadDashboard() })
 </script>
 
 <template>
-  <div class="scraper-app" :class="{ dark: darkMode }">
-    <!-- Header -->
-    <div class="scraper-header">
-      <div class="header-left">
-        <h3>📰 News Scraper</h3>
-        <span class="header-badge" v-if="schedule.can_publish">🟢 Siap Publish</span>
-        <span class="header-badge warn" v-else>⏸️ Jeda — {{ schedule.published_today }}/{{ schedule.daily_limit || 10 }} hari ini</span>
-      </div>
-      <div class="header-right">
-        <span class="optimal-time" v-if="schedule.optimal_time">⏰ {{ schedule.optimal_time }}</span>
-        <button class="icon-btn" @click="darkMode = !darkMode" :title="darkMode ? '☀️ Light' : '🌙 Dark'">
-          {{ darkMode ? '☀️' : '🌙' }}
-        </button>
-        <button class="icon-btn" @click="openLog" title="📝 Log">📝</button>
-        <button class="icon-btn" @click="showOnboarding = true" title="❓ Help">❓</button>
-      </div>
-    </div>
-
-    <!-- Tab Navigation -->
-    <div class="tab-nav">
-      <button v-for="tab in tabList" :key="tab.key" class="tab-btn" :class="{ active: activeTab === tab.key }" @click="activeTab = tab.key; if (tab.key === 'report') loadReport()">
-        <span class="tab-icon">{{ tab.icon }}</span>
-        <span class="tab-label">{{ tab.label }}</span>
+  <div class="scraper-app">
+    <PageHeader icon="newspaper" title="News Scraper"
+                subtitle="Kelola sumber berita, scraping, upload WordPress, dan laporan SEO.">
+      <StatusBadge v-if="schedule.can_publish" tone="success" dot label="Siap Publish" />
+      <StatusBadge v-else tone="warning" icon="clock"
+                   :label="`Jeda — ${schedule.published_today}/${schedule.daily_limit || 10} hari ini`" />
+      <span v-if="schedule.optimal_time" class="optimal-time tnum">
+        <Icon name="clock" :size="14" /> {{ schedule.optimal_time }}
+      </span>
+      <button class="btn-icon" aria-label="Log aktivitas" title="Log aktivitas" @click="openLog">
+        <Icon name="log" :size="18" />
       </button>
-    </div>
+      <button class="btn-icon" aria-label="Panduan memulai" title="Panduan memulai"
+              @click="showOnboarding = true">
+        <Icon name="help" :size="18" />
+      </button>
+    </PageHeader>
+
+    <TabsNav :items="tabList" :model-value="activeTab" aria-label="Menu News Scraper"
+             @update:model-value="selectTab" />
 
     <!-- Progress Bar -->
-    <div v-if="progress && progress.stage !== 'done'" class="progress-card">
+    <div v-if="progress && progress.stage !== 'done'" class="card card-pad progress-card"
+         role="status" aria-live="polite">
       <div class="progress-header">
-        <span class="progress-msg">⏳ {{ progress.message || 'Memproses...' }}</span>
-        <span class="progress-pct">{{ progress.progress }}%</span>
+        <span class="progress-msg">
+          <Icon name="clock" :size="15" /> {{ progress.message || 'Memproses...' }}
+        </span>
+        <span class="progress-pct tnum">{{ progress.progress }}%</span>
       </div>
-      <div class="progress-bar">
-        <div class="progress-fill" :style="{ width: progress.progress + '%' }"></div>
+      <div class="progress-bar" role="progressbar" aria-label="Progres tugas scraper"
+           :aria-valuenow="Number(progress.progress) || 0" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-fill" :style="{ width: (Number(progress.progress) || 0) + '%' }"></div>
       </div>
       <div class="progress-footer">
         <span>{{ progress.stage }}</span>
-        <span v-if="progress.total">{{ progress.current }}/{{ progress.total }}</span>
+        <span v-if="progress.total" class="tnum">{{ progress.current }}/{{ progress.total }}</span>
       </div>
     </div>
 
     <!-- Message -->
-    <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : msg.startsWith('❌') ? 'alert-error' : 'alert-info'">{{ msg }}</div>
+    <div v-if="msg" class="alert"
+         :class="msgType === 'error' ? 'alert-error' : msgType === 'info' ? 'alert-info' : 'alert-success'"
+         :role="msgType === 'error' ? 'alert' : 'status'" aria-live="polite">
+      <Icon :name="msgType === 'error' ? 'alert-triangle' : msgType === 'info' ? 'info' : 'check-circle'"
+            :size="16" /> {{ msg }}
+    </div>
 
-    <!-- Loading -->
-    <div v-if="loading" class="empty skeleton">⏳ Memuat…</div>
-    <div v-else-if="err" class="alert alert-error">{{ err }}</div>
+    <LoadingState v-if="loading" label="Memuat data scraper…" />
+    <ErrorState v-else-if="err" :message="err" @retry="loadSites" />
 
     <template v-else>
-
       <!-- ===== TAB: DASHBOARD ===== -->
-      <div v-if="activeTab === 'dashboard'" class="tab-content">
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-icon">📝</div>
-            <div class="stat-value">{{ analytics.total_articles }}</div>
-            <div class="stat-label">Artikel Published</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon">📅</div>
-            <div class="stat-value">{{ schedule.published_today }}/{{ schedule.daily_limit || 10 }}</div>
-            <div class="stat-label">Publish Hari Ini</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon">🌐</div>
-            <div class="stat-value">{{ sites.length }}</div>
-            <div class="stat-label">WordPress Sites</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-icon">🔗</div>
-            <div class="stat-value">{{ Object.keys(keywordMapping).length }}</div>
-            <div class="stat-label">Keyword Mappings</div>
-          </div>
+      <section v-if="activeTab === 'dashboard'" id="panel-dashboard" class="workspace-section"
+               role="tabpanel" aria-labelledby="tab-dashboard">
+        <div class="stat-grid">
+          <StatCard icon="file" label="Artikel Published" :value="analytics.total_articles" color="#2563eb" />
+          <StatCard icon="calendar" label="Publish Hari Ini"
+                    :value="`${schedule.published_today}/${schedule.daily_limit || 10}`" color="#059669" />
+          <StatCard icon="globe" label="WordPress Sites" :value="sites.length" color="#0891b2" />
+          <StatCard icon="link" label="Keyword Mappings"
+                    :value="Object.keys(keywordMapping).length" color="#7c3aed" />
         </div>
 
         <!-- Settings -->
-        <div class="card card-pad">
-          <h4>⚙️ Pengaturan</h4>
-          <div class="scrape-controls" style="flex-wrap:wrap;gap:12px;align-items:end;">
-            <div class="field" style="min-width:140px;">
-              <label>📊 Limit Publish / Hari</label>
-              <div style="display:flex;gap:6px;align-items:center;">
-                <input class="input" type="number" v-model.number="scraperSettings.daily_limit" min="1" max="100" style="width:70px;" />
-                <button class="btn btn-sm btn-primary" @click="saveDailyLimit">💾 Simpan</button>
+        <SectionCard title="Pengaturan" icon="settings">
+          <div class="scrape-controls" style="align-items:flex-end;">
+            <div class="field" style="min-width:160px;">
+              <label for="scraper-daily-limit">Limit Publish / Hari</label>
+              <div class="inline-field">
+                <input id="scraper-daily-limit" class="input" type="number"
+                       v-model.number="scraperSettings.daily_limit" min="1" max="100" style="width:80px;" />
+                <button class="btn btn-sm btn-primary" @click="saveDailyLimit">
+                  <Icon name="save" :size="14" /> Simpan
+                </button>
               </div>
-              <span style="font-size:11px;color:var(--muted,#64748b);">1–100 artikel/hari. Atur sesuai kebutuhan SEO.</span>
+              <span class="muted tiny">1–100 artikel/hari. Atur sesuai kebutuhan SEO.</span>
             </div>
           </div>
-        </div>
+        </SectionCard>
 
         <!-- Recent Activity -->
-        <div class="card card-pad">
-          <h4>📋 Aktivitas Terakhir</h4>
-          <div v-if="!historyList.length" class="empty">Belum ada aktivitas</div>
+        <SectionCard title="Aktivitas Terakhir" icon="list">
+          <EmptyState v-if="!historyList.length" icon="history" message="Belum ada aktivitas" />
           <div v-else class="activity-list">
             <div v-for="(h, i) in historyList.slice(0, 8)" :key="i" class="activity-item">
-              <span class="activity-badge" :class="h.action === 'upload' ? 'badge-blue' : 'badge-purple'">
-                {{ h.action === 'upload' ? '📤' : '🔍' }}
-              </span>
+              <StatusBadge :tone="h.action === 'upload' ? 'info' : 'accent'"
+                           :icon="h.action === 'upload' ? 'upload' : 'search'"
+                           :label="h.action === 'upload' ? 'Upload' : 'Scrape'" />
               <div class="activity-info">
-                <span class="activity-text">{{ h.action === 'upload' ? `Upload ${h.new_posts || 0} baru` : `Scrape ${h.articles_found || 0} artikel` }}</span>
-                <span class="activity-meta">{{ h.date }} {{ h.time }} • {{ h.user }}</span>
+                <span class="activity-text">
+                  {{ h.action === 'upload' ? `Upload ${h.new_posts || 0} baru` : `Scrape ${h.articles_found || 0} artikel` }}
+                </span>
+                <span class="activity-meta tnum">{{ h.date }} {{ h.time }} · {{ h.user }}</span>
               </div>
             </div>
           </div>
-        </div>
+        </SectionCard>
 
         <!-- Quick Actions -->
         <div class="quick-actions">
-          <button class="quick-btn" @click="activeTab = 'scrape'">🔍 Scrape Baru</button>
-          <button class="quick-btn" @click="activeTab = 'upload'">📤 Upload</button>
-          <button class="quick-btn" @click="activeTab = 'seo'">🔗 SEO Settings</button>
-          <button class="quick-btn" @click="showHistory = true">📊 History</button>
+          <button class="quick-btn" @click="selectTab('scrape')">
+            <Icon name="search" :size="16" /> Scrape Baru
+          </button>
+          <button class="quick-btn" @click="selectTab('upload')">
+            <Icon name="upload" :size="16" /> Upload
+          </button>
+          <button class="quick-btn" @click="selectTab('seo')">
+            <Icon name="link" :size="16" /> SEO Settings
+          </button>
+          <button class="quick-btn" @click="showHistory = true">
+            <Icon name="chart" :size="16" /> History
+          </button>
         </div>
-      </div>
+      </section>
 
       <!-- ===== TAB: SITES ===== -->
-      <div v-if="activeTab === 'sites'" class="tab-content">
-        <div class="card card-pad">
-          <div class="card-header">
-            <h4>🌐 WordPress Sites</h4>
-            <button class="btn btn-primary btn-sm" @click="openSiteForm(null)">➕ Add</button>
-          </div>
-          <div v-if="!sites.length" class="empty">Klik <b>Add Site</b> untuk menambah</div>
+      <section v-if="activeTab === 'sites'" id="panel-sites" class="workspace-section"
+               role="tabpanel" aria-labelledby="tab-sites">
+        <SectionCard title="WordPress Sites" icon="globe">
+          <template #actions>
+            <button class="btn btn-primary btn-sm" @click="openSiteForm(null)">
+              <Icon name="plus" :size="15" /> Add
+            </button>
+          </template>
+          <EmptyState v-if="!sites.length" icon="globe" message="Belum ada WordPress site"
+                      hint="Klik Add untuk menambah site pertama." />
           <div v-else class="site-list">
-            <div v-for="s in sites" :key="s.name" class="site-card" :class="{ pending: !s.username || s.username === 'PENDING' }">
+            <div v-for="s in sites" :key="s.name" class="site-card"
+                 :class="{ pending: !s.username || s.username === 'PENDING' }">
               <div class="site-info">
-                <div class="site-name">{{ s.name }} <span v-if="!s.username || s.username === 'PENDING'" class="badge badge-yellow">⏳ Belum Diisi</span></div>
+                <div class="site-name">
+                  {{ s.name }}
+                  <StatusBadge v-if="!s.username || s.username === 'PENDING'"
+                               tone="warning" icon="clock" label="Belum Diisi" />
+                </div>
                 <div class="site-url">{{ s.wp_url }}</div>
-                <div class="site-user">👤 {{ s.username === 'PENDING' ? 'Belum diisi — klik ✏️ Edit' : s.username }}</div>
-                <div class="site-pass" v-if="s.username && s.username !== 'PENDING'">
-                  🔑 <span v-if="showCardPassword[s.name]">{{ s.app_password }}</span><span v-else>••••••••</span>
-                  <button class="btn-icon" @click.stop="showCardPassword[s.name] = !showCardPassword[s.name]" style="background:none;border:none;cursor:pointer;font-size:14px;padding:2px 6px;">
-                    {{ showCardPassword[s.name] ? '🙈' : '👁' }}
+                <div class="site-user">
+                  <Icon name="user" :size="14" />
+                  {{ s.username === 'PENDING' ? 'Belum diisi — klik Edit' : s.username }}
+                </div>
+                <div v-if="s.username && s.username !== 'PENDING'" class="site-pass">
+                  <Icon name="key" :size="14" />
+                  <span v-if="showCardPassword[s.name]">{{ s.app_password }}</span>
+                  <span v-else>••••••••</span>
+                  <button class="btn-icon pass-toggle"
+                          :aria-label="showCardPassword[s.name] ? 'Sembunyikan sandi' : 'Tampilkan sandi'"
+                          :title="showCardPassword[s.name] ? 'Sembunyikan sandi' : 'Tampilkan sandi'"
+                          @click.stop="showCardPassword[s.name] = !showCardPassword[s.name]">
+                    <Icon :name="showCardPassword[s.name] ? 'eye-off' : 'eye'" :size="15" />
                   </button>
                 </div>
               </div>
               <div class="site-actions">
-                <button class="btn btn-sm" @click="openSiteForm(s)">✏️</button>
-                <button class="btn btn-sm" @click="testConnection(s)">🔌</button>
-                <button class="btn btn-sm btn-danger" @click="deleteSite(s.name)">🗑</button>
+                <button class="btn btn-sm" :aria-label="`Edit ${s.name}`" :title="`Edit ${s.name}`"
+                        @click="openSiteForm(s)">
+                  <Icon name="edit" :size="15" />
+                </button>
+                <button class="btn btn-sm" :aria-label="`Test koneksi ${s.name}`"
+                        :title="`Test koneksi ${s.name}`" @click="testConnection(s)">
+                  <Icon name="power" :size="15" />
+                </button>
+                <button class="btn btn-sm btn-danger" :aria-label="`Hapus ${s.name}`"
+                        :title="`Hapus ${s.name}`" @click="deleteSite(s.name)">
+                  <Icon name="trash" :size="15" />
+                </button>
               </div>
             </div>
           </div>
-        </div>
-      </div>
+        </SectionCard>
+      </section>
 
       <!-- ===== TAB: SCRAPE ===== -->
-      <div v-if="activeTab === 'scrape'" class="tab-content">
-        <div class="card card-pad">
-          <h4>🔍 Scrape Articles</h4>
+      <section v-if="activeTab === 'scrape'" id="panel-scrape" class="workspace-section"
+               role="tabpanel" aria-labelledby="tab-scrape">
+        <SectionCard title="Scrape Articles" icon="search">
           <div class="scrape-controls">
             <div class="field">
-              <label>Sumber Berita</label>
-              <select class="select" v-model="selectedSource">
-                <option value="all">🌐 Semua Sumber</option>
-                <option value="newsmaker">📰 Newsmaker.id</option>
-                <option value="detik">📰 Detik Finance</option>
+              <label for="scrape-source">Sumber Berita</label>
+              <select id="scrape-source" class="select" v-model="selectedSource">
+                <option value="all">Semua Sumber</option>
+                <option value="newsmaker">Newsmaker.id</option>
+                <option value="detik">Detik Finance</option>
               </select>
             </div>
             <div class="field">
-              <label>Halaman</label>
-              <input class="input" type="number" v-model.number="scrapePages" min="1" max="20" style="width:70px;" />
+              <label for="scrape-pages">Halaman</label>
+              <input id="scrape-pages" class="input" type="number" v-model.number="scrapePages"
+                     min="1" max="20" style="width:80px;" />
             </div>
             <button class="btn btn-primary" :disabled="scrapeBusy" @click="scrapeArticles">
-              {{ scrapeBusy ? '⏳ Scraping...' : '🔍 Check Articles' }}
+              <Icon name="search" :size="16" />
+              {{ scrapeBusy ? 'Scraping...' : 'Check Articles' }}
             </button>
           </div>
-        </div>
+        </SectionCard>
 
         <!-- Articles Preview -->
-        <div v-if="articles.length" class="card card-pad">
-          <div class="card-header">
-            <h4>📄 {{ articles.length }} Artikel Ditemukan</h4>
-            <div class="card-actions">
-              <span class="selected-count">{{ selectedCount }} dipilih</span>
-              <button class="btn btn-sm" @click="sourceFilter = 'all'" :class="{ 'btn-primary': sourceFilter === 'all' }">🌐 Semua ({{ sourceCount.all }})</button>
-              <button class="btn btn-sm" @click="sourceFilter = 'newsmaker'" :class="{ 'btn-primary': sourceFilter === 'newsmaker' }">📰 Newsmaker ({{ sourceCount.newsmaker }})</button>
-              <button class="btn btn-sm" @click="sourceFilter = 'detik_finance'" :class="{ 'btn-primary': sourceFilter === 'detik_finance' }">📰 Detik ({{ sourceCount.detik_finance }})</button>
-              <button class="btn btn-sm" @click="toggleAllArticles">{{ selectedCount === filteredArticles.length ? 'Deselect All' : 'Select All' }}</button>
-              <button class="btn btn-primary btn-sm" :disabled="!selectedCount || !selectedSite" @click="activeTab = 'upload'">
-                📤 Upload {{ selectedCount }} →
-              </button>
-            </div>
-          </div>
+        <SectionCard v-if="articles.length" :title="`${articles.length} Artikel Ditemukan`" icon="file">
+          <template #actions>
+            <span class="selected-count tnum">{{ selectedCount }} dipilih</span>
+            <button class="btn btn-sm" :class="{ 'btn-primary': sourceFilter === 'all' }"
+                    @click="sourceFilter = 'all'">Semua ({{ sourceCount.all }})</button>
+            <button class="btn btn-sm" :class="{ 'btn-primary': sourceFilter === 'newsmaker' }"
+                    @click="sourceFilter = 'newsmaker'">Newsmaker ({{ sourceCount.newsmaker }})</button>
+            <button class="btn btn-sm" :class="{ 'btn-primary': sourceFilter === 'detik_finance' }"
+                    @click="sourceFilter = 'detik_finance'">Detik ({{ sourceCount.detik_finance }})</button>
+            <button class="btn btn-sm" @click="toggleAllArticles">
+              {{ selectedCount === filteredArticles.length ? 'Deselect All' : 'Select All' }}
+            </button>
+            <button class="btn btn-primary btn-sm" :disabled="!selectedCount || !selectedSite"
+                    @click="selectTab('upload')">
+              <Icon name="upload" :size="15" /> Upload {{ selectedCount }} →
+            </button>
+          </template>
+
           <div class="article-grid">
-            <div v-for="(a, i) in filteredArticles" :key="articles.indexOf(a)" class="article-card" :class="{ selected: selectedArticles.has(articles.indexOf(a)) }" @click="toggleArticle(articles.indexOf(a))">
+            <div v-for="a in filteredArticles" :key="articles.indexOf(a)" class="article-card"
+                 :class="{ selected: selectedArticles.has(articles.indexOf(a)) }"
+                 @click="toggleArticle(articles.indexOf(a))">
               <div class="article-check">
-                <input type="checkbox" :checked="selectedArticles.has(articles.indexOf(a))" @click.stop />
+                <input type="checkbox" :checked="selectedArticles.has(articles.indexOf(a))"
+                       :aria-label="`Pilih ${a.title}`" @click.stop
+                       @change="toggleArticle(articles.indexOf(a))" />
               </div>
-              <div class="article-thumb" v-if="a.image_url">
-                <img :src="a.image_url" :alt="a.title" loading="lazy" @error="$event.target.style.display='none'" />
+              <div v-if="a.image_url" class="article-thumb">
+                <img :src="a.image_url" :alt="a.title" loading="lazy"
+                     @error="$event.target.style.display='none'" />
               </div>
               <div class="article-body">
                 <div class="article-title">{{ a.title }}</div>
                 <div class="article-meta">
-                  <span class="badge" :class="a.source === 'newsmaker' ? 'badge-cyan' : 'badge-orange'">{{ sourceLabel(a.source) }}</span>
-                  <span class="badge badge-purple">{{ a.category }}</span>
-                  <span class="article-date">{{ a.publish_date }}</span>
-                  <span class="article-chars" v-if="a.content">{{ a.content.length }} chars</span>
+                  <StatusBadge :tone="a.source === 'newsmaker' ? 'info' : 'warning'"
+                               :label="sourceLabel(a.source)" />
+                  <StatusBadge tone="accent" :label="a.category || '—'" />
+                  <span class="article-date tnum">{{ a.publish_date }}</span>
+                  <span v-if="a.content" class="article-chars tnum">{{ a.content.length }} chars</span>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      </div>
+        </SectionCard>
+      </section>
 
       <!-- ===== TAB: UPLOAD ===== -->
-      <div v-if="activeTab === 'upload'" class="tab-content">
-        <div class="card card-pad">
-          <h4>📤 Upload to WordPress</h4>
+      <section v-if="activeTab === 'upload'" id="panel-upload" class="workspace-section"
+               role="tabpanel" aria-labelledby="tab-upload">
+        <SectionCard title="Upload to WordPress" icon="upload">
           <div class="scrape-controls">
-            <div class="field" style="flex:1">
-              <label>Target Site</label>
-              <select class="select" v-model="selectedSite">
+            <div class="field" style="flex:1;min-width:220px;">
+              <label for="upload-site">Target Site</label>
+              <select id="upload-site" class="select" v-model="selectedSite">
                 <option value="">— Pilih Site —</option>
                 <option v-for="s in siteNames" :key="s" :value="s">{{ s }}</option>
               </select>
@@ -680,287 +758,382 @@ onMounted(() => { loadSites(); loadDashboard(); document.documentElement.classLi
 
           <!-- SEO Settings -->
           <div class="settings-panel">
-            <label class="toggle-label"><input type="checkbox" v-model="settings.seo_optimize" /> 🔍 Auto-SEO</label>
-            <label class="toggle-label"><input type="checkbox" v-model="settings.backlinks" /> 🔗 Backlinks</label>
-            <label class="toggle-label" title="Set fokus keyword Rank Math (meta rank_math_focus_keyword) dari judul artikel">
-              <input type="checkbox" v-model="settings.rank_math_keywords" /> 🎯 Keyword Rank Math
+            <label class="toggle-label">
+              <input type="checkbox" v-model="settings.seo_optimize" /> Auto-SEO
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" v-model="settings.backlinks" /> Backlinks
+            </label>
+            <label class="toggle-label"
+                   title="Set fokus keyword Rank Math (meta rank_math_focus_keyword) dari judul artikel">
+              <input type="checkbox" v-model="settings.rank_math_keywords" /> Keyword Rank Math
             </label>
             <div class="inline-field">
-              Max: <input class="input input-sm" type="number" v-model.number="settings.max_backlinks" min="1" max="10" />
+              <label for="upload-max-backlinks">Max backlinks</label>
+              <input id="upload-max-backlinks" class="input" type="number"
+                     v-model.number="settings.max_backlinks" min="1" max="10" style="width:72px;" />
             </div>
-            <input class="input" v-model="settings.static_tags" placeholder="Tags (comma separated)" style="flex:1;min-width:200px;" />
-            <input class="input" v-model="settings.rank_math_description_tpl" placeholder="Meta description Rank Math — {judul}, {kategori}, {sumber} (kosong = default)" style="flex:1;min-width:200px;" />
-            <input class="input" v-model="settings.rank_math_title_tpl" placeholder="SEO title Rank Math — {judul}, {kategori} (kosong = judul post)" style="flex:1;min-width:200px;" />
+          </div>
+          <div class="form-grid" style="margin-top:10px;">
+            <div class="field">
+              <label for="upload-static-tags">Tags statis</label>
+              <input id="upload-static-tags" class="input" v-model="settings.static_tags"
+                     placeholder="Tags (comma separated)" />
+            </div>
+            <div class="field">
+              <label for="upload-rm-desc">Meta description Rank Math</label>
+              <input id="upload-rm-desc" class="input" v-model="settings.rank_math_description_tpl"
+                     placeholder="Template description — {judul}, {kategori}, {sumber} (kosong = default)" />
+            </div>
+            <div class="field">
+              <label for="upload-rm-title">SEO title Rank Math</label>
+              <input id="upload-rm-title" class="input" v-model="settings.rank_math_title_tpl"
+                     placeholder="Template title — {judul}, {kategori} (kosong = judul post)" />
+            </div>
           </div>
 
-          <button class="btn btn-primary btn-lg" :disabled="uploadBusy || !selectedSite || !selectedCount" @click="uploadToWP" style="width:100%;margin-top:12px;">
-            {{ uploadBusy ? '⏳ Uploading...' : `📤 Upload ${selectedCount} Artikel` }}
+          <button class="btn btn-primary upload-btn"
+                  :disabled="uploadBusy || !selectedSite || !selectedCount" @click="uploadToWP">
+            <Icon name="upload" :size="16" />
+            {{ uploadBusy ? 'Uploading...' : `Upload ${selectedCount} Artikel` }}
           </button>
-        </div>
+        </SectionCard>
 
         <!-- Upload Result -->
-        <div v-if="uploadResult" class="card card-pad result-card">
-          <h4>📊 Hasil Upload</h4>
+        <SectionCard v-if="uploadResult" title="Hasil Upload" icon="chart">
           <div class="result-stats">
-            <div class="result-stat green"><span class="result-num">{{ uploadResult.new_posts }}</span><span>Baru</span></div>
-            <div class="result-stat blue"><span class="result-num">{{ uploadResult.updated_posts }}</span><span>Update</span></div>
-            <div class="result-stat red" v-if="uploadResult.errors?.length"><span class="result-num">{{ uploadResult.errors.length }}</span><span>Error</span></div>
+            <div class="result-stat green">
+              <span class="result-num tnum">{{ uploadResult.new_posts }}</span><span>Baru</span>
+            </div>
+            <div class="result-stat blue">
+              <span class="result-num tnum">{{ uploadResult.updated_posts }}</span><span>Update</span>
+            </div>
+            <div v-if="uploadResult.errors?.length" class="result-stat red">
+              <span class="result-num tnum">{{ uploadResult.errors.length }}</span><span>Error</span>
+            </div>
           </div>
           <div v-if="uploadResult.sitemap_ping?.length" class="ping-info">
-            📡 Sitemap ping: {{ uploadResult.sitemap_ping.join(', ') }}
+            <Icon name="globe" :size="14" /> Sitemap ping: {{ uploadResult.sitemap_ping.join(', ') }}
           </div>
-        </div>
+        </SectionCard>
 
         <!-- Upload Log -->
-        <div v-if="showUploadLog && uploadLog.length" class="card card-pad">
-          <h4>📝 Upload Log</h4>
+        <SectionCard v-if="showUploadLog && uploadLog.length" title="Upload Log" icon="log">
           <div class="log-list">
             <div v-for="(l, i) in uploadLog" :key="i" class="log-item" :class="l.type">
-              <span class="log-time">{{ l.time }}</span>
+              <span class="log-time tnum">{{ l.time }}</span>
               <span class="log-text">{{ l.text }}</span>
             </div>
           </div>
-        </div>
-      </div>
+        </SectionCard>
+      </section>
 
       <!-- ===== TAB: SEO ===== -->
-      <div v-if="activeTab === 'seo'" class="tab-content">
+      <section v-if="activeTab === 'seo'" id="panel-seo" class="workspace-section"
+               role="tabpanel" aria-labelledby="tab-seo">
         <!-- Duplicate Checker -->
-        <div class="card card-pad">
-          <h4>🔍 Duplicate Checker</h4>
+        <SectionCard title="Duplicate Checker" icon="search">
           <div class="scrape-controls">
-            <select class="select" v-model="dupSite" style="flex:1">
+            <select class="select" v-model="dupSite" aria-label="Pilih site untuk cek duplikat"
+                    style="flex:1;min-width:200px;">
               <option value="">— Pilih Site —</option>
               <option v-for="s in siteNames" :key="s" :value="s">{{ s }}</option>
             </select>
             <button class="btn" :disabled="dupBusy || !dupSite" @click="checkDuplicates">
-              {{ dupBusy ? '⏳ Checking...' : '🔍 Check' }}
+              <Icon name="search" :size="15" />
+              {{ dupBusy ? 'Checking...' : 'Check' }}
             </button>
             <button class="btn btn-sm btn-danger" :disabled="dupBusy || !dupSite" @click="deleteAllPosts">
-              {{ dupBusy ? '⏳ ...' : '🗑 Hapus Semua' }}
+              <Icon name="trash" :size="14" />
+              {{ dupBusy ? '...' : 'Hapus Semua' }}
             </button>
           </div>
-          <div class="scrape-controls" style="margin-top:8px">
-            <span class="empty" style="flex:1;padding:4px 0">💡 Duplikat dikenali dari judul (abaikan kapital/tanda baca). Yang disimpan: versi TERBARU tiap grup.</span>
-            <button class="btn btn-sm btn-danger" :disabled="cleanupBusy || dupBusy || !dupSite" @click="cleanupAllDuplicates">
-              {{ cleanupBusy ? `🧹 Menghapus... (${cleanupDone})` : '🧹 Hapus Duplikat (Simpan Terbaru)' }}
+          <div class="scrape-controls" style="margin-top:10px;">
+            <p class="muted tiny info-line">
+              <Icon name="info" :size="14" />
+              Duplikat dikenali dari judul (abaikan kapital/tanda baca). Yang disimpan: versi TERBARU tiap grup.
+            </p>
+            <button class="btn btn-sm btn-danger" :disabled="cleanupBusy || dupBusy || !dupSite"
+                    @click="cleanupAllDuplicates">
+              <Icon name="trash" :size="14" />
+              {{ cleanupBusy ? `Menghapus... (${cleanupDone})` : 'Hapus Duplikat (Simpan Terbaru)' }}
             </button>
           </div>
-          <div v-if="cleanupDone > 0" class="empty" style="color:#16a34a;padding:6px 0 0">
-            ✅ Sesi ini: {{ cleanupDone }} duplikat sudah dihapus — klik Check untuk memastikan bersih.
-          </div>
+          <p v-if="cleanupDone > 0" class="cleanup-note tiny">
+            <Icon name="check-circle" :size="14" />
+            Sesi ini: <span class="tnum">{{ cleanupDone }}</span> duplikat sudah dihapus — klik Check untuk memastikan bersih.
+          </p>
           <div v-if="duplicates.length" class="dup-list">
             <div v-for="(d, i) in duplicates" :key="i" class="dup-item">
               <div class="dup-info">
                 <span class="dup-title">{{ d.title }}</span>
-                <span class="badge badge-red">{{ d.count }}x</span>
+                <StatusBadge tone="danger" :label="`${d.count}x`" />
               </div>
-              <button v-if="d.count > 1" class="btn btn-sm btn-danger" :disabled="dupBusy || cleanupBusy" @click="deleteDuplicate(d.post_ids)">🗑 Hapus {{ d.count - 1 }} duplikat</button>
+              <button v-if="d.count > 1" class="btn btn-sm btn-danger"
+                      :disabled="dupBusy || cleanupBusy" @click="deleteDuplicate(d.post_ids)">
+                <Icon name="trash" :size="14" /> Hapus {{ d.count - 1 }} duplikat
+              </button>
             </div>
           </div>
-          <div v-else-if="dupSite && !dupBusy" class="empty">Tidak ada duplikat ✅</div>
-        </div>
+          <EmptyState v-else-if="dupSite && !dupBusy" icon="check-circle" message="Tidak ada duplikat" />
+        </SectionCard>
 
         <!-- Backlinks Config -->
-        <div class="card card-pad">
-          <div class="card-header">
-            <h4>🔗 Backlinks Config</h4>
-            <button class="btn btn-sm" @click="openBacklinksModal">⚙️ Manage</button>
+        <SectionCard title="Backlinks Config" icon="link">
+          <template #actions>
+            <button class="btn btn-sm" @click="openBacklinksModal">
+              <Icon name="settings" :size="15" /> Manage
+            </button>
+          </template>
+          <div class="stat-grid">
+            <StatCard icon="shield" label="Authority Sites"
+                      :value="Object.keys(authoritySites).length" color="#0891b2" />
+            <StatCard icon="link" label="Keyword Mappings"
+                      :value="Object.keys(keywordMapping).length" color="#7c3aed" />
           </div>
-          <div class="seo-stats">
-            <div class="seo-stat">
-              <span class="seo-stat-num">{{ Object.keys(authoritySites).length }}</span>
-              <span>Authority Sites</span>
-            </div>
-            <div class="seo-stat">
-              <span class="seo-stat-num">{{ Object.keys(keywordMapping).length }}</span>
-              <span>Keyword Mappings</span>
-            </div>
-          </div>
-        </div>
-      </div>
+        </SectionCard>
+      </section>
 
       <!-- ===== TAB: ANALYTICS ===== -->
-      <div v-if="activeTab === 'analytics'" class="tab-content">
-        <div class="card card-pad">
-          <h4>📈 Performance Analytics</h4>
-          <div class="stats-grid small">
-            <div class="stat-card mini">
-              <div class="stat-value">{{ analytics.total_articles }}</div>
-              <div class="stat-label">Total Published</div>
-            </div>
-            <div class="stat-card mini" v-for="(count, site) in analytics.by_site" :key="site">
-              <div class="stat-value">{{ count }}</div>
-              <div class="stat-label">{{ site }}</div>
-            </div>
+      <section v-if="activeTab === 'analytics'" id="panel-analytics" class="workspace-section"
+               role="tabpanel" aria-labelledby="tab-analytics">
+        <SectionCard title="Performance Analytics" icon="chart">
+          <div class="stat-grid">
+            <StatCard icon="file" label="Total Published" :value="analytics.total_articles" color="#2563eb" />
+            <StatCard v-for="(count, site) in analytics.by_site" :key="site"
+                      icon="globe" :label="site" :value="count" color="#0891b2" />
           </div>
 
           <!-- Daily Breakdown -->
           <div v-if="Object.keys(analytics.by_date).length" class="daily-chart">
-            <h5>📅 Harian</h5>
+            <h3 class="chart-title">
+              <Icon name="calendar" :size="16" /> Harian
+            </h3>
             <div class="chart-bars">
               <div v-for="(count, date) in analytics.by_date" :key="date" class="chart-bar-wrapper">
+                <div class="chart-value tnum">{{ count }}</div>
                 <div class="chart-bar" :style="{ height: Math.min(count * 10, 100) + '%' }"></div>
-                <div class="chart-label">{{ date.slice(5) }}</div>
-                <div class="chart-value">{{ count }}</div>
+                <div class="chart-label tnum">{{ date.slice(5) }}</div>
               </div>
             </div>
           </div>
-        </div>
-      </div>
+        </SectionCard>
+      </section>
 
       <!-- ===== TAB: REPORT ===== -->
-      <div v-if="activeTab === 'report'" class="tab-content">
-        <div class="card card-pad">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-            <h4>📋 Upload Report</h4>
-            <div style="display:flex;gap:6px;">
-              <button class="btn btn-sm btn-primary" @click="exportReportCSV">📥 Export CSV</button>
-              <button class="btn btn-sm" @click="loadReport">🔄 Refresh</button>
-            </div>
-          </div>
+      <section v-if="activeTab === 'report'" id="panel-report" class="workspace-section"
+               role="tabpanel" aria-labelledby="tab-report">
+        <SectionCard title="Upload Report" icon="list">
+          <template #actions>
+            <button class="btn btn-sm btn-primary" @click="exportReportCSV">
+              <Icon name="download" :size="15" /> Export CSV
+            </button>
+            <button class="btn btn-sm" @click="loadReport">
+              <Icon name="refresh" :size="15" /> Refresh
+            </button>
+          </template>
 
           <!-- Summary -->
-          <div class="stats-grid small" style="margin-bottom:16px;">
-            <div class="stat-card mini"><div class="stat-value">{{ reportSummary.total }}</div><div class="stat-label">Total</div></div>
-            <div class="stat-card mini"><div class="stat-value" style="color:#10b981;">{{ reportSummary.new }}</div><div class="stat-label">New</div></div>
-            <div class="stat-card mini"><div class="stat-value" style="color:#3b82f6;">{{ reportSummary.updated }}</div><div class="stat-label">Updated</div></div>
-            <div class="stat-card mini"><div class="stat-value" style="color:#ef4444;">{{ reportSummary.error }}</div><div class="stat-label">Error</div></div>
-            <div class="stat-card mini"><div class="stat-value">{{ reportSummary.avg_seo }}</div><div class="stat-label">Avg SEO</div></div>
+          <div class="stat-grid" style="margin-bottom:16px;">
+            <StatCard icon="list" label="Total" :value="reportSummary.total ?? 0" color="#2563eb" />
+            <StatCard icon="check-circle" label="New" :value="reportSummary.new ?? 0" color="#059669" />
+            <StatCard icon="refresh" label="Updated" :value="reportSummary.updated ?? 0" color="#2563eb" />
+            <StatCard icon="alert-triangle" label="Error" :value="reportSummary.error ?? 0" color="#dc2626" />
+            <StatCard icon="chart" label="Avg SEO" :value="reportSummary.avg_seo ?? 0" color="#7c3aed" />
           </div>
 
           <!-- Filters -->
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:end;">
-            <div class="field" style="min-width:120px;"><label style="font-size:11px;">Dari</label><input class="input" type="date" v-model="reportFilter.date_from" style="font-size:12px;" /></div>
-            <div class="field" style="min-width:120px;"><label style="font-size:11px;">Sampai</label><input class="input" type="date" v-model="reportFilter.date_to" style="font-size:12px;" /></div>
-            <div class="field" style="min-width:100px;">
-              <label style="font-size:11px;">Site</label>
-              <select class="select" v-model="reportFilter.site" style="font-size:12px;"><option value="">Semua</option><option v-for="s in reportFilterOptions.sites" :key="s" :value="s">{{ s }}</option></select>
+          <FilterBar :result-count="reportArticles.length" unit="artikel"
+                     show-reset reset-label="Reset" @reset="resetReportFilter">
+            <div class="field">
+              <label for="report-date-from">Dari</label>
+              <input id="report-date-from" class="input" type="date" v-model="reportFilter.date_from" />
             </div>
-            <div class="field" style="min-width:100px;">
-              <label style="font-size:11px;">Status</label>
-              <select class="select" v-model="reportFilter.status" style="font-size:12px;">
-                <option value="">Semua</option><option value="new">✅ New</option><option value="updated">🔄 Updated</option><option value="error">❌ Error</option>
+            <div class="field">
+              <label for="report-date-to">Sampai</label>
+              <input id="report-date-to" class="input" type="date" v-model="reportFilter.date_to" />
+            </div>
+            <div class="field">
+              <label for="report-site">Site</label>
+              <select id="report-site" class="select" v-model="reportFilter.site">
+                <option value="">Semua</option>
+                <option v-for="s in reportFilterOptions.sites" :key="s" :value="s">{{ s }}</option>
               </select>
             </div>
-            <div class="field" style="min-width:100px;">
-              <label style="font-size:11px;">Sumber</label>
-              <select class="select" v-model="reportFilter.source" style="font-size:12px;"><option value="">Semua</option><option v-for="s in reportFilterOptions.sources" :key="s" :value="s">{{ s }}</option></select>
+            <div class="field">
+              <label for="report-status">Status</label>
+              <select id="report-status" class="select" v-model="reportFilter.status">
+                <option value="">Semua</option>
+                <option value="new">New</option>
+                <option value="updated">Updated</option>
+                <option value="error">Error</option>
+              </select>
             </div>
-            <div class="field" style="min-width:120px;"><label style="font-size:11px;">Cari Judul</label><input class="input" v-model="reportFilter.search" placeholder="keyword..." style="font-size:12px;" /></div>
-            <button class="btn btn-sm btn-primary" @click="loadReport">🔍 Filter</button>
-            <button class="btn btn-sm" @click="resetReportFilter">↩️ Reset</button>
-          </div>
-
-          <!-- Loading -->
-          <div v-if="reportBusy" style="text-align:center;padding:20px;color:var(--muted,#64748b);">⏳ Memuat report...</div>
-
-          <!-- Empty -->
-          <div v-else-if="!reportArticles.length" class="empty">Belum ada data upload. Lakukan upload terlebih dahulu.</div>
+            <div class="field">
+              <label for="report-source">Sumber</label>
+              <select id="report-source" class="select" v-model="reportFilter.source">
+                <option value="">Semua</option>
+                <option v-for="s in reportFilterOptions.sources" :key="s" :value="s">{{ s }}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="report-search">Cari Judul</label>
+              <input id="report-search" class="input" v-model="reportFilter.search" placeholder="keyword..." />
+            </div>
+            <button class="btn btn-sm btn-primary filter-submit" @click="loadReport">
+              <Icon name="filter" :size="14" /> Filter
+            </button>
+          </FilterBar>
 
           <!-- Table -->
-          <div v-else class="report-table-wrapper" style="overflow-x:auto;max-height:500px;overflow-y:auto;">
-            <table class="report-table" style="width:100%;border-collapse:collapse;font-size:12px;">
-              <thead style="position:sticky;top:0;background:var(--bg,#fff);z-index:1;">
-                <tr style="border-bottom:2px solid var(--border,#e2e8f0);text-align:left;">
-                  <th style="padding:8px;">Tanggal</th>
-                  <th style="padding:8px;">Judul</th>
-                  <th style="padding:8px;">Kategori</th>
-                  <th style="padding:8px;">Sumber</th>
-                  <th style="padding:8px;">Status</th>
-                  <th style="padding:8px;">SEO</th>
-                  <th style="padding:8px;">Site</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(a, i) in reportArticles" :key="i" style="border-bottom:1px solid var(--border,#f1f5f9);">
-                  <td style="padding:6px 8px;white-space:nowrap;">{{ a.upload_date }} {{ a.upload_time }}</td>
-                  <td style="padding:6px 8px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ a.title }}</td>
-                  <td style="padding:6px 8px;"><span style="padding:2px 8px;background:#e0e7ff;color:#3730a3;border-radius:10px;font-size:11px;">{{ a.category || '-' }}</span></td>
-                  <td style="padding:6px 8px;font-size:11px;">{{ a.source || '-' }}</td>
-                  <td style="padding:6px 8px;">
-                    <span v-if="a.status === 'new'" style="color:#10b981;font-weight:600;">✅ New</span>
-                    <span v-else-if="a.status === 'updated'" style="color:#3b82f6;font-weight:600;">🔄 Updated</span>
-                    <span v-else style="color:#ef4444;font-weight:600;">❌ {{ a.error || 'Error' }}</span>
-                  </td>
-                  <td style="padding:6px 8px;">
-                    <span :style="{ color: seoColor(a.seo_score), fontWeight: 600 }">{{ a.seo_score }}</span>
-                  </td>
-                  <td style="padding:6px 8px;font-size:11px;">{{ a.upload_site }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div style="margin-top:8px;font-size:11px;color:var(--muted,#64748b);">Menampilkan {{ reportArticles.length }} artikel</div>
-        </div>
-      </div>
-
+          <DataTable :columns="reportColumns" :rows="reportRows" row-key="__rowKey"
+                     :loading="reportBusy" loading-label="Memuat report…"
+                     caption="Laporan upload artikel">
+            <template #cell-uploaded="{ row }">
+              <span class="tiny tnum">{{ row.upload_date }} {{ row.upload_time }}</span>
+            </template>
+            <template #cell-title="{ row }">
+              <span class="title-cell" :title="row.title">{{ row.title }}</span>
+            </template>
+            <template #cell-category="{ row }">
+              <StatusBadge tone="accent" :label="row.category || '-'" />
+            </template>
+            <template #cell-source="{ row }">
+              <span class="tiny">{{ row.source || '-' }}</span>
+            </template>
+            <template #cell-status="{ row }">
+              <StatusBadge v-if="row.status === 'new'" tone="success" icon="check-circle" label="New" />
+              <StatusBadge v-else-if="row.status === 'updated'" tone="info" icon="refresh" label="Updated" />
+              <StatusBadge v-else tone="danger" icon="alert-triangle" :label="row.error || 'Error'" />
+            </template>
+            <template #cell-seo="{ row }">
+              <span class="tnum" :style="{ color: seoColor(row.seo_score), fontWeight: 600 }">{{ row.seo_score }}</span>
+            </template>
+            <template #cell-site="{ row }">
+              <span class="tiny">{{ row.upload_site }}</span>
+            </template>
+            <template #empty>
+              <EmptyState icon="file" message="Belum ada data upload"
+                          hint="Lakukan upload terlebih dahulu." />
+            </template>
+            <template #footer>
+              <div class="muted tiny tnum" style="margin-top:8px;">Menampilkan {{ reportArticles.length }} artikel</div>
+            </template>
+          </DataTable>
+        </SectionCard>
+      </section>
     </template>
 
     <!-- FAB -->
     <div class="fab-container">
       <div v-if="showFab" class="fab-menu">
-        <button class="fab-item" @click="activeTab = 'scrape'; showFab = false">🔍 Scrape</button>
-        <button class="fab-item" @click="activeTab = 'upload'; showFab = false">📤 Upload</button>
-        <button class="fab-item" @click="openBacklinksModal; showFab = false">🔗 Backlinks</button>
-        <button class="fab-item" @click="showHistory = true; showFab = false">📊 History</button>
+        <button class="fab-item" @click="selectTab('scrape'); showFab = false">
+          <Icon name="search" :size="15" /> Scrape
+        </button>
+        <button class="fab-item" @click="selectTab('upload'); showFab = false">
+          <Icon name="upload" :size="15" /> Upload
+        </button>
+        <button class="fab-item" @click="openBacklinksModal(); showFab = false">
+          <Icon name="link" :size="15" /> Backlinks
+        </button>
+        <button class="fab-item" @click="showHistory = true; showFab = false">
+          <Icon name="chart" :size="15" /> History
+        </button>
       </div>
-      <button class="fab-btn" @click="showFab = !showFab" :class="{ open: showFab }">+</button>
+      <button class="fab-btn" :class="{ open: showFab }" :aria-expanded="showFab"
+              aria-label="Aksi cepat" title="Aksi cepat" @click="showFab = !showFab">
+        <Icon name="plus" :size="24" />
+      </button>
     </div>
 
     <!-- Onboarding Modal -->
-    <Modal v-if="showOnboarding" title="🎯 Getting Started" @close="showOnboarding = false" style="max-width:500px;">
+    <Modal v-if="showOnboarding" title="Getting Started" @close="showOnboarding = false">
       <div class="onboarding">
         <div class="onboarding-progress">
-          <div class="onboarding-bar"><div class="onboarding-fill" :style="{ width: onboardingProgress + '%' }"></div></div>
-          <span>{{ onboardingProgress }}%</span>
+          <div class="onboarding-bar" role="progressbar" aria-label="Progres panduan"
+               :aria-valuenow="onboardingProgress" aria-valuemin="0" aria-valuemax="100">
+            <div class="onboarding-fill" :style="{ width: onboardingProgress + '%' }"></div>
+          </div>
+          <span class="tnum">{{ onboardingProgress }}%</span>
         </div>
-        <div v-for="(task, i) in onboardingTasks" :key="i" class="onboarding-item" :class="{ done: task.done.value }">
-          <span class="onboarding-check">{{ task.done.value ? '✅' : '⬜' }}</span>
-          <span class="onboarding-icon">{{ task.icon }}</span>
+        <div v-for="(task, i) in onboardingTasks" :key="i" class="onboarding-item"
+             :class="{ done: task.done.value }">
+          <Icon :name="task.done.value ? 'check-circle' : 'clock'" :size="18" />
+          <Icon :name="task.icon" :size="18" />
           <span>{{ task.text }}</span>
         </div>
       </div>
     </Modal>
 
     <!-- Modal: Site Form -->
-    <Modal v-if="showSiteForm" :title="siteForm.name ? '✏️ Edit Site' : '➕ Add Site'" @close="showSiteForm = false">
+    <Modal v-if="showSiteForm" :title="siteForm.name ? 'Edit Site' : 'Add Site'" @close="showSiteForm = false">
       <div class="form-grid">
-        <div class="field"><label>Name *</label><input class="input" v-model="siteForm.name" :disabled="!!siteForm.name" /></div>
-        <div class="field"><label>Branch Code</label><input class="input" v-model="siteForm.branch_code" placeholder="SBY, JKT, BDG, ..." style="text-transform:uppercase;" /></div>
-        <div class="field"><label>API URL *</label><input class="input" v-model="siteForm.wp_url" placeholder="https://site.com/wp-json/wp/v2/posts" /></div>
-        <div class="field"><label>Media URL</label><input class="input" v-model="siteForm.wp_media_url" /></div>
-        <div class="field"><label>Username *</label><input class="input" v-model="siteForm.username" /></div>
-        <div class="field"><label>Password {{ siteForm.name ? '(kosong = skip)' : '*' }}</label>
-          <div style="display:flex;gap:4px;align-items:center;">
-            <input class="input" v-model="siteForm.app_password" :type="showFormPassword ? 'text' : 'password'" style="flex:1;" />
-            <button class="btn-icon" @click="showFormPassword = !showFormPassword" style="background:none;border:1px solid var(--border,#e2e8f0);border-radius:6px;cursor:pointer;font-size:16px;padding:8px 10px;flex-shrink:0;">
-              {{ showFormPassword ? '🙈' : '👁' }}
+        <div class="field">
+          <label for="site-name">Name <span class="req">*</span></label>
+          <input id="site-name" class="input" v-model="siteForm.name" :disabled="!!siteForm.name" />
+        </div>
+        <div class="field">
+          <label for="site-branch">Branch Code</label>
+          <input id="site-branch" class="input" v-model="siteForm.branch_code"
+                 placeholder="SBY, JKT, BDG, ..." style="text-transform:uppercase;" />
+        </div>
+        <div class="field">
+          <label for="site-wp-url">API URL <span class="req">*</span></label>
+          <input id="site-wp-url" class="input" v-model="siteForm.wp_url"
+                 placeholder="https://site.com/wp-json/wp/v2/posts" />
+        </div>
+        <div class="field">
+          <label for="site-media-url">Media URL</label>
+          <input id="site-media-url" class="input" v-model="siteForm.wp_media_url" />
+        </div>
+        <div class="field">
+          <label for="site-username">Username <span class="req">*</span></label>
+          <input id="site-username" class="input" v-model="siteForm.username" />
+        </div>
+        <div class="field">
+          <label for="site-password">Password {{ siteForm.name ? '(kosong = skip)' : '*' }}</label>
+          <div class="password-row">
+            <input id="site-password" class="input" v-model="siteForm.app_password"
+                   :type="showFormPassword ? 'text' : 'password'" style="flex:1;" />
+            <button class="btn-icon" type="button"
+                    :aria-label="showFormPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'"
+                    :title="showFormPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'"
+                    @click="showFormPassword = !showFormPassword">
+              <Icon :name="showFormPassword ? 'eye-off' : 'eye'" :size="16" />
             </button>
           </div>
         </div>
       </div>
       <div class="modal-footer">
         <button class="btn" @click="showSiteForm = false">Batal</button>
-        <button class="btn" :disabled="!siteForm.wp_url || !siteForm.username || !siteForm.app_password" @click="testFromForm">🔌 Test</button>
-        <button class="btn btn-primary" :disabled="busy || !siteForm.name || !siteForm.wp_url || !siteForm.username" @click="saveSite">💾 Simpan</button>
+        <button class="btn" :disabled="!siteForm.wp_url || !siteForm.username || !siteForm.app_password"
+                @click="testFromForm">
+          <Icon name="power" :size="15" /> Test
+        </button>
+        <button class="btn btn-primary"
+                :disabled="busy || !siteForm.name || !siteForm.wp_url || !siteForm.username"
+                @click="saveSite">
+          <Icon name="save" :size="15" /> Simpan
+        </button>
       </div>
     </Modal>
 
     <!-- Modal: Backlinks -->
-    <Modal v-if="showBacklinks" title="🔗 Backlinks Config" @close="showBacklinks = false" style="max-width:800px;">
+    <Modal v-if="showBacklinks" title="Backlinks Config" wide @close="showBacklinks = false">
       <div class="backlinks-grid">
         <div>
-          <h4>Authority Sites ({{ Object.keys(authoritySites).length }})</h4>
+          <h4 class="config-head">Authority Sites ({{ Object.keys(authoritySites).length }})</h4>
           <div class="config-list">
             <div v-for="(url, name) in authoritySites" :key="name" class="config-item">
               <span class="config-name">{{ name }}</span>
-              <a :href="url" target="_blank" class="config-url">{{ url }}</a>
+              <a :href="url" target="_blank" rel="noopener" class="config-url">{{ url }}</a>
             </div>
+            <EmptyState v-if="!Object.keys(authoritySites).length" icon="shield"
+                        message="Belum ada authority site" />
           </div>
         </div>
         <div>
-          <h4>Keyword Mapping ({{ Object.keys(keywordMapping).length }})</h4>
+          <h4 class="config-head">Keyword Mapping ({{ Object.keys(keywordMapping).length }})</h4>
           <div class="config-list">
             <div v-for="(site, kw) in keywordMapping" :key="kw" class="config-item">
               <span class="config-kw">{{ kw }}</span>
@@ -969,289 +1142,275 @@ onMounted(() => { loadSites(); loadDashboard(); document.documentElement.classLi
             </div>
           </div>
           <div class="add-keyword">
-            <input class="input input-sm" v-model="newKeyword" placeholder="keyword" />
-            <select class="select input-sm" v-model="newSiteName">
+            <input class="input" v-model="newKeyword" aria-label="Keyword baru" placeholder="keyword" />
+            <select class="select" v-model="newSiteName" aria-label="Site tujuan keyword">
               <option value="">—</option>
               <option v-for="(_, n) in authoritySites" :key="n" :value="n">{{ n }}</option>
             </select>
-            <button class="btn btn-primary btn-sm" :disabled="busy || !newKeyword || !newSiteName" @click="saveKeywordMapping">➕</button>
+            <button class="btn btn-primary btn-sm" :disabled="busy || !newKeyword || !newSiteName"
+                    aria-label="Tambah pemetaan keyword" title="Tambah pemetaan keyword"
+                    @click="saveKeywordMapping">
+              <Icon name="plus" :size="15" />
+            </button>
           </div>
         </div>
       </div>
     </Modal>
 
     <!-- Modal: History -->
-    <Modal v-if="showHistory" title="📊 Upload History" @close="showHistory = false" style="max-width:800px;">
+    <Modal v-if="showHistory" title="Upload History" wide @close="showHistory = false">
       <div class="filter-row">
-        <input class="input input-sm" type="date" v-model="historyFilter.date_from" />
-        <input class="input input-sm" type="date" v-model="historyFilter.date_to" />
-        <select class="select input-sm" v-model="historyFilter.action">
+        <input class="input" type="date" v-model="historyFilter.date_from" aria-label="Dari tanggal" />
+        <input class="input" type="date" v-model="historyFilter.date_to" aria-label="Sampai tanggal" />
+        <select class="select" v-model="historyFilter.action" aria-label="Jenis aksi">
           <option value="">Semua</option>
-          <option value="scrape">🔍 Scrape</option>
-          <option value="upload">📤 Upload</option>
+          <option value="scrape">Scrape</option>
+          <option value="upload">Upload</option>
         </select>
-        <button class="btn btn-primary btn-sm" @click="loadHistory" :disabled="historyBusy">🔍</button>
+        <button class="btn btn-primary btn-sm" :disabled="historyBusy" @click="loadHistory">
+          <Icon name="search" :size="15" /> Terapkan
+        </button>
       </div>
-      <div class="config-list" style="max-height:400px;overflow-y:auto;">
-        <div v-for="(h, i) in historyList" :key="i" class="history-item">
-          <span class="history-badge" :class="h.action === 'upload' ? 'badge-blue' : 'badge-purple'">{{ h.action === 'upload' ? '📤' : '🔍' }}</span>
+      <div class="config-list history-list">
+        <EmptyState v-if="!historyList.length" icon="history" message="Belum ada riwayat" />
+        <div v-for="(h, i) in historyList" v-else :key="i" class="history-item">
+          <StatusBadge :tone="h.action === 'upload' ? 'info' : 'accent'"
+                       :icon="h.action === 'upload' ? 'upload' : 'search'"
+                       :label="h.action === 'upload' ? 'Upload' : 'Scrape'" />
           <div class="history-info">
             <span>{{ h.action === 'upload' ? `${h.new_posts || 0} baru` : `${h.articles_found || 0} artikel` }}</span>
-            <span class="history-meta">{{ h.date }} {{ h.time }} • {{ h.user }}</span>
+            <span class="history-meta tnum">{{ h.date }} {{ h.time }} · {{ h.user }}</span>
           </div>
         </div>
       </div>
     </Modal>
 
     <!-- Modal: Log -->
-    <Modal v-if="showLog" title="📝 Scraper Activity Log" @close="showLog = false" style="max-width:800px;">
-      <div class="log-filters" style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">
-        <button class="btn btn-sm" :class="{ 'btn-primary': logLevelFilter === '' }" @click="logLevelFilter = ''">All</button>
-        <button class="btn btn-sm" :class="{ 'btn-primary': logLevelFilter === 'ERROR' }" @click="logLevelFilter = 'ERROR'" style="color:#ef4444;">❌ Error</button>
-        <button class="btn btn-sm" :class="{ 'btn-primary': logLevelFilter === 'WARNING' }" @click="logLevelFilter = 'WARNING'" style="color:#f59e0b;">⚠️ Warning</button>
-        <button class="btn btn-sm" :class="{ 'btn-primary': logLevelFilter === 'INFO' }" @click="logLevelFilter = 'INFO'" style="color:#10b981;">ℹ️ Info</button>
-        <button class="btn btn-sm" :class="{ 'btn-primary': logLevelFilter === 'DEBUG' }" @click="logLevelFilter = 'DEBUG'" style="color:#6b7280;">🔍 Debug</button>
-        <select class="select" v-model="logCategoryFilter" style="max-width:180px;padding:4px 8px;font-size:12px;">
+    <Modal v-if="showLog" title="Scraper Activity Log" wide @close="showLog = false">
+      <div class="log-filters">
+        <button class="btn btn-sm" :class="{ 'btn-primary': logLevelFilter === '' }"
+                @click="logLevelFilter = ''">All</button>
+        <button class="btn btn-sm" :class="{ 'btn-primary': logLevelFilter === 'ERROR' }"
+                @click="logLevelFilter = 'ERROR'">
+          <Icon name="alert-triangle" :size="13" /> Error
+        </button>
+        <button class="btn btn-sm" :class="{ 'btn-primary': logLevelFilter === 'WARNING' }"
+                @click="logLevelFilter = 'WARNING'">
+          <Icon name="alert-triangle" :size="13" /> Warning
+        </button>
+        <button class="btn btn-sm" :class="{ 'btn-primary': logLevelFilter === 'INFO' }"
+                @click="logLevelFilter = 'INFO'">
+          <Icon name="info" :size="13" /> Info
+        </button>
+        <button class="btn btn-sm" :class="{ 'btn-primary': logLevelFilter === 'DEBUG' }"
+                @click="logLevelFilter = 'DEBUG'">
+          <Icon name="search" :size="13" /> Debug
+        </button>
+        <select class="select" v-model="logCategoryFilter" aria-label="Filter kategori log"
+                style="max-width:200px;">
           <option value="">Semua kategori</option>
           <option v-for="c in logCategories" :key="c" :value="c">{{ c }}</option>
         </select>
       </div>
-      <div class="config-list" style="max-height:400px;overflow-y:auto;font-family:monospace;font-size:12px;">
-        <div v-for="(l, i) in filteredLogs" :key="i" class="log-item" :style="{ borderLeft: '3px solid ' + logLevelColor(l.level) }">
-          <div style="display:flex;gap:8px;align-items:start;">
-            <span class="log-time" style="white-space:nowrap;">{{ formatLogTime(l.ts || l.timestamp) }}</span>
-            <span :style="{ color: logLevelColor(l.level), fontWeight: 600, minWidth: '55px' }">[{{ l.level }}]</span>
-            <span style="color:#6366f1;font-weight:500;min-width:90px;">{{ l.category || '' }}</span>
-            <span class="log-text" style="flex:1;">{{ l.msg || l.message || '' }}</span>
+      <div class="config-list log-scroll">
+        <div v-for="(l, i) in filteredLogs" :key="i" class="log-entry"
+             :style="{ borderLeftColor: logLevelColor(l.level) }">
+          <div class="log-entry-main">
+            <span class="log-time tnum">{{ formatLogTime(l.ts || l.timestamp) }}</span>
+            <span class="log-level" :style="{ color: logLevelColor(l.level) }">[{{ l.level }}]</span>
+            <span class="log-cat">{{ l.category || '' }}</span>
+            <span class="log-text">{{ l.msg || l.message || '' }}</span>
           </div>
-          <div v-if="l.user" style="margin-left:160px;margin-top:2px;font-size:11px;color:#94a3b8;">
-            👤 {{ l.user }}
+          <div v-if="l.user" class="log-meta">
+            <Icon name="user" :size="12" /> {{ l.user }}
           </div>
-          <div v-if="l.extra" style="margin-left:160px;margin-top:2px;font-size:11px;color:#94a3b8;">
-            <span v-for="(val, key) in l.extra" :key="key" style="margin-right:8px;">{{ key }}={{ typeof val === 'object' ? JSON.stringify(val) : val }}</span>
+          <div v-if="l.extra" class="log-meta">
+            <span v-for="(val, key) in l.extra" :key="key" class="extra-item">
+              {{ key }}={{ typeof val === 'object' ? JSON.stringify(val) : val }}
+            </span>
           </div>
         </div>
-        <div v-if="!filteredLogs.length" style="text-align:center;padding:20px;color:#94a3b8;">Tidak ada log</div>
+        <EmptyState v-if="!filteredLogs.length" icon="log" message="Tidak ada log" />
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
-        <span style="font-size:11px;color:#94a3b8;">{{ filteredLogs.length }} entries</span>
-        <button class="btn btn-sm btn-danger" @click="async () => { await api('/api/scraper/log', { method: 'DELETE' }); logs = [] }">🗑 Clear</button>
+      <div class="log-foot">
+        <span class="muted tiny tnum">{{ filteredLogs.length }} entries</span>
+        <button class="btn btn-sm btn-danger" @click="clearLog">
+          <Icon name="trash" :size="14" /> Clear
+        </button>
       </div>
     </Modal>
+
+    <ConfirmDialog ref="confirmRef" />
   </div>
-  <ConfirmDialog ref="confirmRef" />
 </template>
 
 <style scoped>
-/* === Base === */
-.scraper-app { max-width: 900px; margin: 0 auto; }
-.card { background: var(--card-bg, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 12px; margin-bottom: 16px; }
-.card-pad { padding: 16px; }
-.card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
-.card-header h4 { margin: 0; }
-.card-actions { display: flex; align-items: center; gap: 8px; }
+.scraper-app { display: flex; flex-direction: column; }
+.alert { display: flex; align-items: center; gap: 8px; }
+.quick-btn, .fab-item, .article-card { cursor: pointer; }
+.quick-btn:focus-visible, .fab-item:focus-visible, .site-actions .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.optimal-time { font-size: 11px; color: var(--text-3); display: inline-flex; align-items: center; gap: 4px; }
+.tiny { font-size: 11px; }
+.progress-card { margin-bottom: 14px; }
+.progress-header { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.progress-msg { font-size: 13px; display: inline-flex; align-items: center; gap: 5px; }
+.progress-pct { font-size: 12px; color: var(--text-3); }
+.progress-bar { height: 7px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+.progress-fill { height: 100%; background: var(--primary); border-radius: 999px; transition: width .3s; }
+.progress-footer { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--text-3); }
 
-/* === Header === */
-.scraper-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; margin-bottom: 8px; }
-.header-left { display: flex; align-items: center; gap: 8px; }
-.header-left h3 { margin: 0; font-size: 18px; }
-.header-badge { font-size: 11px; padding: 2px 8px; border-radius: 12px; background: #d1fae5; color: #065f46; }
-.header-badge.warn { background: #fee2e2; color: #991b1b; }
-.header-right { display: flex; align-items: center; gap: 8px; }
-.optimal-time { font-size: 11px; color: var(--muted, #64748b); }
-.icon-btn { background: none; border: none; cursor: pointer; font-size: 18px; padding: 4px; border-radius: 8px; }
-.icon-btn:hover { background: var(--hover, #f1f5f9); }
-
-/* === Tabs === */
-.tab-nav { display: flex; gap: 4px; overflow-x: auto; padding: 4px; background: var(--card-bg, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 12px; margin-bottom: 16px; }
-.tab-btn { flex: 1; min-width: 60px; padding: 8px 4px; border: none; background: none; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--muted, #64748b); transition: all 0.2s; }
-.tab-btn.active { background: var(--primary, #3b82f6); color: #fff; }
-.tab-icon { font-size: 16px; }
-.tab-label { font-weight: 500; }
-
-/* === Tab Content === */
-.tab-content { animation: fadeIn 0.2s ease; }
-@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-
-/* === Stats Grid === */
-.stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
-.stats-grid.small { grid-template-columns: repeat(2, 1fr); }
-.stat-card { background: var(--card-bg, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 12px; padding: 16px; text-align: center; }
-.stat-card.mini { padding: 12px; }
-.stat-icon { font-size: 24px; margin-bottom: 4px; }
-.stat-value { font-size: 24px; font-weight: 700; color: var(--text, #1e293b); }
-.stat-label { font-size: 11px; color: var(--muted, #64748b); margin-top: 2px; }
-
-/* === Progress === */
-.progress-card { background: var(--card-bg, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; }
-.progress-header { display: flex; justify-content: space-between; margin-bottom: 8px; }
-.progress-msg { font-size: 13px; }
-.progress-pct { font-size: 12px; color: var(--muted, #64748b); }
-.progress-bar { height: 6px; background: var(--border, #e2e8f0); border-radius: 3px; overflow: hidden; }
-.progress-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #10b981); border-radius: 3px; transition: width 0.3s; }
-.progress-footer { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--muted, #64748b); }
-
-/* === Alert === */
-.alert { padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; }
-.alert-success { background: #d1fae5; color: #065f46; }
-.alert-error { background: #fee2e2; color: #991b1b; }
-.alert-info { background: #dbeafe; color: #1e40af; }
-
-/* === Activity === */
 .activity-list { display: flex; flex-direction: column; gap: 8px; }
-.activity-item { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; background: var(--hover, #f8fafc); }
-.activity-badge { font-size: 16px; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 8px; }
-.activity-info { display: flex; flex-direction: column; }
+.activity-item { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.activity-info { display: flex; flex-direction: column; min-width: 0; }
 .activity-text { font-size: 13px; font-weight: 500; }
-.activity-meta { font-size: 11px; color: var(--muted, #64748b); }
+.activity-meta { font-size: 11px; color: var(--text-3); }
 
-/* === Quick Actions === */
-.quick-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 16px; }
-.quick-btn { padding: 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; background: var(--card-bg, #fff); cursor: pointer; font-size: 13px; font-weight: 500; transition: all 0.2s; }
-.quick-btn:hover { border-color: var(--primary, #3b82f6); background: var(--hover, #eff6ff); }
+.quick-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 4px; }
+.quick-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 600;
+  transition: border-color .15s, background .15s;
+}
+.quick-btn:hover { border-color: var(--primary); background: var(--primary-soft); }
 
-/* === Site Cards === */
 .site-list { display: flex; flex-direction: column; gap: 8px; }
-.site-card { display: flex; align-items: center; justify-content: space-between; padding: 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 10px; }
-.site-card.pending { border-color: #f59e0b; background: #fffbeb; }
-.site-name { font-weight: 600; font-size: 14px; }
-.site-url { font-size: 11px; color: var(--muted, #64748b); max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.site-user { font-size: 12px; }
-.site-pass { font-size: 12px; font-family: monospace; display: flex; align-items: center; gap: 2px; }
+.site-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface); flex-wrap: wrap;
+}
+.site-card.pending { border-color: var(--warning); background: var(--warning-soft); }
+.site-info { min-width: 0; }
+.site-name { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.site-url { font-size: 11px; color: var(--text-3); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-user { font-size: 12px; display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+.site-pass { font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; display: flex; align-items: center; gap: 4px; }
+.pass-toggle { width: 28px; height: 28px; }
 .site-actions { display: flex; gap: 4px; }
 
-/* === Scrape Controls === */
-.scrape-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
-.settings-panel { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border, #e2e8f0); }
-.toggle-label { display: flex; align-items: center; gap: 4px; font-size: 13px; cursor: pointer; }
-.inline-field { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.scrape-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+.scrape-controls .field { margin-bottom: 0; }
+.settings-panel {
+  display: flex; gap: 12px; flex-wrap: wrap; align-items: center;
+  margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+}
+.toggle-label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; }
+.inline-field { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
+.upload-btn { width: 100%; justify-content: center; margin-top: 12px; }
 
-/* === Article Cards === */
 .article-grid { display: flex; flex-direction: column; gap: 8px; max-height: 500px; overflow-y: auto; }
-.article-card { display: flex; gap: 12px; padding: 12px; border: 2px solid var(--border, #e2e8f0); border-radius: 10px; cursor: pointer; transition: all 0.2s; }
-.article-card:hover { border-color: var(--primary, #3b82f6); background: var(--hover, #f8fafc); }
-.article-card.selected { border-color: var(--primary, #3b82f6); background: #eff6ff; }
-.article-check { display: flex; align-items: start; padding-top: 4px; }
-.article-thumb { width: 80px; height: 60px; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.article-card {
+  display: flex; gap: 12px; padding: 12px; border: 2px solid var(--border);
+  border-radius: var(--radius-md); cursor: pointer; transition: border-color .15s, background .15s;
+}
+.article-card:hover { border-color: var(--primary); background: var(--surface-2); }
+.article-card.selected { border-color: var(--primary); background: var(--primary-soft); }
+.article-check { display: flex; align-items: flex-start; padding-top: 4px; }
+.article-thumb { width: 80px; height: 60px; border-radius: var(--radius-sm); overflow: hidden; flex-shrink: 0; }
 .article-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .article-body { flex: 1; min-width: 0; }
-.article-title { font-weight: 600; font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.article-title {
+  font-weight: 600; font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden;
+}
 .article-meta { display: flex; gap: 8px; margin-top: 4px; align-items: center; flex-wrap: wrap; }
-.article-date { font-size: 11px; color: var(--muted, #64748b); }
-.article-chars { font-size: 11px; color: var(--muted, #64748b); }
-.selected-count { font-size: 12px; color: var(--primary, #3b82f6); font-weight: 500; }
+.article-date, .article-chars { font-size: 11px; color: var(--text-3); }
+.selected-count { font-size: 12px; color: var(--primary); font-weight: 600; }
 
-/* === Result === */
-.result-stats { display: flex; gap: 16px; margin: 12px 0; }
-.result-stat { display: flex; flex-direction: column; align-items: center; }
+.result-stats { display: flex; gap: 20px; margin: 4px 0 12px; flex-wrap: wrap; }
+.result-stat { display: flex; flex-direction: column; align-items: center; min-width: 64px; }
 .result-num { font-size: 28px; font-weight: 700; }
-.result-stat.green .result-num { color: #10b981; }
-.result-stat.blue .result-num { color: #3b82f6; }
-.result-stat.red .result-num { color: #ef4444; }
-.ping-info { font-size: 11px; color: var(--muted, #64748b); margin-top: 8px; }
+.result-stat.green .result-num { color: var(--success); }
+.result-stat.blue .result-num { color: var(--primary); }
+.result-stat.red .result-num { color: var(--danger); }
+.ping-info { font-size: 11px; color: var(--text-3); margin-top: 8px; display: flex; align-items: center; gap: 5px; }
 
-/* === Log === */
 .log-list { max-height: 200px; overflow-y: auto; }
-.log-item { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border, #e2e8f0); font-size: 12px; }
-.log-time { color: var(--muted, #64748b); white-space: nowrap; }
-.log-item.error .log-text { color: #ef4444; }
-.log-item.success .log-text { color: #10b981; }
+.log-item { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+.log-time { color: var(--text-3); white-space: nowrap; }
+.log-item.error .log-text { color: var(--danger); }
+.log-item.success .log-text { color: var(--success); }
 
-/* === Duplicate === */
 .dup-list { margin-top: 12px; }
-.dup-item { display: flex; align-items: center; justify-content: space-between; padding: 8px; border-bottom: 1px solid var(--border, #e2e8f0); }
-.dup-info { display: flex; align-items: center; gap: 8px; }
-.dup-title { font-size: 13px; }
+.dup-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.dup-item:last-child { border-bottom: none; }
+.dup-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dup-title { font-size: 13px; overflow-wrap: anywhere; }
+.cleanup-note { color: var(--success); display: flex; align-items: center; gap: 5px; margin-top: 8px; }
+.info-line { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 220px; margin: 0; }
 
-/* === SEO Stats === */
-.seo-stats { display: flex; gap: 16px; margin-top: 12px; }
-.seo-stat { display: flex; flex-direction: column; align-items: center; padding: 12px; background: var(--hover, #f8fafc); border-radius: 8px; }
-.seo-stat-num { font-size: 20px; font-weight: 700; color: var(--primary, #3b82f6); }
-
-/* === Daily Chart === */
 .daily-chart { margin-top: 16px; }
-.chart-bars { display: flex; gap: 4px; align-items: end; height: 80px; margin-top: 8px; }
-.chart-bar-wrapper { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: end; }
-.chart-bar { width: 100%; background: linear-gradient(180deg, #3b82f6, #60a5fa); border-radius: 4px 4px 0 0; min-height: 2px; transition: height 0.3s; }
-.chart-label { font-size: 9px; color: var(--muted, #64748b); margin-top: 4px; }
+.chart-title { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.chart-bars { display: flex; gap: 4px; align-items: stretch; height: 110px; margin-top: 8px; }
+.chart-bar-wrapper { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 22px; }
 .chart-value { font-size: 10px; font-weight: 600; }
+.chart-bar { width: 100%; background: var(--primary); border-radius: 4px 4px 0 0; min-height: 2px; transition: height .3s; }
+.chart-label { font-size: 9px; color: var(--text-3); margin-top: 4px; }
 
-/* === FAB === */
+.filter-submit { align-self: flex-end; }
+.title-cell { display: block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .fab-container { position: fixed; bottom: 24px; right: 24px; z-index: 100; }
-.fab-btn { width: 52px; height: 52px; border-radius: 50%; background: var(--primary, #3b82f6); color: #fff; border: none; font-size: 24px; cursor: pointer; box-shadow: 0 4px 12px rgba(59,130,246,0.4); transition: all 0.3s; }
-.fab-btn.open { transform: rotate(45deg); background: #ef4444; }
+.fab-btn {
+  width: 52px; height: 52px; border-radius: 50%; background: var(--primary); color: #fff;
+  border: none; display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: var(--shadow-lg); transition: transform .2s, background .2s;
+}
+.fab-btn.open { transform: rotate(45deg); background: var(--danger); }
+.fab-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .fab-menu { position: absolute; bottom: 64px; right: 0; display: flex; flex-direction: column; gap: 8px; }
-.fab-item { padding: 8px 16px; background: var(--card-bg, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 8px; cursor: pointer; font-size: 13px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
-.fab-item:hover { background: var(--hover, #f1f5f9); }
+.fab-item {
+  display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  color: var(--text); font: inherit; font-size: 13px; white-space: nowrap; box-shadow: var(--shadow);
+}
+.fab-item:hover { background: var(--surface-2); }
 
-/* === Onboarding === */
-.onboarding { padding: 8px 0; }
+.onboarding { padding: 4px 0; }
 .onboarding-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
-.onboarding-bar { flex: 1; height: 8px; background: var(--border, #e2e8f0); border-radius: 4px; overflow: hidden; }
-.onboarding-fill { height: 100%; background: linear-gradient(90deg, #10b981, #3b82f6); border-radius: 4px; transition: width 0.3s; }
-.onboarding-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; margin-bottom: 4px; }
-.onboarding-item.done { opacity: 0.6; }
-.onboarding-check { font-size: 16px; }
-.onboarding-icon { font-size: 18px; }
+.onboarding-bar { flex: 1; height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.onboarding-fill { height: 100%; background: var(--primary); border-radius: 4px; transition: width .3s; }
+.onboarding-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--radius-sm); margin-bottom: 4px; color: var(--text); }
+.onboarding-item.done { opacity: .65; }
 
-/* === Form === */
-.form-grid { display: grid; gap: 12px; }
-.field { display: flex; flex-direction: column; gap: 4px; }
-.field label { font-size: 12px; font-weight: 500; }
-.input, .select { padding: 8px 12px; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; font-size: 13px; background: var(--card-bg, #fff); color: var(--text, #1e293b); }
-.input-sm { padding: 6px 10px; font-size: 12px; }
-.btn { padding: 8px 14px; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; cursor: pointer; font-size: 13px; background: var(--card-bg, #fff); color: var(--text, #1e293b); transition: all 0.2s; }
-.btn:hover { background: var(--hover, #f1f5f9); }
-.btn-primary { background: var(--primary, #3b82f6); color: #fff; border-color: var(--primary, #3b82f6); }
-.btn-primary:hover { background: #2563eb; }
-.btn-danger { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
-.btn-sm { padding: 4px 10px; font-size: 12px; }
-.btn-lg { padding: 12px 20px; font-size: 15px; }
-.badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 500; }
-.badge-green { background: #d1fae5; color: #065f46; }
-.badge-yellow { background: #fef3c7; color: #92400e; }
-.badge-blue { background: #dbeafe; color: #1e40af; }
-.badge-red { background: #fee2e2; color: #991b1b; }
-.badge-purple { background: #ede9fe; color: #5b21b6; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-.filter-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-.empty { text-align: center; padding: 20px; color: var(--muted, #64748b); font-size: 13px; }
-.skeleton { animation: pulse 1.5s infinite; }
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+.modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+.password-row { display: flex; gap: 4px; align-items: center; }
+.filter-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: flex-end; }
+.filter-row .field { margin-bottom: 0; }
 
-/* === Config Lists === */
 .backlinks-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.config-list { max-height: 250px; overflow-y: auto; }
-.config-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border, #e2e8f0); font-size: 12px; }
+.config-head { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.config-list { max-height: 260px; overflow-y: auto; }
+.config-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
 .config-name { font-weight: 500; flex: 1; }
-.config-url { color: var(--primary, #3b82f6); text-decoration: none; font-size: 11px; }
+.config-url { color: var(--primary); text-decoration: none; font-size: 11px; overflow-wrap: anywhere; }
 .config-kw { font-weight: 500; }
-.config-arrow { color: var(--muted, #64748b); }
-.config-site { color: var(--primary, #3b82f6); }
-.add-keyword { display: flex; gap: 6px; margin-top: 8px; }
-.history-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border, #e2e8f0); }
-.history-badge { font-size: 14px; }
+.config-arrow { color: var(--text-3); }
+.config-site { color: var(--primary); }
+.add-keyword { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.add-keyword .input { flex: 1; min-width: 120px; }
+.history-list { max-height: 400px; }
+.history-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .history-info { display: flex; flex-direction: column; }
-.history-meta { font-size: 11px; color: var(--muted, #64748b); }
+.history-meta { font-size: 11px; color: var(--text-3); }
 
-/* === Dark Mode === */
-.dark { --card-bg: #1e293b; --border: #334155; --text: #f1f5f9; --muted: #94a3b8; --hover: #334155; --primary: #60a5fa; }
-.dark .article-card.selected { background: #1e3a5f; }
-.dark .activity-item { background: #334155; }
-.dark .quick-btn:hover { background: #1e3a5f; border-color: #60a5fa; }
-.dark .fab-item { background: #1e293b; border-color: #334155; }
-.dark .fab-item:hover { background: #334155; }
+.log-filters { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+.log-scroll { max-height: 400px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.log-entry { padding: 6px 0 6px 10px; border-bottom: 1px solid var(--border); border-left: 3px solid var(--text-3); }
+.log-entry-main { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.log-level { font-weight: 600; min-width: 64px; }
+.log-cat { color: var(--primary); font-weight: 500; min-width: 90px; }
+.log-meta { margin-left: 24px; margin-top: 2px; font-size: 11px; color: var(--text-3); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.extra-item { margin-right: 8px; }
+.log-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; gap: 8px; }
 
-/* === Mobile === */
 @media (max-width: 640px) {
-  .stats-grid { grid-template-columns: repeat(2, 1fr); }
   .backlinks-grid { grid-template-columns: 1fr; }
-  .tab-label { display: none; }
-  .tab-icon { font-size: 20px; }
-  .scrape-controls { flex-direction: column; }
-  .settings-panel { flex-direction: column; align-items: stretch; }
-  .site-card { flex-direction: column; align-items: flex-start; gap: 8px; }
-  .result-stats { justify-content: center; }
-  .header-right .optimal-time { display: none; }
+  .quick-actions { grid-template-columns: 1fr; }
+  .article-thumb { width: 64px; height: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill, .chart-bar, .fab-btn, .onboarding-fill { transition: none; }
 }
 </style>
