@@ -3,9 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import PageHeader from '../components/PageHeader.vue'
+import SectionCard from '../components/SectionCard.vue'
+import StatusBadge from '../components/StatusBadge.vue'
+import Icon from '../components/Icon.vue'
+import LoadingState from '../components/LoadingState.vue'
 import { formatDateTime } from '../utils/format'
 import {
-  STATUS_LABEL, STATUS_BADGE, COND_META, assetTitle, categoryLabel,
+  STATUS_LABEL, COND_META, assetTitle, categoryLabel, statusTone, condTone,
 } from '../utils/itAssets'
 
 const route = useRoute()
@@ -56,7 +60,7 @@ async function lookup(raw) {
     manualTag.value = tag
     if (sessionId.value) await markStocktake(tag)
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   } finally {
     loading.value = false
   }
@@ -65,9 +69,9 @@ async function lookup(raw) {
 async function markStocktake(tag) {
   try {
     const res = await api(`/api/it/stocktake/${sessionId.value}/scan`, { method: 'POST', body: { tag } })
-    flash(`✅ ${res.msg}`)
+    flash(res.msg)
   } catch (e) {
-    flash('❌ Stok opname: ' + e.message, 'error')
+    flash('Stok opname: ' + e.message, 'error')
   }
 }
 
@@ -139,9 +143,9 @@ async function setCondition(cond) {
     })
     asset.value = res.data
     note.value = ''
-    flash(`✅ ${res.msg}`)
+    flash(res.msg)
   } catch (e) {
-    flash('❌ ' + e.message, 'error')
+    flash(e.message, 'error')
   } finally {
     busy.value = false
   }
@@ -158,109 +162,134 @@ onBeforeUnmount(stopCamera)
 
 <template>
   <div class="it-scan">
-    <PageHeader icon="📷" title="Scan Aset" subtitle="Scan QR pada label lalu ubah kondisi dalam tiga ketukan.">
-      <button class="btn" @click="router.push('/it/inventory')">← Inventaris</button>
+    <PageHeader icon="camera" title="Scan Aset" subtitle="Scan QR pada label lalu ubah kondisi dalam tiga ketukan.">
+      <button class="btn" @click="router.push('/it/inventory')">
+        <Icon name="arrow-left" :size="16" /> Inventaris
+      </button>
     </PageHeader>
 
-    <div v-if="sessionId" class="alert alert-info">
+    <div v-if="sessionId" class="alert alert-info scan-alert">
+      <Icon name="info" :size="16" />
       Mode stok opname sesi #{{ sessionId }} — aset yang discan otomatis ditandai ditemukan.
     </div>
 
-    <div v-if="msg" class="alert" :class="msgType === 'error' ? 'alert-error' : 'alert-success'">{{ msg }}</div>
+    <div v-if="msg" class="alert" :class="msgType === 'error' ? 'alert-error' : 'alert-success'"
+         role="status">{{ msg }}</div>
 
     <div class="scan-grid">
       <!-- kamera -->
-      <div class="card card-pad">
-        <h3>Kamera QR</h3>
+      <SectionCard title="Kamera QR" icon="camera">
         <div class="cam-box">
           <video v-show="cameraOn" ref="videoRef" playsinline muted aria-label="Pratinjau kamera untuk memindai QR"></video>
           <div v-if="!cameraOn" class="cam-placeholder">
-            <span class="cam-icon">📷</span>
-            <p class="muted">Arahkan kamera ke QR pada label aset.</p>
+            <Icon name="camera" :size="44" />
+            <p>Arahkan kamera ke QR pada label aset.</p>
           </div>
         </div>
-        <div class="row" style="margin-top:10px;">
-          <button v-if="!cameraOn" class="btn btn-primary btn-lg" @click="startCamera">▶ Buka Kamera</button>
-          <button v-else class="btn btn-danger btn-lg" @click="stopCamera">⏹ Hentikan</button>
+        <div class="row scan-actions">
+          <button v-if="!cameraOn" class="btn btn-primary" @click="startCamera">
+            <Icon name="camera" :size="16" /> Buka Kamera
+          </button>
+          <button v-else class="btn" @click="stopCamera">
+            <Icon name="x" :size="16" /> Hentikan
+          </button>
         </div>
-        <p v-if="cameraError" class="muted tiny" style="margin-top:8px;">{{ cameraError }}</p>
-      </div>
+        <p v-if="cameraError" class="alert alert-warning camera-alert" role="alert">
+          <Icon name="alert-triangle" :size="16" /> {{ cameraError }}
+        </p>
+      </SectionCard>
 
       <!-- input manual -->
-      <div class="card card-pad">
-        <h3>Input Tag Manual</h3>
+      <SectionCard title="Input Tag Manual" icon="search">
         <p class="muted tiny">Dipakai bila kamera tidak tersedia atau label rusak.</p>
         <div class="field">
-          <label>Tag aset</label>
-          <input class="input input-lg" v-model="manualTag" placeholder="SBY-IT-PC-0001"
-                 autocapitalize="characters" autocomplete="off" @keyup.enter="lookup(manualTag)" />
+          <label for="scan-manual-tag">Tag aset</label>
+          <input id="scan-manual-tag" class="input scan-tag-input" v-model="manualTag"
+                 placeholder="SBY-IT-PC-0001" autocapitalize="characters" autocomplete="off"
+                 @keyup.enter="lookup(manualTag)" />
         </div>
-        <button class="btn btn-primary btn-lg" :disabled="loading" @click="lookup(manualTag)">
-          {{ loading ? 'Mencari…' : '🔍 Cari Aset' }}
+        <button class="btn btn-primary" :disabled="loading" @click="lookup(manualTag)">
+          <Icon name="search" :size="16" /> {{ loading ? 'Mencari…' : 'Cari Aset' }}
         </button>
-      </div>
+      </SectionCard>
     </div>
 
+    <LoadingState v-if="loading" label="Mencari aset…" />
+
     <!-- hasil -->
-    <div v-if="asset" class="card card-pad" style="margin-top:16px;">
-      <div class="row" style="justify-content:space-between;align-items:flex-start;">
-        <div>
-          <div class="mono strong big">{{ asset.asset_tag }}</div>
-          <div>{{ assetTitle(asset) }} · {{ categoryLabel(asset.category) }}</div>
-          <div class="muted tiny">
-            {{ [asset.location_room, asset.location_detail].filter(Boolean).join(' · ') || 'Lokasi belum diisi' }}
-            <span v-if="asset.assigned_to"> · PIC {{ asset.assigned_to }}</span>
-          </div>
-        </div>
-        <div class="row">
-          <span class="badge" :class="STATUS_BADGE[asset.status] || 'badge-gray'">{{ STATUS_LABEL[asset.status] || asset.status }}</span>
-          <span class="badge" :class="COND_META[asset.cond]?.badge || 'badge-gray'">{{ COND_META[asset.cond]?.icon }} {{ COND_META[asset.cond]?.label }}</span>
-        </div>
+    <SectionCard v-if="asset" class="scan-result" :title="asset.asset_tag"
+                 :description="`${assetTitle(asset)} · ${categoryLabel(asset.category)}`"
+                 icon="box">
+      <template #actions>
+        <StatusBadge :tone="statusTone(asset.status)"
+                     :label="STATUS_LABEL[asset.status] || asset.status" />
+        <StatusBadge :tone="condTone(asset.cond)"
+                     :icon="COND_META[asset.cond]?.icon || 'info'"
+                     :label="COND_META[asset.cond]?.label || asset.cond" />
+      </template>
+      <div class="muted tiny scan-location">
+        {{ [asset.location_room, asset.location_detail].filter(Boolean).join(' · ') || 'Lokasi belum diisi' }}
+        <span v-if="asset.assigned_to"> · PIC {{ asset.assigned_to }}</span>
       </div>
 
-      <h3 style="margin-top:16px;">Kondisi Sekarang</h3>
+      <h3 class="scan-subhead">Kondisi Sekarang</h3>
       <div class="cond-row">
-        <button v-for="k in condKeys" :key="k" class="cond-btn" :class="{ on: asset.cond === k }"
-                :style="{ '--c': COND_META[k].color }" :disabled="busy" @click="setCondition(k)">
-          <span class="cond-icon">{{ COND_META[k].icon }}</span>
+        <button v-for="k in condKeys" :key="k" type="button"
+                class="cond-btn" :class="{ on: asset.cond === k }"
+                :style="{ '--c': COND_META[k].color }" :disabled="busy"
+                :aria-pressed="asset.cond === k"
+                @click="setCondition(k)">
+          <Icon :name="COND_META[k].icon" :size="24" />
           <span>{{ COND_META[k].label }}</span>
         </button>
       </div>
       <div class="field" style="margin-top:10px;">
-        <label>Catatan (opsional)</label>
-        <input class="input" v-model="note" placeholder="cth: keyboard tidak berfungsi" />
+        <label for="scan-note">Catatan (opsional)</label>
+        <input id="scan-note" class="input" v-model="note" placeholder="cth: keyboard tidak berfungsi" />
       </div>
-      <div class="row" style="justify-content:space-between;">
-        <router-link class="btn" :to="`/it/assets/${asset.asset_tag}`">Lihat detail lengkap →</router-link>
-        <span class="muted tiny">Terakhir diperbarui {{ formatDateTime(asset.updated_at) }}</span>
+      <div class="row scan-footer">
+        <router-link class="btn" :to="`/it/assets/${asset.asset_tag}`">
+          Lihat detail lengkap <Icon name="arrow-right" :size="16" />
+        </router-link>
+        <span class="muted tiny tnum">Terakhir diperbarui {{ formatDateTime(asset.updated_at) }}</span>
       </div>
-    </div>
+    </SectionCard>
   </div>
 </template>
 
 <style scoped>
-.scan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.scan-alert, .camera-alert { display: flex; align-items: center; gap: 6px; }
+.scan-alert { margin-bottom: 14px; }
+.scan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
 .cam-box {
   position: relative; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px;
   background: #0f172a; overflow: hidden; display: grid; place-items: center;
 }
 .cam-box video { width: 100%; height: 100%; object-fit: cover; }
 .cam-placeholder { text-align: center; color: #cbd5e1; padding: 20px; }
-.cam-icon { font-size: 44px; display: block; margin-bottom: 6px; }
-.btn-lg { padding: 12px 18px; font-size: 15px; border-radius: 11px; }
-.input-lg { padding: 12px 14px; font-size: 16px; letter-spacing: .04em; }
+.cam-placeholder p { margin: 6px 0 0; }
+.cam-placeholder .icon { color: #94a3b8; }
+.scan-actions { margin-top: 10px; }
+.camera-alert { margin: 10px 0 0; padding: 8px 10px; }
+.scan-tag-input { font-size: 16px; letter-spacing: .04em; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .strong { font-weight: 700; }
-.big { font-size: 20px; }
 .tiny { font-size: 11px; }
+.scan-result { margin-top: 16px; }
+.scan-location { margin-top: 6px; }
+.scan-subhead { margin-top: 16px; }
 .cond-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
 .cond-btn {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 16px 10px; border: 2px solid var(--border); border-radius: 14px;
-  background: var(--surface); font: inherit; font-weight: 700; font-size: 13px;
+  background: var(--surface); color: var(--text); font: inherit; font-weight: 700; font-size: 13px;
   cursor: pointer; transition: border-color .15s, background .15s;
 }
 .cond-btn:hover { border-color: var(--c); background: color-mix(in srgb, var(--c) 7%, var(--surface)); }
 .cond-btn.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, var(--surface)); color: var(--c); }
-.cond-icon { font-size: 26px; }
+.cond-btn:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+.scan-footer { justify-content: space-between; margin-top: 8px; }
+@media (max-width: 480px) {
+  .scan-grid { grid-template-columns: 1fr; }
+}
 </style>
