@@ -20,6 +20,7 @@ const META = {
   statuses: ['aktif', 'rusak', 'service'],
   conditions: ['baik', 'rusak_ringan', 'rusak_berat'],
   branch: 'SBY',
+  server_scan: { allowed: true, server_branch: 'SBY' },
 }
 
 const ASSETS = [
@@ -230,6 +231,7 @@ describe('ItInventoryView — tab Jaringan & stok opname', () => {
     expect(w.text()).toContain('Keyakinan')
     expect(w.text()).toContain('90%')
     expect(w.text()).toContain('Riwayat Sapuan')
+    expect(w.find('#panel-discovery').text()).toContain('Pindai Jaringan Sekarang')
     expect(w.findAll('[data-icon-missing]')).toHaveLength(0)
 
     await w.findAll('button').find((b) => b.text() === 'Jadikan Aset').trigger('click')
@@ -239,6 +241,27 @@ describe('ItInventoryView — tab Jaringan & stok opname', () => {
     await flushPromises()
     const post = apiMock.mock.calls.find(([p, o]) => p.includes('/discovery/candidates/9/adopt') && o?.method === 'POST')
     expect(post).toBeTruthy()
+  })
+
+  it('cabang non-SBY tidak menampilkan tombol sapuan server dan menampilkan panduan agen', async () => {
+    apiMock.mockImplementation(apiRouter({
+      '/api/it/meta': {
+        ...META,
+        branch: 'BDG',
+        server_scan: { allowed: false, server_branch: 'SBY' },
+      },
+    }))
+    const w = mountView()
+    await flushPromises()
+    await clickTab(w, 'discovery')
+
+    const panel = w.find('#panel-discovery')
+    expect(panel.text()).not.toContain('Pindai Jaringan Sekarang')
+    expect(panel.text()).toContain('install_it_discovery_agent.sh')
+    expect(panel.text()).toContain('install_it_discovery_agent.ps1')
+    expect(panel.text()).toContain('Python 3')
+    expect(panel.text()).toContain('--dry-run')
+    expect(w.findAll('[data-icon-missing]')).toHaveLength(0)
   })
 
   it('mengabaikan kandidat memakai ConfirmDialog (bukan confirm native)', async () => {

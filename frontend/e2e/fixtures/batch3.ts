@@ -71,6 +71,7 @@ const IT_META = {
   statuses: ['stok', 'aktif', 'dipinjam', 'service', 'rusak', 'hilang', 'disposed'],
   conditions: ['baik', 'rusak_ringan', 'rusak_berat'],
   branch: 'SBY',
+  server_scan: { allowed: true, server_branch: 'SBY' },
 }
 
 const IT_ASSETS = [

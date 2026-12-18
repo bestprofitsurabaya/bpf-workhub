@@ -30,6 +30,8 @@ const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.
 const tab = ref(['dashboard', 'assets', 'discovery', 'labels', 'stocktake'].includes(route.query.tab)
   ? route.query.tab : 'dashboard')
 const meta = ref({ categories: [], statuses: [], conditions: [], branch: '' })
+const serverScanAllowed = computed(() => meta.value.server_scan?.allowed !== false)
+const serverBranch = computed(() => meta.value.server_scan?.server_branch || 'SBY')
 const summary = ref(null)
 const warranty = ref([])
 const loading = ref(true)
@@ -767,7 +769,7 @@ onMounted(async () => {
       <SectionCard title="Sapuan Jaringan" icon="search"
                    description="Kandidat tidak pernah menjadi aset otomatis. Tinjau bukti (port, OUI, hostname) lalu pilih Jadikan Aset atau Abaikan.">
         <div class="row" style="margin-bottom:10px;">
-          <button class="btn btn-primary" :disabled="scanning" @click="triggerScan">
+          <button v-if="serverScanAllowed" class="btn btn-primary" :disabled="scanning" @click="triggerScan">
             <Icon :name="scanning ? 'clock' : 'search'" :size="16" />
             {{ scanning ? 'Memindai…' : 'Pindai Jaringan Sekarang' }}
           </button>
@@ -784,6 +786,29 @@ onMounted(async () => {
           <span class="muted tiny">
             Agen host: <code>scripts/it_discovery_agent.py</code> · agen WMI: <code>scripts/it_inventory_agent.ps1</code>
           </span>
+        </div>
+
+        <div v-if="!serverScanAllowed" class="discovery-agent-guide">
+          <strong>Sapuan server hanya untuk cabang {{ serverBranch }}</strong>
+          <p class="muted tiny" style="margin:4px 0 8px;">
+            Untuk cabang {{ meta.branch || 'ini' }}, pasang agen discovery di PC Linux atau Windows
+            yang berada di LAN cabang. Hasil sapuan masuk ke Riwayat Sapuan cabang sesuai konfigurasi
+            <code>branch</code> pada agen.
+          </p>
+          <p class="tiny" style="margin:0 0 4px;">
+            <strong>Linux:</strong>
+            <code>sudo bash scripts/install_it_discovery_agent.sh --branch {{ meta.branch || 'KODE' }} --subnets &lt;CIDR&gt; --url &lt;URL aplikasi&gt; --token-file &lt;berkas token&gt;</code>
+          </p>
+          <p class="tiny" style="margin:0 0 4px;">
+            <strong>Windows:</strong>
+            <code>.\install_it_discovery_agent.ps1 -Branch {{ meta.branch || 'KODE' }} -Subnets &lt;CIDR&gt; -ApiUrl &lt;URL aplikasi&gt; -TokenFile &lt;berkas token&gt;</code>
+          </p>
+          <p class="muted tiny" style="margin:8px 0 0;">
+            Jika installer menulis <strong>Python 3 tidak terdeteksi</strong>, pasang Python 3.8 atau
+            lebih baru lalu jalankan ulang installer (panduan ada di
+            <code>docs/internal/IT_DISCOVERY_AGENT.md</code>). Uji agen dengan opsi
+            <code>--dry-run</code>, lalu periksa log agen dan Riwayat Sapuan.
+          </p>
         </div>
 
         <DataTable :columns="candidateColumns" :rows="candidates" row-key="id"
@@ -1118,4 +1143,6 @@ onMounted(async () => {
 .cov-bar { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 6px; }
 .cov-bar span { display: block; height: 100%; background: var(--success); transition: width .3s ease; }
 .cmd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
+.discovery-agent-guide { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); padding: 10px 12px; margin-bottom: 12px; }
+.discovery-agent-guide code { word-break: break-word; }
 </style>
