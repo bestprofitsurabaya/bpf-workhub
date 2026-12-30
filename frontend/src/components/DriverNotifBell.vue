@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from 'vue'
+import Icon from './Icon.vue'
 import { useDriverStore } from '../stores/driverStore'
 import { getPushState, enablePush, disablePush } from '../utils/push'
 
@@ -20,27 +21,27 @@ async function togglePush() {
   try {
     if (push.value.subscribed) {
       await disablePush()
-      pushMsg.value = '🔕 Notifikasi HP dimatikan di perangkat ini.'
+      pushMsg.value = 'Notifikasi HP dimatikan di perangkat ini.'
     } else {
       await enablePush()
-      pushMsg.value = '✅ Notifikasi HP aktif — tetap masuk walau app ditutup.'
+      pushMsg.value = 'Notifikasi HP aktif — tetap masuk walau app ditutup.'
     }
     await loadPush()
   } catch (e) {
-    pushMsg.value = '⚠️ ' + (e?.message || 'Gagal mengatur notifikasi HP')
+    pushMsg.value = (e?.message || 'Gagal mengatur notifikasi HP')
   } finally {
     pushBusy.value = false
   }
 }
 
 const ICONS = {
-  claim: { approved: '✅', paid: '💸', archived: '📦', rejected: '⛔' },
-  cash: { approved: '✅', paid: '💰', handover: '🤝', rejected: '⛔', cancelled: '↩️', completed: '🎉', lpj_rejected: '📋', reset: '🔄' },
-  assignment: { assigned: '🚛', swapped: '🔄', released: '🚛' },
-  appointment: { assigned: '📅', unassigned: '↩️', completed: '✅' },
+  claim: { approved: 'check-circle', paid: 'wallet', archived: 'box', rejected: 'x' },
+  cash: { approved: 'check-circle', paid: 'wallet', handover: 'users', rejected: 'x', cancelled: 'arrow-left', completed: 'check-circle', lpj_rejected: 'list', reset: 'refresh' },
+  assignment: { assigned: 'truck', swapped: 'refresh', released: 'truck' },
+  appointment: { assigned: 'calendar', unassigned: 'arrow-left', completed: 'check-circle' },
 }
 
-function iconFor(n) { return (ICONS[n?.type] || {})[n?.action] || '🔔' }
+function iconFor(n) { return (ICONS[n?.type] || {})[n?.action] || 'bell' }
 
 function timeAgo(ts) {
   if (!ts) return ''
@@ -69,8 +70,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocKey))
 
 <template>
   <div class="notif-wrap">
-    <button class="notif-bell" title="Notifikasi" aria-label="Notifikasi" aria-haspopup="dialog" :aria-expanded="open" @click="toggle">
-      🔔<span v-if="store.unread" class="notif-badge">{{ store.unread > 99 ? '99+' : store.unread }}</span>
+    <button class="notif-bell" title="Notifikasi" aria-label="Notifikasi" aria-haspopup="dialog" :aria-expanded="open" @click="toggle"><Icon name="bell" :size="19" />
+      <span v-if="store.unread" class="notif-badge">{{ store.unread > 99 ? '99+' : store.unread }}</span>
     </button>
 
     <div v-if="open" class="notif-backdrop" @click="open = false"></div>
@@ -78,13 +79,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocKey))
          notifikasi SELALU menutupi layar dan tombol ✕ tidak berpengaruh. -->
     <div v-if="open" class="notif-panel" role="dialog" aria-modal="true" aria-label="Notifikasi driver">
       <div class="notif-head">
-        <b>🔔 Notifikasi</b>
+        <b><Icon name="bell" :size="16" /> Notifikasi</b>
         <span class="notif-count">{{ store.notifications.length }} notifikasi</span>
         <button class="btn-icon" style="margin-left:auto;" aria-label="Tutup" title="Tutup (Esc)" @click="open = false">✕</button>
       </div>
       <div class="notif-list">
         <div v-for="n in store.notifications" :key="n.id" class="notif-item" :class="{ unread: !n.is_read }">
-          <span class="notif-ico">{{ iconFor(n) }}</span>
+          <span class="notif-ico"><Icon :name="iconFor(n)" :size="18" /></span>
           <div>
             <div class="notif-msg">{{ n.message }}</div>
             <div class="notif-time">{{ timeAgo(n.created_at) }}</div>
@@ -96,7 +97,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocKey))
         <div v-if="!push.supported" class="notif-push-note">Browser ini belum mendukung notifikasi HP.</div>
         <template v-else>
           <div class="notif-push-row">
-            <span>{{ push.subscribed ? '✅ Notifikasi HP aktif' : '🔕 Notifikasi HP belum aktif' }}</span>
+            <span>{{ push.subscribed ? 'Notifikasi HP aktif' : 'Notifikasi HP belum aktif' }}</span>
             <button class="btn btn-sm btn-primary" :disabled="pushBusy" @click="togglePush">
               {{ pushBusy ? '⏳' : (push.subscribed ? 'Matikan' : 'Aktifkan') }}
             </button>

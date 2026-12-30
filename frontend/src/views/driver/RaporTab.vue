@@ -37,14 +37,14 @@ async function check() {
 
 <template>
   <div class="tab-page">
-    <h4 style="margin:0 0 8px;">📊 Rapor Performa</h4>
+    <h4 style="margin:0 0 8px;"> Rapor Performa</h4>
     <p class="muted" style="font-size:12px;">Cek efisiensi bahan bakar kendaraan Anda (rata-rata km/liter).</p>
     <div class="row" style="gap:8px;">
       <div class="field" style="flex:1;"><label>No. Polisi</label>
         <input class="input" v-model="nopol" placeholder="cth: L 1413 CBI" @keyup.enter="check" />
       </div>
       <button class="btn btn-primary" style="margin-top:18px;" :disabled="loading || !nopol.trim()" @click="check">
-        {{ loading ? '⏳…' : '🔍 Cek' }}
+        {{ loading ? '⏳…' : ' Cek' }}
       </button>
     </div>
 

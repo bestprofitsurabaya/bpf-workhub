@@ -23,7 +23,7 @@ function prefillKm() {
 
 function addItem() {
   if (items.value.length >= 10) {
-    emit('toast', '⚠️ Maksimal 10 poin keluhan', 'warning')
+    emit('toast', 'Maksimal 10 poin keluhan', 'warning')
     return
   }
   items.value.push('')
@@ -54,15 +54,15 @@ async function loadHistory() {
 async function submit() {
   const keluhan = buildKeluhan()
   if (!String(kmInput.value).trim() || Number(kmInput.value) <= 0) {
-    emit('toast', '⚠️ KM kendaraan wajib diisi manual dengan angka', 'error')
+    emit('toast', 'KM kendaraan wajib diisi manual dengan angka', 'error')
     return
   }
   if (!keluhan) {
-    emit('toast', '⚠️ Minimal satu keluhan wajib diisi', 'error')
+    emit('toast', 'Minimal satu keluhan wajib diisi', 'error')
     return
   }
   if (keluhan.length > 2000) {
-    emit('toast', '⚠️ Total catatan maksimal 2000 karakter', 'error')
+    emit('toast', 'Total catatan maksimal 2000 karakter', 'error')
     return
   }
   submitting.value = true
@@ -77,12 +77,12 @@ async function submit() {
         vehicle_type: vehicleType(),
       },
     })
-    emit('toast', `✅ ${r.msg || 'Catatan service terkirim ke GA'}`, 'success')
+    emit('toast', ` ${r.msg || 'Catatan service terkirim ke GA'}`, 'success')
     lastSubmitted.value = r.display_id || ''
     items.value = ['']
     await loadHistory()
   } catch (e) {
-    emit('toast', '❌ ' + (e.message || 'Gagal mengirim catatan service'), 'error')
+    emit('toast', (e.message || 'Gagal mengirim catatan service'), 'error')
   } finally {
     submitting.value = false
   }
@@ -132,14 +132,14 @@ onMounted(() => { prefillKm(); loadHistory() })
 
       <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:12px;"
               :disabled="submitting || !nopol()">
-        {{ submitting ? '⏳ Mengirim…' : '📤 Kirim ke GA' }}
+        {{ submitting ? '⏳ Mengirim…' : ' Kirim ke GA' }}
       </button>
       <p v-if="lastSubmitted" class="muted" style="font-size:11px;text-align:center;margin:8px 0 0;">
         Terakhir terkirim: <b>{{ lastSubmitted }}</b>
       </p>
     </form>
 
-    <h4 style="margin:16px 0 8px;font-size:14px;">📋 Riwayat Catatan Saya</h4>
+    <h4 style="margin:16px 0 8px;font-size:14px;"> Riwayat Catatan Saya</h4>
     <div v-if="!history.length" class="muted" style="font-size:12px;padding:8px 0;">Belum ada catatan service.</div>
     <div v-for="h in history" :key="h.id" class="card card-pad svc-card">
       <div class="row" style="justify-content:space-between;gap:8px;">

@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, ref, watch } from 'vue'
+import Icon from '../../components/Icon.vue'
 import { useDriverStore, newSubmitId, isNetworkError } from '../../stores/driverStore'
 import { api } from '../../api'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
@@ -23,7 +24,7 @@ const loading = ref(false)
 const totalAmount = () => (Number(baseAmount.value) || 0) + (Number(store.dailyCode) || 0)
 
 const STEPS = ['DRAFT', 'GA_APPROVED', 'FINANCE_APPROVED', 'FUNDS_WITH_DRIVER', 'LPJ_SUBMITTED', 'COMPLETED']
-const STEP_ICON = { DRAFT: '📝', GA_APPROVED: '✅', FINANCE_APPROVED: '💰', FUNDS_WITH_DRIVER: '🤝', LPJ_SUBMITTED: '📋', COMPLETED: '🎉', REJECTED: '❌' }
+const STEP_ICON = { DRAFT: 'edit', GA_APPROVED: 'check-circle', FINANCE_APPROVED: 'wallet', FUNDS_WITH_DRIVER: 'users', LPJ_SUBMITTED: 'list', COMPLETED: 'check-circle', REJECTED: 'x' }
 
 async function loadData() {
   loading.value = true
@@ -35,13 +36,13 @@ async function loadData() {
     history.value = Array.isArray(h) ? h : []
     pendingLpj.value = Array.isArray(p) ? p : []
   } catch {
-    emit('toast', '❌ Gagal memuat data kasbon', 'error')
+    emit('toast', 'Gagal memuat data kasbon', 'error')
   } finally { loading.value = false }
 }
 
 async function submit() {
   const base = Number(baseAmount.value) || 0
-  if (base <= 0) { emit('toast', '⚠️ Isi nominal dulu', 'error'); return }
+  if (base <= 0) { emit('toast', 'Isi nominal dulu', 'error'); return }
   const total = totalAmount()
   if (!(await ask(`Ajukan dana sebesar Rp ${total.toLocaleString('id-ID')}?\n\nNominal ini sudah termasuk kode unik hari ini.`, { confirmText: 'Ya, lanjutkan' }))) return
   if (!cashUuid) cashUuid = newSubmitId()
@@ -59,7 +60,7 @@ async function submit() {
     await store.enqueue('cash_queue', payload)
     cashUuid = null
     baseAmount.value = 0
-    emit('toast', '🟡 Offline — pengajuan kasbon disimpan lokal, dikirim saat online', 'warning')
+    emit('toast', 'Offline — pengajuan kasbon disimpan lokal, dikirim saat online', 'warning')
     return
   }
   submitting.value = true
@@ -69,12 +70,12 @@ async function submit() {
       body: payload,
     })
     if (j.status === 'success') {
-      emit('toast', `✅ ${j.msg || 'Pengajuan berhasil'}`, 'success')
+      emit('toast', ` ${j.msg || 'Pengajuan berhasil'}`, 'success')
       baseAmount.value = 0
       cashUuid = null
       loadData()
     } else {
-      emit('toast', '❌ ' + (j.msg || 'Gagal'), 'error')
+      emit('toast', (j.msg || 'Gagal'), 'error')
     }
   } catch (e) {
     if (isNetworkError(e)) {
@@ -82,12 +83,12 @@ async function submit() {
         await store.enqueue('cash_queue', payload)
         cashUuid = null
         baseAmount.value = 0
-        emit('toast', '🟡 Koneksi terputus — kasbon disimpan lokal', 'warning')
+        emit('toast', 'Koneksi terputus — kasbon disimpan lokal', 'warning')
       } catch {
-        emit('toast', '❌ ' + (e.message || 'Gagal'), 'error')
+        emit('toast', (e.message || 'Gagal'), 'error')
       }
     } else {
-      emit('toast', '❌ ' + (e.message || 'Gagal'), 'error')
+      emit('toast', (e.message || 'Gagal'), 'error')
     }
   }
   finally { submitting.value = false }
@@ -97,9 +98,9 @@ async function removeCash(id) {
   if (!(await ask('Hapus pengajuan ini?', { confirmText: 'Ya, lanjutkan', danger: true }))) return
   try {
     await api(`/api/cash/delete/${id}`, { method: 'POST' })
-    emit('toast', '✅ Pengajuan dihapus', 'success')
+    emit('toast', 'Pengajuan dihapus', 'success')
     loadData()
-  } catch (e) { emit('toast', '❌ ' + (e.message || 'Gagal'), 'error') }
+  } catch (e) { emit('toast', (e.message || 'Gagal'), 'error') }
 }
 
 function openLpj(c) {
@@ -111,7 +112,7 @@ function openLpj(c) {
     bbm_type: c.bbm_type || 'PERTALITE',
   })
   emit('switchTab', 'bbm')
-  emit('toast', `📋 ${c.display_id}: isi bukti LPJ di form BBM`, 'success')
+  emit('toast', ` ${c.display_id}: isi bukti LPJ di form BBM`, 'success')
 }
 
 function progress(c) {
@@ -137,7 +138,7 @@ onMounted(loadData)
       <span>
         <b>Kode Unik Hari Ini:</b> Rp {{ (store.dailyCode ?? 0).toLocaleString('id-ID') }}
       </span>
-      <span class="muted" style="font-size:11px;">{{ store.dailyMode === 'manual' ? '🔒 Ditentukan Finance' : '🤖 Otomatis' }}</span>
+      <span class="muted" style="font-size:11px;">{{ store.dailyMode === 'manual' ? ' Ditentukan Finance' : ' Otomatis' }}</span>
     </div>
 
     <div class="kasbon-intro">
@@ -151,22 +152,22 @@ onMounted(loadData)
       <div class="field"><label>Nominal Dasar (Rp)</label>
         <input class="input" type="number" v-model.number="baseAmount" min="0" placeholder="0" />
       </div>
-      <div class="alert" style="padding:6px 10px;font-size:12px;">💰 Total yang diajukan: <b>Rp {{ totalAmount().toLocaleString('id-ID') }}</b> <span class="muted">(termasuk kode unik)</span></div>
+      <div class="alert" style="padding:6px 10px;font-size:12px;"> Total yang diajukan: <b>Rp {{ totalAmount().toLocaleString('id-ID') }}</b> <span class="muted">(termasuk kode unik)</span></div>
       <button class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;" :disabled="submitting">
-        {{ submitting ? '⏳ Mengirim…' : '💰 Ajukan Kasbon' }}
+        {{ submitting ? '⏳ Mengirim…' : ' Ajukan Kasbon' }}
       </button>
     </form>
 
-    <h4 style="margin:14px 0 6px;">📋 Kasbon cair — wajib isi LPJ ({{ pendingLpj.length }})</h4>
+    <h4 style="margin:14px 0 6px;"> Kasbon cair — wajib isi LPJ ({{ pendingLpj.length }})</h4>
     <div v-if="loading" class="muted skeleton" style="font-size:12px;">⏳ Memuat…</div>
-    <div v-else-if="!pendingLpj.length" class="muted" style="font-size:12px;">Tidak ada LPJ pending. 🎉</div>
+    <div v-else-if="!pendingLpj.length" class="muted" style="font-size:12px;">Tidak ada LPJ pending. </div>
     <div v-for="c in pendingLpj" :key="c.id" class="lpj-card">
       <strong>{{ c.display_id }}</strong> · Rp {{ Number(c.total_amount).toLocaleString('id-ID') }}
       <div class="muted" style="font-size:11px;">Kode: {{ c.daily_code }}</div>
-      <button class="btn btn-sm btn-primary" style="margin-top:6px;" @click="openLpj(c)">📝 Isi LPJ sekarang</button>
+      <button class="btn btn-sm btn-primary" style="margin-top:6px;" @click="openLpj(c)"> Isi LPJ sekarang</button>
     </div>
 
-    <h4 style="margin:14px 0 6px;">🕐 Riwayat Pengajuan</h4>
+    <h4 style="margin:14px 0 6px;"> Riwayat Pengajuan</h4>
     <div v-if="loading" class="muted skeleton" style="font-size:12px;">⏳ Memuat…</div>
     <div v-else-if="!history.length" class="muted" style="font-size:12px;">Belum ada pengajuan.</div>
     <div v-for="c in history.slice(0, 10)" :key="c.id" class="hist-card">
@@ -175,7 +176,7 @@ onMounted(loadData)
           <b>{{ c.display_id }}</b>
           <span class="muted" style="font-size:11px;">Rp {{ Number(c.total_amount).toLocaleString('id-ID') }}</span>
           <div class="spacer"></div>
-          <span class="badge badge-red">❌ Ditolak</span>
+          <span class="badge badge-red"> Ditolak</span>
         </div>
         <div class="muted" style="font-size:11px;">{{ c.rejection_reason || '' }}</div>
       </template>
@@ -184,15 +185,15 @@ onMounted(loadData)
           <b>{{ c.display_id }}</b>
           <span class="muted" style="font-size:11px;">Rp {{ Number(c.total_amount).toLocaleString('id-ID') }}</span>
           <div class="spacer"></div>
-          <button v-if="c.status === 'DRAFT'" class="btn-icon" title="Hapus" @click="removeCash(c.id)">🗑</button>
+          <button v-if="c.status === 'DRAFT'" class="btn-icon" title="Hapus" aria-label="Hapus pengajuan" @click="removeCash(c.id)"><Icon name="trash" :size="16" /></button>
         </div>
         <div class="bar"><div class="bar-fill" :style="{ width: progress(c) + '%', background: barColor(c) }"></div></div>
         <div class="row" style="justify-content:space-between;margin-top:3px;font-size:9px;opacity:.7;">
           <span v-for="s in STEPS" :key="s" :style="{ color: STEPS.indexOf(s) <= STEPS.indexOf(c.status) ? barColor(c) : undefined }">
-            {{ STEP_ICON[s] }}
+            <Icon :name="STEP_ICON[s]" :size="12" />
           </span>
         </div>
-        <div class="muted" style="font-size:9px;text-align:center;margin-top:2px;">📝 Draft → ✅ GA → 💰 Finance → 🤝 Serah → 📋 LPJ → 🎉 Done</div>
+        <div class="muted" style="font-size:9px;text-align:center;margin-top:2px;"> Draft →  GA →  Finance →  Serah →  LPJ →  Done</div>
       </template>
     </div>
     <ConfirmDialog ref="confirmRef" />

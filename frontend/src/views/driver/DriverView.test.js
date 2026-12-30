@@ -85,7 +85,7 @@ describe('DriverView', () => {
     // v2.130.0 — Kasbon bukan tab navigasi lagi; ia sub-tab di dalam BBM.
     expect(labels).not.toContain('Kasbon')
     expect(w.findAll('.d-nav-item')).toHaveLength(4)
-    expect(w.text()).toContain('🟢 Online')
+    expect(w.text()).toContain('Online')
     w.unmount()
   })
 

@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import Icon from '../../components/Icon.vue'
 import { useDriverStore, newSubmitId } from '../../stores/driverStore'
 import { api } from '../../api'
 import { saveTripDraft, loadTripDraft, deleteTripDraft } from '../../utils/idb'
@@ -22,12 +23,12 @@ const saving = ref(false)
 // v2.120.0: UUID per percobaan submit trip (idempotensi server).
 let tripUuid = null
 
-// Modal hasil kunjungan (🏁 Selesai Dikunjungi)
+// Modal hasil kunjungan ( Selesai Dikunjungi)
 const visitAppt = ref(null)
 const visitForm = ref({ result: '', note: '' })
 const savingVisit = ref(false)
 
-const VISIT_LABELS = { ditemui: '😊 Ditemui', prospek: '🤝 Prospek', gagal: '❌ Gagal' }
+const VISIT_LABELS = { ditemui: ' Ditemui', prospek: ' Prospek', gagal: ' Gagal' }
 
 watch(() => store.profile, (p) => {
   if (!p) return
@@ -96,12 +97,12 @@ watch([() => store.driverName, tripDate], async () => {
   await loadAppointments()
   // Load draft setelah appointments (agar tidak ke-overwrite)
   const hasDraft = await loadDraft()
-  if (hasDraft) emit('toast', '📥 Draft lokal dimuat', 'info')
+  if (hasDraft) emit('toast', 'Draft lokal dimuat', 'info')
 })
 
 function gpsForRow(row, which) {
   const addr = store.gps.addr || (store.gps.lat && store.gps.lon ? `${store.gps.lat.toFixed(5)}, ${store.gps.lon.toFixed(5)}` : '')
-  if (!addr) { emit('toast', '⚠️ GPS belum terdeteksi. Tekan 📍 Isi Lokasi dulu.', 'error'); return }
+  if (!addr) { emit('toast', 'GPS belum terdeteksi. Tekan  Isi Lokasi dulu.', 'error'); return }
   const now = new Date()
   const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
   if (which === 'berangkat') { row.berangkat = addr; row.pukulB = timeStr }
@@ -122,7 +123,7 @@ function fillFromAppointments() {
     prevTujuan = a.alamat || ''
     prevPukul = waktu
   }
-  emit('toast', `📥 ${appointments.value.length} rute appointment dimuat. Lengkapi KM & pukul bila perlu.`, 'success')
+  emit('toast', ` ${appointments.value.length} rute appointment dimuat. Lengkapi KM & pukul bila perlu.`, 'success')
 }
 
 function openVisit(a) {
@@ -142,13 +143,13 @@ async function checkinArrive(a) {
       method: 'POST',
       body: { kind: 'arrive', lat, lng, accuracy },
     })
-    emit('toast', '📍 ' + (r.msg || 'Tiba dicatat'), 'success')
+    emit('toast', (r.msg || 'Tiba dicatat'), 'success')
     loadAppointments()
-  } catch (e) { emit('toast', '❌ ' + e.message, 'error') }
+  } catch (e) { emit('toast', e.message, 'error') }
 }
 
 async function submitVisit() {
-  if (!visitForm.value.result) { emit('toast', '⚠️ Pilih hasil kunjungan terlebih dahulu', 'error'); return }
+  if (!visitForm.value.result) { emit('toast', 'Pilih hasil kunjungan terlebih dahulu', 'error'); return }
   savingVisit.value = true
   try {
     const fd = new FormData()
@@ -179,22 +180,22 @@ async function submitVisit() {
     })
     const j = await r.json().catch(() => null)
     if (r.ok && j?.status === 'success') {
-      emit('toast', `✅ ${j.msg || 'Selesai dikunjungi'}`, 'success')
+      emit('toast', ` ${j.msg || 'Selesai dikunjungi'}`, 'success')
       visitAppt.value = null
       loadAppointments()
     } else {
-      emit('toast', '❌ ' + (j?.msg || 'Gagal'), 'error')
+      emit('toast', (j?.msg || 'Gagal'), 'error')
     }
-  } catch { emit('toast', '❌ Error koneksi', 'error') }
+  } catch { emit('toast', 'Error koneksi', 'error') }
   finally { savingVisit.value = false }
 }
 
 async function submit() {
   const validRows = rows.value.filter((r) => r.berangkat && r.tujuan)
   if (!nopol.value || !jamBerangkat.value || !(kmAwal.value > 0)) {
-    emit('toast', '⚠️ Nopol, Jam Berangkat, dan KM Awal wajib diisi', 'error'); return
+    emit('toast', 'Nopol, Jam Berangkat, dan KM Awal wajib diisi', 'error'); return
   }
-  if (!validRows.length) { emit('toast', '⚠️ Minimal 1 rute (lokasi berangkat & tujuan)', 'error'); return }
+  if (!validRows.length) { emit('toast', 'Minimal 1 rute (lokasi berangkat & tujuan)', 'error'); return }
 
   // Simpan sebagai ARRAY per key agar rute ganda tidak saling menimpa
   // (object biasa tidak bisa menampung key duplikat — bug multi-rute).
@@ -242,13 +243,13 @@ async function submit() {
       })
       const j = await r.json().catch(() => null)
       if (r.ok && j?.status === 'success') {
-        emit('toast', `✅ Log perjalanan terkirim (${j.routes || validRows.length} rute)`, 'success')
+        emit('toast', ` Log perjalanan terkirim (${j.routes || validRows.length} rute)`, 'success')
         await deleteTripDraft(store.driverName, tripDate.value)
         rows.value = []; kmAwal.value = 0; kmAkhir.value = 0; jamBerangkat.value = ''; jamTiba.value = ''
         tripUuid = null
         loadAppointments()
       } else {
-        emit('toast', '❌ ' + (j?.msg || 'Gagal mengirim'), 'error')
+        emit('toast', (j?.msg || 'Gagal mengirim'), 'error')
       }
     } catch {
       // v2.120.0: koneksi putus → antrekan payload yang sama (UUID ikut).
@@ -257,8 +258,8 @@ async function submit() {
         await deleteTripDraft(store.driverName, tripDate.value)
         rows.value = []; kmAwal.value = 0; kmAkhir.value = 0; jamBerangkat.value = ''; jamTiba.value = ''
         tripUuid = null
-        emit('toast', '🟡 Koneksi terputus — log trip disimpan lokal', 'warning')
-      } catch { emit('toast', '❌ Error koneksi', 'error') }
+        emit('toast', 'Koneksi terputus — log trip disimpan lokal', 'warning')
+      } catch { emit('toast', 'Error koneksi', 'error') }
     }
     finally { saving.value = false }
   } else {
@@ -266,7 +267,7 @@ async function submit() {
     await deleteTripDraft(store.driverName, tripDate.value)
     rows.value = []; kmAwal.value = 0; kmAkhir.value = 0; jamBerangkat.value = ''; jamTiba.value = ''
     tripUuid = null
-    emit('toast', '🟡 Offline — data disimpan lokal, akan dikirim otomatis', 'warning')
+    emit('toast', 'Offline — data disimpan lokal, akan dikirim otomatis', 'warning')
   }
 }
 
@@ -278,7 +279,7 @@ onMounted(async () => {
   if (store.driverName) await loadAppointments()
   // Load draft jika ada
   const hasDraft = await loadDraft()
-  if (hasDraft) emit('toast', '📥 Draft lokal dimuat', 'info')
+  if (hasDraft) emit('toast', 'Draft lokal dimuat', 'info')
 })
 
 onUnmounted(() => { if (saveTimer) clearTimeout(saveTimer) })
@@ -292,14 +293,14 @@ onUnmounted(() => { if (saveTimer) clearTimeout(saveTimer) })
     <!-- GPS Box -->
     <div class="gps-box" :class="{ ok: store.gps.addr }">
       <div class="gps-title">
-        <template v-if="store.gps.locating">🔍 Mencari lokasi…</template>
-        <template v-else-if="store.gps.addr">📍 Lokasi Terdeteksi</template>
-        <template v-else>⚠ GPS Belum Aktif</template>
+        <template v-if="store.gps.locating"> Mencari lokasi…</template>
+        <template v-else-if="store.gps.addr"> Lokasi Terdeteksi</template>
+        <template v-else> GPS Belum Aktif</template>
       </div>
       <div class="gps-addr">{{ store.gps.addr || 'Tekan tombol di bawah untuk deteksi lokasi.' }}</div>
-      <div v-if="store.gps.lat" class="gps-coord">📍 {{ store.gps.lat?.toFixed(5) }}, {{ store.gps.lon?.toFixed(5) }}</div>
-      <div v-if="store.gps.spbu" class="gps-spbu">⛽ {{ store.gps.spbu }}</div>
-      <button class="btn btn-sm" :disabled="store.gps.locating" style="margin-top:6px;" @click="store.locate()">📍 Isi Lokasi & Jam</button>
+      <div v-if="store.gps.lat" class="gps-coord"> {{ store.gps.lat?.toFixed(5) }}, {{ store.gps.lon?.toFixed(5) }}</div>
+      <div v-if="store.gps.spbu" class="gps-spbu"> {{ store.gps.spbu }}</div>
+      <button class="btn btn-sm" :disabled="store.gps.locating" style="margin-top:6px;" @click="store.locate()"> Isi Lokasi & Jam</button>
     </div>
 
     <div class="row" style="gap:8px;">
@@ -310,26 +311,26 @@ onUnmounted(() => { if (saveTimer) clearTimeout(saveTimer) })
     <!-- Jadwal Appointment Saya -->
     <div v-if="appointments.length" class="appt-panel">
       <div class="row" style="margin-bottom:8px;">
-        <h4 style="margin:0;">📅 Jadwal Appointment Saya ({{ appointments.length }})</h4>
+        <h4 style="margin:0;"> Jadwal Appointment Saya ({{ appointments.length }})</h4>
         <div class="spacer"></div>
-        <button class="btn btn-sm btn-primary" @click="fillFromAppointments">📥 Muat Semua ke Rute</button>
+        <button class="btn btn-sm btn-primary" @click="fillFromAppointments"> Muat Semua ke Rute</button>
       </div>
       <div v-if="apptLoading" class="muted skeleton" style="font-size:12px;">⏳ Memuat…</div>
       <div v-for="a in appointments" :key="a.id" class="appt-item">
-        <span class="appt-time">{{ a.sesi === '2' ? '🌆 14.30' : '🌅 08.30' }}</span>
+        <span class="appt-time">{{ a.sesi === '2' ? ' 14.30' : ' 08.30' }}</span>
         <div class="appt-body">
           <strong>{{ a.nasabah_name }}</strong>
           <span class="badge" :class="a.status === 'completed' ? 'badge-green' : 'badge-blue'">
-            {{ a.status === 'completed' ? '✅ Selesai' : '🚗 Ditugaskan' }}
+            {{ a.status === 'completed' ? ' Selesai' : ' Ditugaskan' }}
           </span>
           <span v-if="visitBadge(a)" class="badge badge-green">{{ visitBadge(a) }}</span>
-          <div>📍 {{ a.alamat }}</div>
-          <div class="muted" style="font-size:11px;">{{ a.display_id }}<span v-if="a.area"> · {{ a.area }}</span><span v-if="a.marketing_member"> · 👤 {{ a.marketing_member }}</span></div>
+          <div> {{ a.alamat }}</div>
+          <div class="muted" style="font-size:11px;">{{ a.display_id }}<span v-if="a.area"> · {{ a.area }}</span><span v-if="a.marketing_member"> ·  {{ a.marketing_member }}</span></div>
           <div class="row" style="gap:6px;margin-top:6px;">
-            <a v-if="a.nasabah_phone" class="btn btn-sm" :href="'tel:' + a.nasabah_phone">📞</a>
-            <a class="btn btn-sm" target="_blank" rel="noopener" :href="'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a.alamat || '')">🌍</a>
-            <button v-if="a.status === 'assigned'" class="btn btn-sm" @click="checkinArrive(a)">📍 Tiba</button>
-            <button v-if="a.status === 'assigned'" class="btn btn-sm btn-primary" @click="openVisit(a)">🏁 Selesai Dikunjungi</button>
+            <a v-if="a.nasabah_phone" class="btn btn-sm" :href="'tel:' + a.nasabah_phone" :aria-label="'Telepon ' + a.nasabah_name"><Icon name="phone" :size="14" /></a>
+            <a class="btn btn-sm" target="_blank" rel="noopener" :href="'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a.alamat || '')" :aria-label="'Buka peta ' + (a.nasabah_name || '')"><Icon name="map" :size="14" /></a>
+            <button v-if="a.status === 'assigned'" class="btn btn-sm" @click="checkinArrive(a)"> Tiba</button>
+            <button v-if="a.status === 'assigned'" class="btn btn-sm btn-primary" @click="openVisit(a)"> Selesai Dikunjungi</button>
           </div>
         </div>
       </div>
@@ -350,44 +351,44 @@ onUnmounted(() => { if (saveTimer) clearTimeout(saveTimer) })
       <div class="field"><label>KM Akhir</label><input class="input" type="number" v-model.number="kmAkhir" min="0" placeholder="0" /></div>
     </div>
 
-    <h4 style="margin:10px 0 6px;">🗺️ Rute Perjalanan</h4>
+    <h4 style="margin:10px 0 6px;"> Rute Perjalanan</h4>
     <div v-for="(row, i) in rows" :key="i" class="trip-row">
       <button type="button" class="btn-icon" style="align-self:flex-start;" title="Hapus baris" @click="rows.splice(i, 1)">✕</button>
       <div class="trip-grid">
         <div class="field"><label>Lokasi Berangkat</label>
           <input class="input" v-model="row.berangkat" placeholder="Nama tempat…" />
-          <button type="button" class="btn btn-sm" style="margin-top:4px;" @click="gpsForRow(row, 'berangkat')">📍 GPS + Jam</button>
+          <button type="button" class="btn btn-sm" style="margin-top:4px;" @click="gpsForRow(row, 'berangkat')"> GPS + Jam</button>
         </div>
         <div class="field"><label>Pukul</label><input class="input" type="time" v-model="row.pukulB" /></div>
         <div class="field"><label>KM</label><input class="input" type="number" v-model.number="row.kmB" min="0" /></div>
         <div class="field"><label>Lokasi Tujuan</label>
           <input class="input" v-model="row.tujuan" placeholder="Nama tempat…" />
-          <button type="button" class="btn btn-sm" style="margin-top:4px;" @click="gpsForRow(row, 'tujuan')">📍 GPS + Jam</button>
+          <button type="button" class="btn btn-sm" style="margin-top:4px;" @click="gpsForRow(row, 'tujuan')"> GPS + Jam</button>
         </div>
         <div class="field"><label>Pukul</label><input class="input" type="time" v-model="row.pukulT" /></div>
         <div class="field"><label>KM</label><input class="input" type="number" v-model.number="row.kmT" min="0" /></div>
       </div>
     </div>
-    <button class="btn" style="width:100%;margin-top:8px;" @click="addRow()">➕ Tambah Rute</button>
+    <button class="btn" style="width:100%;margin-top:8px;" @click="addRow()"> Tambah Rute</button>
 
     <button type="button" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;margin-top:10px;" :disabled="saving" @click="submit">
-      {{ saving ? '⏳ Mengirim…' : '📤 Kirim Log Perjalanan' }}
+      {{ saving ? '⏳ Mengirim…' : ' Kirim Log Perjalanan' }}
     </button>
 
     <!-- Modal Hasil Kunjungan -->
     <div v-if="visitAppt" class="modal-overlay" role="dialog" aria-modal="true" :aria-label="'Hasil kunjungan ' + visitAppt.display_id" @click.self="visitAppt = null" @keydown.esc="visitAppt = null">
       <div class="modal-box" tabindex="-1">
         <div class="row" style="justify-content:space-between;margin-bottom:10px;">
-          <h3 style="margin:0;">🏁 {{ visitAppt.display_id }}</h3>
+          <h3 style="margin:0;"> {{ visitAppt.display_id }}</h3>
           <button class="btn-icon" aria-label="Tutup" title="Tutup (Esc)" @click="visitAppt = null">✕</button>
         </div>
         <p class="muted" style="font-size:12px;margin-bottom:10px;">{{ visitAppt.nasabah_name }} · {{ visitAppt.alamat }}</p>
         <div class="field"><label>Hasil kunjungan <span class="req">*</span></label>
           <select class="select" v-model="visitForm.result">
             <option value="">— Pilih hasil —</option>
-            <option value="ditemui">😊 Ditemui</option>
-            <option value="prospek">🤝 Prospek</option>
-            <option value="gagal">❌ Gagal</option>
+            <option value="ditemui"> Ditemui</option>
+            <option value="prospek"> Prospek</option>
+            <option value="gagal"> Gagal</option>
           </select>
         </div>
         <div class="field" style="margin-top:8px;"><label>Alasan / catatan (opsional)</label>
@@ -395,7 +396,7 @@ onUnmounted(() => { if (saveTimer) clearTimeout(saveTimer) })
         </div>
         <div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px;">
           <button class="btn" @click="visitAppt = null">Batal</button>
-          <button class="btn btn-primary" :disabled="savingVisit" @click="submitVisit">✅ Kirim Hasil</button>
+          <button class="btn btn-primary" :disabled="savingVisit" @click="submitVisit"> Kirim Hasil</button>
         </div>
       </div>
     </div>

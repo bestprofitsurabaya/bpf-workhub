@@ -7,6 +7,7 @@
  * dipakai", dan "di mana tombolnya" — tanpa memaksa user membuka buku panduan.
  */
 import { computed } from 'vue'
+import Icon from './Icon.vue'
 
 const props = defineProps({
   audience: { type: String, default: 'staff' }, // 'staff' | 'driver'
@@ -15,31 +16,31 @@ const props = defineProps({
 
 const STAFF_ITEMS = [
   {
-    icon: '⛽', title: 'BBM', badge: 'Klaim tunai',
+    icon: 'fuel', title: 'BBM', badge: 'Klaim tunai',
     what: 'Driver membayar BBM sendiri di SPBU, lalu meminta ganti ke kantor.',
     when: 'Setiap pembelian BBM tunai. Bukti: foto ODO sebelum, nota + ODO sesudah, dan struk.',
     where: 'Tab BBM — verifikasi GA, pencairan Finance, arsip.',
   },
   {
-    icon: '🎟️', title: 'Voucher Rekanan', badge: 'Tanpa uang driver',
+    icon: 'credit-card', title: 'Voucher Rekanan', badge: 'Tanpa uang driver',
     what: 'SPBU mitra memberi voucher + blanko. Driver tidak membayar; kantor membayar SPBU per periode.',
     when: 'Hanya di SPBU mitra yang menerima voucher. Wajib nomor nota dan liter dari nota.',
     where: 'Tab Voucher Rekanan — verifikasi GA, tagihan periode, pembayaran ke mitra.',
   },
   {
-    icon: '🧾', title: 'Kasbon & LPJ', badge: 'Uang muka',
+    icon: 'receipt', title: 'Kasbon & LPJ', badge: 'Uang muka',
     what: 'Kasbon adalah uang muka perjalanan, bukan penggantian biaya. LPJ adalah bukti pemakaiannya.',
     when: 'Driver butuh dana sebelum jalan. Setelah dana diterima, LPJ wajib diisi; kasbon belum selesai sebelum LPJ disetujui.',
     where: 'Tab Kasbon & LPJ — persetujuan GA/Finance, serah dana, verifikasi LPJ.',
   },
   {
-    icon: '🛡️', title: 'Subsidi Tepat', badge: 'Data SPBU',
+    icon: 'shield', title: 'Subsidi Tepat', badge: 'Data SPBU',
     what: 'Data transaksi SPBU Subsidi Tepat (termasuk akses OTP) untuk rekonsiliasi BBM bersubsidi.',
     when: 'Dipakai Finance/Admin untuk mencocokkan pembelian di SPBU Subsidi Tepat. Driver tidak mengisi di sini.',
     where: 'Tab Subsidi Tepat — khusus Finance/Admin.',
   },
   {
-    icon: '📈', title: 'Laporan', badge: 'Hanya melihat',
+    icon: 'chart', title: 'Laporan', badge: 'Hanya melihat',
     what: 'Rekap klaim, realisasi pengeluaran, dan analisis efisiensi BBM/armada.',
     when: 'Untuk memeriksa hasil dan membuat keputusan — bukan tempat mengajukan atau membayar.',
     where: 'Tab Laporan — Rekap, Realisasi, Analisis.',
@@ -48,25 +49,25 @@ const STAFF_ITEMS = [
 
 const DRIVER_ITEMS = [
   {
-    icon: '⛽', title: 'BBM', badge: 'Paling sering',
+    icon: 'fuel', title: 'BBM', badge: 'Paling sering',
     what: 'Laporan pemakaian BBM: Anda bayar dulu di SPBU, lalu minta ganti ke kantor.',
     when: 'Setiap isi BBM tunai. Siapkan foto ODO sebelum, nota + ODO sesudah, dan struk.',
     where: 'Tab BBM → mode Klaim BBM.',
   },
   {
-    icon: '🎟️', title: 'Voucher Rekanan', badge: 'Tidak bayar',
+    icon: 'credit-card', title: 'Voucher Rekanan', badge: 'Tidak bayar',
     what: 'SPBU mitra memberi voucher + blanko. Anda tidak membayar; kantor membayar SPBU mitra.',
     when: 'Hanya di SPBU mitra. Isi nama SPBU, nomor nota, liter, dan foto bukti yang sama.',
     where: 'Tab BBM → mode Voucher Rekanan.',
   },
   {
-    icon: '🧾', title: 'Kasbon & LPJ', badge: 'Uang muka',
+    icon: 'receipt', title: 'Kasbon & LPJ', badge: 'Uang muka',
     what: 'Kasbon adalah uang muka perjalanan — bukan penggantian biaya BBM.',
     when: 'Butuh dana sebelum jalan. Setelah dana diterima, isi LPJ dengan bukti pemakaian.',
     where: 'Ajukan di sub-tab Kasbon (dalam BBM); kewajiban LPJ muncul di atas form BBM.',
   },
   {
-    icon: '🔧', title: 'Service', badge: 'Catatan ke GA',
+    icon: 'wrench', title: 'Service', badge: 'Catatan ke GA',
     what: 'Sampaikan keluhan/kondisi kendaraan untuk bahan servis. GA bisa mencetak dokumen resminya.',
     when: 'Untuk melihat apakah konsumsi BBM wajar. Tidak perlu mengisi apa pun.',
     where: 'Tab Service; feedback km/L muncul otomatis setelah submit BBM.',
@@ -79,14 +80,14 @@ const items = computed(() => (props.audience === 'driver' ? DRIVER_ITEMS : STAFF
 <template>
   <details class="flow-guide" data-testid="flow-guide" :open="open">
     <summary>
-      <span class="fg-title">🧭 Bingung bedanya? Panduan singkat 5 menit</span>
+      <span class="fg-title"><Icon name="help" :size="15" /> Bingung bedanya? Panduan singkat 5 menit</span>
       <span class="fg-sub">BBM · Voucher Rekanan · Kasbon &amp; LPJ · Subsidi Tepat · Laporan</span>
     </summary>
 
     <div class="fg-grid">
       <article v-for="item in items" :key="item.title" class="fg-card">
         <header>
-          <span class="fg-icon" aria-hidden="true">{{ item.icon }}</span>
+          <span class="fg-icon" aria-hidden="true"><Icon :name="item.icon" :size="18" /></span>
           <b>{{ item.title }}</b>
           <span class="fg-badge">{{ item.badge }}</span>
         </header>

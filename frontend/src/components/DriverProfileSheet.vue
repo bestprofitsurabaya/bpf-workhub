@@ -24,7 +24,7 @@ const CATEGORIES = [
 
 const STATUS = {
   pending: { label: '⏳ Menunggu GA', cls: '' },
-  approved: { label: '✅ Disetujui — isi bukti', cls: 'badge-green' },
+  approved: { label: ' Disetujui — isi bukti', cls: 'badge-green' },
   completed: { label: '✔ Selesai', cls: 'badge-green' },
   rejected: { label: '✕ Ditolak', cls: 'badge-red' },
   cancelled: { label: '✕ Dibatalkan', cls: '' },
@@ -204,7 +204,7 @@ watch(() => props.modelValue, (open) => {
     <section class="card card-pad ps-sheet">
       <header class="ps-head">
         <div>
-          <h3>👤 Profil &amp; Kendaraan</h3>
+          <h3>Profil &amp; Kendaraan</h3>
           <p class="muted ps-sub">
             {{ meName || 'Driver' }} · Kendaraan saya:
             <b>{{ ctx?.me?.nopol || '—' }}</b>
@@ -280,7 +280,7 @@ watch(() => props.modelValue, (open) => {
                    style="margin-top:6px;" @change="onPhoto(r.id, $event)" />
             <button class="btn btn-sm btn-primary" style="margin-top:6px;"
                     :disabled="busy || !handoverReady(r.id)" @click="submitHandover(r)">
-              📷 Kirim Bukti
+               Kirim Bukti
             </button>
           </div>
         </div>
@@ -290,7 +290,7 @@ watch(() => props.modelValue, (open) => {
     <div v-if="draft" class="modal-overlay" role="dialog" aria-modal="true"
          aria-label="Ajukan ganti kendaraan" @click.self="draft = null">
       <div class="card card-pad ps-modal">
-        <h3>{{ draft.swap_type === 'move' ? '➡️ Ambil Kendaraan' : '🔄 Tukar Kendaraan' }}</h3>
+        <h3>{{ draft.swap_type === 'move' ? ' Ambil Kendaraan' : ' Tukar Kendaraan' }}</h3>
         <p class="muted ps-sub">{{ draft.label }}</p>
         <div class="field" style="margin-bottom:8px;">
           <label>Kategori</label>

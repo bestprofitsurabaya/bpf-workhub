@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch, onMounted } from 'vue'
+import Icon from '../../components/Icon.vue'
 import { useDriverStore, newSubmitId, isNetworkError } from '../../stores/driverStore'
 import { api } from '../../api'
 import { applyWatermark, fileToDataUrl } from '../../utils/watermark'
@@ -125,13 +126,13 @@ async function submit() {
       done.value = { display_id: d.display_id, msg: d.msg }
       submitLate.value = !!d.submit_late
       otUuid = null
-      emit('toast', d.submit_late ? `⏳ Overtime tercatat (LEWAT BATAS): ${d.display_id}` : `✅ Overtime tercatat: ${d.display_id}`, d.submit_late ? 'warning' : 'success')
+      emit('toast', d.submit_late ? `⏳ Overtime tercatat (LEWAT BATAS): ${d.display_id}` : ` Overtime tercatat: ${d.display_id}`, d.submit_late ? 'warning' : 'success')
     } else {
       // Offline: simpan ke antrean
       await store.enqueue('overtime_queue', payload)
       otUuid = null
       done.value = { display_id: '-', msg: 'Offline — akan dikirim saat online' }
-      emit('toast', '🟡 Offline — data disimpan lokal, akan dikirim otomatis', 'warning')
+      emit('toast', 'Offline — data disimpan lokal, akan dikirim otomatis', 'warning')
     }
   } catch (e) {
     // v2.120.0: koneksi putus di tengah submit → antrekan, bukan buang data.
@@ -140,14 +141,14 @@ async function submit() {
         await store.enqueue('overtime_queue', payload)
         otUuid = null
         done.value = { display_id: '-', msg: 'Koneksi terputus — akan dikirim saat online' }
-        emit('toast', '🟡 Koneksi terputus — overtime disimpan lokal', 'warning')
+        emit('toast', 'Koneksi terputus — overtime disimpan lokal', 'warning')
       } catch {
         error.value = e.message || 'Gagal mengirim.'
-        emit('toast', '❌ ' + error.value, 'error')
+        emit('toast', error.value, 'error')
       }
     } else {
       error.value = e.message || 'Gagal mengirim.'
-      emit('toast', '❌ ' + error.value, 'error')
+      emit('toast', error.value, 'error')
     }
   } finally {
     loading.value = false
@@ -170,18 +171,18 @@ function reset() {
     <!-- GPS Box -->
     <div class="gps-box" :class="{ ok: store.gps.addr }">
       <div class="gps-title">
-        <template v-if="store.gps.locating">🔍 Mencari lokasi…</template>
-        <template v-else-if="store.gps.addr">📍 Lokasi Terdeteksi</template>
-        <template v-else>⚠ GPS Belum Aktif</template>
+        <template v-if="store.gps.locating"> Mencari lokasi…</template>
+        <template v-else-if="store.gps.addr"> Lokasi Terdeteksi</template>
+        <template v-else> GPS Belum Aktif</template>
       </div>
       <div class="gps-addr">{{ store.gps.addr || 'GPS akan otomatis aktif saat mengambil foto.' }}</div>
-      <div v-if="store.gps.lat" class="gps-coord">📍 {{ store.gps.lat?.toFixed(5) }}, {{ store.gps.lon?.toFixed(5) }}</div>
-      <button class="btn btn-sm" :disabled="store.gps.locating" style="margin-top:6px;" @click="store.locate()">📍 Aktifkan Lokasi</button>
+      <div v-if="store.gps.lat" class="gps-coord"> {{ store.gps.lat?.toFixed(5) }}, {{ store.gps.lon?.toFixed(5) }}</div>
+      <button class="btn btn-sm" :disabled="store.gps.locating" style="margin-top:6px;" @click="store.locate()"> Aktifkan Lokasi</button>
     </div>
 
     <!-- SUCCESS -->
     <div v-if="done" class="ot-success">
-      <div style="font-size:40px;">✅</div>
+      <div class="ot-success-ico"><Icon name="check-circle" :size="48" /></div>
       <h3 style="margin:8px 0 4px;">Overtime Tercatat!</h3>
       <div class="info-box">
         <div><span>No.</span><b>{{ done.display_id }}</b></div>
@@ -193,7 +194,7 @@ function reset() {
       <p style="font-size:11px;color:var(--text-3);margin-top:10px;">
         Simpan nomor di atas sebagai bukti. Data bisa dilihat oleh GA HR.
       </p>
-      <button class="btn btn-primary" style="width:100%;margin-top:10px;" @click="reset">📝 Isi Lagi</button>
+      <button class="btn btn-primary" style="width:100%;margin-top:10px;" @click="reset"> Isi Lagi</button>
     </div>
 
     <!-- FORM -->
@@ -245,50 +246,50 @@ function reset() {
 
       <!-- FOTO -->
       <div class="foto-section">
-        <label style="font-size:12px;font-weight:600;">📷 Foto Bukti Timestamp</label>
+        <label style="font-size:12px;font-weight:600;"> Foto Bukti Timestamp</label>
         <p style="font-size:10px;color:var(--text-3);margin:2px 0 8px;">Watermark otomatis (nama perusahaan + tanggal + GPS)</p>
         <div class="row" style="gap:8px;">
           <div class="foto-box">
             <label class="foto-input" :class="{ 'has-foto': fotoMulaiPreview }">
               <template v-if="fotoMulaiPreview">
                 <img :src="fotoMulaiPreview" class="foto-thumb" />
-                <span class="foto-badge">✅ Mulai</span>
+                <span class="foto-badge"> Mulai</span>
               </template>
               <template v-else>
-                <span style="font-size:24px;">📷</span>
+                <span class="foto-empty"><Icon name="camera" :size="26" /></span>
                 <span style="font-size:11px;font-weight:600;">Foto Mulai</span>
               </template>
             </label>
             <div class="foto-btns">
               <input type="file" accept="image/*" capture="environment" class="file-input-hidden" id="ot_cam_mulai" @change="handleFoto($event, 'mulai')" />
-              <label class="btn btn-xs" for="ot_cam_mulai">📷 Kamera</label>
+              <label class="btn btn-xs" for="ot_cam_mulai"> Kamera</label>
               <input type="file" accept="image/*" class="file-input-hidden" id="ot_gal_mulai" @change="handleFoto($event, 'mulai')" />
-              <label class="btn btn-xs btn-outline" for="ot_gal_mulai">🖼️ Galeri</label>
+              <label class="btn btn-xs btn-outline" for="ot_gal_mulai"> Galeri</label>
             </div>
           </div>
           <div class="foto-box">
             <label class="foto-input" :class="{ 'has-foto': fotoSelesaiPreview }">
               <template v-if="fotoSelesaiPreview">
                 <img :src="fotoSelesaiPreview" class="foto-thumb" />
-                <span class="foto-badge">✅ Selesai</span>
+                <span class="foto-badge"> Selesai</span>
               </template>
               <template v-else>
-                <span style="font-size:24px;">📷</span>
+                <span class="foto-empty"><Icon name="camera" :size="26" /></span>
                 <span style="font-size:11px;font-weight:600;">Foto Selesai</span>
               </template>
             </label>
             <div class="foto-btns">
               <input type="file" accept="image/*" capture="environment" class="file-input-hidden" id="ot_cam_selesai" @change="handleFoto($event, 'selesai')" />
-              <label class="btn btn-xs" for="ot_cam_selesai">📷 Kamera</label>
+              <label class="btn btn-xs" for="ot_cam_selesai"> Kamera</label>
               <input type="file" accept="image/*" class="file-input-hidden" id="ot_gal_selesai" @change="handleFoto($event, 'selesai')" />
-              <label class="btn btn-xs btn-outline" for="ot_gal_selesai">🖼️ Galeri</label>
+              <label class="btn btn-xs btn-outline" for="ot_gal_selesai"> Galeri</label>
             </div>
           </div>
         </div>
       </div>
 
       <button class="btn btn-primary" style="width:100%;margin-top:12px;padding:10px;" :disabled="loading">
-        {{ loading ? '⏳ Mengirim…' : '📤 Kirim Overtime' }}
+        {{ loading ? '⏳ Mengirim…' : ' Kirim Overtime' }}
       </button>
     </form>
   </div>

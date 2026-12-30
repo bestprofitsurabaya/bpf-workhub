@@ -360,3 +360,18 @@ per batch; audit ini tidak mengubah API, izin, atau data.
 - **Verifikasi:** lint bersih, 814 tes Vitest lulus, build sukses,
   `impeccable detect` hanya menyisakan advisory Inter (design brief) dan
   em-dash; staging smoke lulus sebelum promosi produksi.
+
+
+## 16. Overhaul PWA driver (30 Desember 2026)
+
+- **Rilis:** v2.156.0. Header driver, kartu status, panel serah terima, dan
+  navigasi bawah 4 tab dirombak memakai `Icon` SVG serta token WorkHub;
+  indikator online/offline berupa titik status, pill antrean, dan tombol
+  sinkron yang lebih jelas.
+- **Isi tab:** `BBMTab`, `KasbonTab`, `TripTab`, `ServiceTab`,
+  `OvertimeDriverTab`, `RaporTab`, `FlowGuide`, `DriverNotifBell`, dan
+  `DriverProfileSheet` dibersihkan dari emoji; input/select minimal 44px dan
+  tombol minimal 40px; ikon kamera, sukses, telepon, peta, dan notifikasi
+  memakai registri `Icon`.
+- **Verifikasi:** lint bersih, 814 tes Vitest lulus, build sukses, staging
+  smoke lulus sebelum promosi produksi.

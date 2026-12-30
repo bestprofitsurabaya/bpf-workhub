@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import Icon from '../../components/Icon.vue'
 import { useRouter } from 'vue-router'
 import { io } from 'socket.io-client'
 import { useAuthStore } from '../../stores/auth'
@@ -55,10 +56,10 @@ async function onProfileChanged() {
 // (uang muka pembelian BBM), jadi hidup sebagai sub-tab di dalam BBM bersama
 // kewajiban LPJ-nya. Navigasi bawah jadi lebih lega di layar HP.
 const TABS = [
-  { key: 'bbm', label: 'BBM', icon: '⛽', hint: 'Klaim BBM, voucher rekanan, kasbon & LPJ' },
-  { key: 'trip', label: 'Trip', icon: '🗺️', hint: 'Log perjalanan & hasil kunjungan' },
-  { key: 'overtime', label: 'OT', icon: '⏰', hint: 'Pengajuan lembur' },
-  { key: 'service', label: 'Service', icon: '🔧', hint: 'Catatan kondisi mobil untuk GA' },
+  { key: 'bbm', label: 'BBM', icon: 'fuel', hint: 'Klaim BBM, voucher rekanan, kasbon & LPJ' },
+  { key: 'trip', label: 'Trip', icon: 'map', hint: 'Log perjalanan & hasil kunjungan' },
+  { key: 'overtime', label: 'OT', icon: 'clock', hint: 'Pengajuan lembur' },
+  { key: 'service', label: 'Service', icon: 'wrench', hint: 'Catatan kondisi mobil untuk GA' },
 ]
 // Valuasi tab tersimpan: kunci lama/tak dikenal tidak boleh membuat layar kosong.
 // `kasbon`/`rapor` (versi lama) dipetakan ke BBM: kasbon buka sub-tab,
@@ -87,15 +88,15 @@ async function confirmTask() {
   try {
     const r = await api('/api/assignments/confirm', { method: 'POST', body: { nopol: pendingTask.value.nopol } })
     if (r?.status === 'success') {
-      toast(`✅ ${r.msg || 'Konfirmasi berhasil'}`, 'success')
+      toast(` ${r.msg || 'Konfirmasi berhasil'}`, 'success')
       pendingTask.value = null
     } else {
-      toast('❌ ' + (r?.msg || 'Konfirmasi gagal'), 'error')
+      toast((r?.msg || 'Konfirmasi gagal'), 'error')
       pendingTask.value = null
     }
   } catch (e) {
     const t = e.message || 'Konfirmasi gagal'
-    toast('❌ ' + t, 'error')
+    toast(t, 'error')
     if (t.toLowerCase().includes('pending')) pendingTask.value = null
   } finally {
     confirming.value = false
@@ -149,20 +150,20 @@ async function runSync(force = false) {
   try {
     n = await store.syncAll({ force })
   } catch {
-    toast('⚠️ Sinkronisasi gagal — akan dicoba lagi', 'error')
+    toast('Sinkronisasi gagal — akan dicoba lagi', 'error')
     return 0
   }
-  if (n > 0) toast(`✅ ${n} data offline terkirim`, 'success')
-  else if (store.sync.auth) toast('🔒 Sesi berakhir — login untuk mengirim antrean', 'warning')
-  else if (store.sync.failed) toast('⚠️ Ada data ditolak server — buka antrean', 'error')
+  if (n > 0) toast(` ${n} data offline terkirim`, 'success')
+  else if (store.sync.auth) toast('Sesi berakhir — login untuk mengirim antrean', 'warning')
+  else if (store.sync.failed) toast('Ada data ditolak server — buka antrean', 'error')
   return n
 }
 
 async function retryItem(it) {
   const n = await store.retryItem(it.store, it.id)
-  if (n > 0) toast('✅ Data terkirim', 'success')
-  else if (store.sync.auth) toast('🔒 Sesi berakhir — login ulang', 'warning')
-  else toast('⚠️ Masih gagal — periksa pesan error', 'error')
+  if (n > 0) toast('Data terkirim', 'success')
+  else if (store.sync.auth) toast('Sesi berakhir — login ulang', 'warning')
+  else toast('Masih gagal — periksa pesan error', 'error')
 }
 
 async function dropItem(it) {
@@ -172,7 +173,7 @@ async function dropItem(it) {
     { title: 'Hapus data antrean', confirmText: 'Hapus', danger: true })
   if (!okDrop) return
   await store.dropItem(it.store, it.id)
-  toast('🗑️ Data antrean dihapus', 'warning')
+  toast('Data antrean dihapus', 'warning')
 }
 
 function goLogin() {
@@ -213,7 +214,7 @@ function connectSocket() {
       if (!d || !d.driver_name) return
       if (store.driverName && d.driver_name.toUpperCase() !== store.driverName) return
       store.pushNotification(d)
-      toast(`🔔 ${d.message || 'Notifikasi baru'}`)
+      toast(` ${d.message || 'Notifikasi baru'}`)
     })
   } catch { socket = null }
 }
@@ -233,17 +234,17 @@ async function init() {
           const jam = store.gps.at
             ? new Date(store.gps.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
             : ''
-          toast(`📍 GPS belum aktif — memakai posisi terakhir${jam ? ` (${jam})` : ''}. Keluar ruangan lalu tekan "Isi Lokasi & Jam".`, 'warning')
+          toast(` GPS belum aktif — memakai posisi terakhir${jam ? ` (${jam})` : ''}. Keluar ruangan lalu tekan "Isi Lokasi & Jam".`, 'warning')
         }
       })
       .catch(() => {
-        toast('📍 GPS tidak aktif — izinkan akses lokasi, lalu tekan "Isi Lokasi & Jam"', 'warning')
+        toast('GPS tidak aktif — izinkan akses lokasi, lalu tekan "Isi Lokasi & Jam"', 'warning')
       })
     loadPendingTask() // v2.73.0 — cek serah terima yang belum dikonfirmasi
     // v2.127.0 — sync juga saat halaman dibuka (bukan hanya saat event
     // online / timer 30 detik): antrean dari sesi sebelumnya langsung dicoba.
     store.syncAll()
-      .then((n) => { if (n) toast(`✅ ${n} data offline terkirim`, 'success') })
+      .then((n) => { if (n) toast(` ${n} data offline terkirim`, 'success') })
       .catch(() => { /* dicoba lagi oleh timer/event online */ })
   }
   // Sinkronisasi: saat online kembali, app kembali terlihat (iOS/Android),
@@ -293,45 +294,46 @@ onBeforeUnmount(() => {
               @click="profileOpen = true">
         <span class="d-name">{{ store.driverDisplayName || (auth.user?.full_name || 'Driver') }}</span>
         <span class="muted d-ident-sub">
-          {{ store.profile?.nopol || '' }} · {{ store.profile?.vehicle_type || '' }} · 👤
+          {{ store.profile?.nopol || '' }} · {{ store.profile?.vehicle_type || '' }}
         </span>
       </button>
       <PwaInstallButton />
-      <button class="btn-icon" title="Bantuan & glosarium" aria-label="Bantuan" @click="helpOpen = true">❓</button>
+      <button class="btn-icon" title="Bantuan & glosarium" aria-label="Bantuan" @click="helpOpen = true"><Icon name="help" :size="18" /></button>
       <DriverNotifBell />
-      <button class="btn-icon" :title="dark ? 'Mode terang' : 'Mode gelap'" :aria-label="dark ? 'Mode terang' : 'Mode gelap'" @click="toggleDark">{{ dark ? '☀️' : '🌙' }}</button>
-      <button class="btn-icon" title="Keluar" aria-label="Keluar" @click="doLogout">🚪</button>
+      <button class="btn-icon" :title="dark ? 'Mode terang' : 'Mode gelap'" :aria-label="dark ? 'Mode terang' : 'Mode gelap'" @click="toggleDark"><Icon :name="dark ? 'sun' : 'moon'" :size="18" /></button>
+      <button class="btn-icon" title="Keluar" aria-label="Keluar" @click="doLogout"><Icon name="logout" :size="18" /></button>
     </header>
 
     <!-- Status bar -->
     <div class="d-status" :class="store.online ? 'on' : 'off'">
-      <span>{{ store.online ? '🟢' : '🟡' }} {{ syncStateLabel }}</span>
+      <span class="d-state"><span class="d-dot" :class="{ on: store.online }" aria-hidden="true"></span>{{ syncStateLabel }}</span>
       <button v-if="queueLabel" type="button" class="d-queue" :aria-label="'Buka antrean: ' + queueLabel" @click="syncOpen = true">
-        📦 {{ queueLabel }}
+        <Icon name="list" :size="13" /> {{ queueLabel }}
       </button>
       <div class="spacer"></div>
       <button class="btn btn-sm" :disabled="store.syncing || !store.online" @click="runSync()">
-        {{ store.syncing ? '⏳ Sinkron…' : '🔄 Sinkron' }}
+        <Icon :name="store.syncing ? 'clock' : 'refresh'" :size="14" />
+        {{ store.syncing ? 'Sinkron…' : 'Sinkron' }}
       </button>
     </div>
 
     <!-- Sesi habis di tengah sync: antrean tetap aman, minta login ulang -->
     <div v-if="store.sync.auth" class="d-auth" role="alert">
-      <span>🔒 Sesi berakhir — {{ store.queueTotal }} data menunggu dikirim.</span>
+      <span><Icon name="lock" :size="14" /> Sesi berakhir — {{ store.queueTotal }} data menunggu dikirim.</span>
       <button class="btn btn-sm btn-primary" @click="goLogin">Masuk</button>
     </div>
 
     <!-- Error profil -->
     <div v-if="store.profileErr" class="d-error">
-      <p>⚠️ {{ store.profileErr }}</p>
-      <button class="btn btn-primary" @click="doLogout">🚪 Keluar &amp; hubungi Admin</button>
+      <p><Icon name="alert-triangle" :size="18" /> {{ store.profileErr }}</p>
+      <button class="btn btn-primary" @click="doLogout"><Icon name="logout" :size="16" /> Keluar &amp; hubungi Admin</button>
     </div>
 
     <template v-else>
       <!-- Serah terima kendaraan: konfirmasi tugas baru (v2.73.0) -->
       <div v-if="pendingTask" class="d-handover" role="status">
         <div class="d-handover-text">
-          <b>🚛 Serah Terima Kendaraan</b>
+          <b><Icon name="truck" :size="16" /> Serah Terima Kendaraan</b>
           <span class="muted" style="font-size:11px;">
             {{ pendingTask.nopol }} · {{ pendingTask.vehicle_type }} —
             <template v-if="pendingTask.handover_request_id">
@@ -343,9 +345,9 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <button v-if="pendingTask.handover_request_id" class="btn btn-primary"
-                @click="profileOpen = true">📷 Isi Serah Terima</button>
+                @click="profileOpen = true"><Icon name="camera" :size="16" /> Isi Serah Terima</button>
         <button v-else class="btn btn-primary" :disabled="confirming" @click="confirmTask">
-          {{ confirming ? '⏳ Menyimpan…' : '✅ Konfirmasi Serah Terima' }}
+          {{ confirming ? '⏳ Menyimpan…' : ' Konfirmasi Serah Terima' }}
         </button>
       </div>
 
@@ -362,7 +364,7 @@ onBeforeUnmount(() => {
       <nav class="d-nav">
         <button v-for="t in TABS" :key="t.key" class="d-nav-item" :class="{ active: tab === t.key }"
                 :title="t.hint" :aria-label="t.label + ' — ' + t.hint" @click="switchTab(t.key)">
-          <span class="d-nav-ico">{{ t.icon }}</span>
+          <span class="d-nav-ico"><Icon :name="t.icon" :size="20" /></span>
           <span class="d-nav-label">{{ t.label }}</span>
         </button>
       </nav>
@@ -375,7 +377,7 @@ onBeforeUnmount(() => {
     <div v-if="syncOpen" class="d-sync-overlay" @click.self="syncOpen = false">
       <section class="d-sync-panel" role="dialog" aria-modal="true" aria-label="Antrean sinkronisasi">
         <header class="d-sync-head">
-          <b>📦 Sinkronisasi</b>
+          <b><Icon name="list" :size="16" /> Sinkronisasi</b>
           <button class="btn-icon" type="button" aria-label="Tutup" @click="syncOpen = false">✕</button>
         </header>
         <p class="d-sync-meta">
@@ -388,7 +390,7 @@ onBeforeUnmount(() => {
           Sesi berakhir. Login ulang agar {{ store.queueTotal }} data bisa dikirim.
         </p>
         <div v-if="!store.queueItems.length" class="d-sync-empty">
-          ✅ Tidak ada data menunggu. Semua sudah terkirim.
+           <Icon name="check-circle" :size="16" /> Tidak ada data menunggu. Semua sudah terkirim.
         </div>
         <ul v-else class="d-sync-list">
           <li v-for="it in store.queueItems" :key="it.store + ':' + it.id" class="d-sync-item">
@@ -412,7 +414,7 @@ onBeforeUnmount(() => {
         </ul>
         <div class="d-sync-foot">
           <button class="btn btn-primary" type="button" :disabled="store.syncing || !store.online" @click="runSync(true)">
-            {{ store.syncing ? '⏳ Mengirim…' : '🔄 Sinkron sekarang' }}
+            <Icon name="refresh" :size="15" /> {{ store.syncing ? 'Mengirim…' : 'Sinkron sekarang' }}
           </button>
         </div>
       </section>
@@ -431,59 +433,78 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* Overhaul PWA driver: header ringkas, status pill, nav ikon garis, target sentuh besar */
 .driver-app {
   min-height: 100vh; display: flex; flex-direction: column;
   background: var(--bg); max-width: 640px; margin: 0 auto;
 }
 .d-header {
-  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px;
-  padding: 12px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px;
+  padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 rgba(15, 23, 42, .02);
 }
-.d-logo { width: 34px; height: 34px; border-radius: 9px; }
-.d-name { font-weight: 800; font-size: 14px; }
+.d-logo { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border); flex: none; }
+.d-name { font-weight: 800; font-size: 14px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .d-ident {
   display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
-  background: none; border: none; padding: 0; cursor: pointer; text-align: left;
-  color: inherit; min-width: 0;
+  background: none; border: none; padding: 3px 6px; margin-left: -4px; cursor: pointer; text-align: left;
+  color: inherit; min-width: 0; border-radius: 10px; min-height: 40px; transition: background .15s;
+  -webkit-tap-highlight-color: transparent;
 }
-.d-ident-sub { font-size: 10px; }
+.d-ident:hover, .d-ident:focus-visible { background: var(--surface-2); }
+.d-ident-sub { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .d-status {
-  display: flex; align-items: center; gap: 10px; padding: 6px 14px; font-size: 11px;
-  border-bottom: 1px solid var(--border); position: sticky; top: 59px; z-index: 19;
+  display: flex; align-items: center; gap: 8px; margin: 10px 14px 0; padding: 8px 12px;
+  font-size: 11.5px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
 }
-.d-status.on { background: var(--bg-3, #f0fdf4); color: var(--success); }
-.d-status.off { background: var(--bg-2, #fef3c7); color: var(--warning); }
-.d-queue { background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; padding: 4px 8px; border-radius: 10px; border: none; cursor: pointer; }
+.d-state { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text-2); }
+.d-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); flex: none; }
+.d-dot.on { background: var(--success); }
+.d-queue {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--danger); color: #fff; font-size: 10.5px; font-weight: 700;
+  padding: 4px 9px; border-radius: 999px; border: none; cursor: pointer; min-height: 26px;
+}
 .d-auth {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 8px 14px; font-size: 11px; font-weight: 600;
-  background: #fef2f2; color: #b91c1c; border-bottom: 1px solid #fecaca;
+  margin: 10px 14px 0; padding: 9px 12px; font-size: 11.5px; font-weight: 600;
+  background: var(--danger-soft); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); border-radius: 12px;
 }
-html.dark .d-auth { background: rgba(220, 38, 38, .15); border-color: rgba(220, 38, 38, .4); color: #fca5a5; }
+html.dark .d-auth { color: #fca5a5; }
 .d-error { padding: 30px 20px; text-align: center; }
 .d-handover {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  margin: 10px 14px 0; padding: 10px 12px; border-radius: 12px;
-  background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
+  margin: 10px 14px 0; padding: 12px; border-radius: 14px;
+  background: var(--primary-soft); border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border)); color: var(--text);
 }
-html.dark .driver-app .d-handover { background: rgba(37, 99, 235, .15); border-color: rgba(37, 99, 235, .4); }
 .d-handover-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 150px; }
-.d-content { flex: 1; padding: 12px 14px 90px; }
+.d-content { flex: 1; padding: 12px 14px 94px; display: flex; flex-direction: column; gap: 12px; }
 .d-nav {
   position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 640px;
   display: flex; background: var(--surface); border-top: 1px solid var(--border); z-index: 30;
+  box-shadow: 0 -4px 20px rgba(15, 23, 42, .06);
   /* iPhone: jarak aman dari home-indicator */
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .d-nav-item {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  min-height: 44px; padding: 8px 0 10px; background: none; border: none; cursor: pointer; opacity: .55;
+  min-height: 52px; padding: 6px 0 8px; background: none; border: none; cursor: pointer; opacity: .55;
+  color: var(--text-2); transition: opacity .15s, color .15s;
   -webkit-tap-highlight-color: transparent;
 }
 .d-nav-item.active { opacity: 1; color: var(--primary); }
-.d-nav-ico { font-size: 18px; display: flex; align-items: center; justify-content: center; width: 44px; height: 24px; border-radius: 12px; transition: background .2s; }
+.d-nav-ico {
+  display: flex; align-items: center; justify-content: center; width: 50px; height: 28px;
+  border-radius: 999px; transition: background .2s, color .2s;
+}
 .d-nav-item.active .d-nav-ico { background: var(--primary-soft); }
-.d-nav-label { font-size: 10px; font-weight: 600; }
+.d-nav-label { font-size: 11px; font-weight: 700; }
+/* Sentuhan konsisten untuk komponen di dalam tab driver */
+.driver-app :deep(.tab-page) { display: flex; flex-direction: column; gap: 10px; }
+.driver-app :deep(.card) { box-shadow: none; }
+.driver-app :deep(.input), .driver-app :deep(.select), .driver-app :deep(.textarea) { min-height: 44px; }
+.driver-app :deep(.btn) { min-height: 40px; }
+.driver-app :deep(.field label) { font-size: 11px; font-weight: 600; color: var(--text-2); }
 .d-toasts { position: fixed; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); z-index: 200; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 560px); align-items: center; pointer-events: none; }
 
 /* Panel sinkronisasi (v2.127.0) */

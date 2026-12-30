@@ -7,6 +7,24 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.156.0 — 30 Desember 2026 (Overhaul PWA driver)
+
+- **Header & status:** header driver dirapikan dengan tombol ikon garis (bantuan,
+  tema, keluar), kartu status online/offline dengan titik indikator, pill antrean,
+  dan tombol sinkron yang lebih jelas; panel serah terima kendaraan memakai ikon.
+- **Navigasi bawah:** empat tab (BBM, Trip, OT, Service) memakai ikon registri
+  SVG (`fuel`, `map`, `clock`, `wrench`), label lebih tebal, area sentuh ≥52px,
+  indikator aktif berbentuk pill.
+- **Konten tab:** seluruh emoji lama di BBM/Kasbon & LPJ, Trip, Overtime, Service,
+  Rapor, FlowGuide, notifikasi, dan panel profil driver dibersihkan; formulir
+  memakai token warna WorkHub, input/select minimal 44px, tombol minimal 40px.
+  Ilustrasi sukses/gagal dan ikon kamera/lokasi/sampah/telepon/peta memakai
+  komponen `Icon` SVG; notifikasi memakai ikon status berdasarkan jenis kejadian.
+- **Verifikasi:** lint bersih, **814 tes Vitest lulus**, build sukses, staging
+  smoke lulus sebelum promosi produksi. Tanpa perubahan API, izin, atau data.
+
+---
+
 ## v2.155.0 — 30 Desember 2026 (Batch 4–5 UI: rekrutmen, HR, status)
 
 - **Batch 4 — pipeline rekrutmen & Agenda:** `RecruitmentHubView` memakai

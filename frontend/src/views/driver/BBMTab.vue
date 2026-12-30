@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import Icon from '../../components/Icon.vue'
 import { useDriverStore, newSubmitId } from '../../stores/driverStore'
 import { api } from '../../api'
 import { applyWatermark, fileToDataUrl } from '../../utils/watermark'
@@ -63,7 +64,7 @@ function openLpj(c) {
     bbm_type: c.bbm_type || 'PERTALITE',
   })
   view.value = 'laporan'
-  emit('toast', `📋 ${c.display_id}: isi bukti LPJ di form BBM`, 'success')
+  emit('toast', ` ${c.display_id}: isi bukti LPJ di form BBM`, 'success')
 }
 
 function onKasbonSwitch(key) {
@@ -188,7 +189,7 @@ async function gpsText() {
 async function onPhotoChange(field, e) {
   const f = e.target.files[0]
   if (!f) return
-  if (!f.type.startsWith('image/')) { e.target.value = ''; emit('toast', '⚠️ Pilih file gambar', 'error'); return }
+  if (!f.type.startsWith('image/')) { e.target.value = ''; emit('toast', 'Pilih file gambar', 'error'); return }
   photos.value[field] = f
   previews.value[field] = await fileToDataUrl(f)
   wmState.value[field] = 'processing'
@@ -263,19 +264,19 @@ async function submit() {
   if (isVoucher) {
     if (!form.value.nopol || !(form.value.odo_km > 0) || !(form.value.liter > 0)
         || !form.value.voucher_partner || !form.value.nota_no) {
-      emit('toast', '⚠️ Nopol, ODO, liter, SPBU mitra, dan nomor nota wajib diisi', 'error'); return
+      emit('toast', 'Nopol, ODO, liter, SPBU mitra, dan nomor nota wajib diisi', 'error'); return
     }
     if (!(voucherNominal.value > 0)) {
-      emit('toast', '⚠️ Nilai voucher cabang belum diatur — hubungi Finance/Admin', 'error'); return
+      emit('toast', 'Nilai voucher cabang belum diatur — hubungi Finance/Admin', 'error'); return
     }
   } else if (!form.value.nopol || !(form.value.nominal > 0) || !(form.value.odo_km > 0)) {
-    emit('toast', '⚠️ Nopol, nominal, dan ODO wajib diisi', 'error'); return
+    emit('toast', 'Nopol, nominal, dan ODO wajib diisi', 'error'); return
   }
   // Foto bertanda * wajib ada di klien: server sengaja menerima foto kosong
   // untuk jalur offline, jadi tanpa cek ini klaim bisa tersimpan tanpa bukti.
   const missingPhotos = requiredPhotos().filter((f) => !photos.value[f.key])
   if (missingPhotos.length) {
-    emit('toast', '⚠️ Foto wajib belum lengkap: ' + missingPhotos.map((f) => f.label).join(', '), 'error')
+    emit('toast', 'Foto wajib belum lengkap: ' + missingPhotos.map((f) => f.label).join(', '), 'error')
     return
   }
   if (Object.values(wmState.value).includes('processing')) {
@@ -310,11 +311,11 @@ async function submit() {
       if (r.ok && j?.status === 'success') {
         const label = isLpj ? 'LPJ' : (isVoucher ? 'Voucher' : 'Klaim')
         const fbNopol = form.value.nopol
-        emit('toast', `✅ ${label} terkirim: ${j.transaction_id || j.msg}`, 'success')
+        emit('toast', ` ${label} terkirim: ${j.transaction_id || j.msg}`, 'success')
         resetForm()
         await loadFeedback(fbNopol)
       } else {
-        emit('toast', '❌ ' + (j?.msg || 'Gagal mengirim'), 'error')
+        emit('toast', (j?.msg || 'Gagal mengirim'), 'error')
       }
     } catch {
       // v2.120.0: koneksi putus di tengah submit → simpan ke antrean, jangan
@@ -324,9 +325,9 @@ async function submit() {
         const cashId = isLpj ? store.activeLpj?.cashId : null
         await store.enqueue(isLpj ? 'lpj_queue' : 'fuel_queue', queued, cashId)
         resetForm()
-        emit('toast', '🟡 Koneksi terputus — data disimpan lokal, akan dikirim otomatis', 'warning')
+        emit('toast', 'Koneksi terputus — data disimpan lokal, akan dikirim otomatis', 'warning')
       } catch {
-        emit('toast', '❌ Error koneksi — data tidak terkirim', 'error')
+        emit('toast', 'Error koneksi — data tidak terkirim', 'error')
       }
     } finally { saving.value = false }
   } else {
@@ -334,7 +335,7 @@ async function submit() {
     const queued = { ...payload, ...files }
     await store.enqueue(isLpj ? 'lpj_queue' : 'fuel_queue', queued, isLpj ? store.activeLpj.cashId : null)
     resetForm()
-    emit('toast', '🟡 Offline — data disimpan lokal, akan dikirim otomatis', 'warning')
+    emit('toast', 'Offline — data disimpan lokal, akan dikirim otomatis', 'warning')
   }
 }
 
@@ -354,11 +355,11 @@ onMounted(() => {
     <div class="bbm-subnav" role="tablist" aria-label="BBM dan Kasbon">
       <button type="button" role="tab" :aria-selected="view === 'laporan'"
               :class="{ active: view === 'laporan' }" @click="view = 'laporan'">
-        ⛽ Laporan BBM
+         Laporan BBM
       </button>
       <button type="button" role="tab" :aria-selected="view === 'kasbon'"
               :class="{ active: view === 'kasbon' }" @click="view = 'kasbon'">
-        💰 Kasbon &amp; LPJ
+         Kasbon &amp; LPJ
         <span v-if="pendingLpj.length" class="subnav-badge">{{ pendingLpj.length }}</span>
       </button>
     </div>
@@ -369,20 +370,20 @@ onMounted(() => {
     <!-- Kewajiban LPJ: kasbon sudah cair tetapi belum dipertanggungjawabkan. -->
     <div v-if="pendingLpj.length && !store.activeLpj" class="lpj-due">
       <div>
-        <b>📋 {{ pendingLpj.length }} kasbon cair belum di-LPJ</b>
+        <b> {{ pendingLpj.length }} kasbon cair belum di-LPJ</b>
         <div class="muted" style="font-size:11px;">
           Dana sudah di tangan Anda. Isi bukti pemakaian agar kasbon selesai.
         </div>
       </div>
       <button type="button" class="btn btn-sm btn-primary" @click="openLpj(pendingLpj[0])">
-        📝 Isi LPJ sekarang
+         Isi LPJ sekarang
       </button>
     </div>
 
     <!-- Feedback km/L setelah submit BBM (menggantikan tab Rapor lama) -->
     <div v-if="feedback" class="feedback-card">
       <div class="row" style="justify-content:space-between;gap:8px;">
-        <b style="font-size:13px;">📊 Feedback Pemakaian BBM · {{ feedback.nopol }}</b>
+        <b style="font-size:13px;"> Feedback Pemakaian BBM · {{ feedback.nopol }}</b>
         <button type="button" class="btn-icon" aria-label="Tutup feedback" @click="feedback = null">✕</button>
       </div>
       <div class="row" style="align-items:center;gap:10px;margin-top:6px;">
@@ -397,7 +398,7 @@ onMounted(() => {
     <!-- Riwayat 5 feedback terakhir — lanjutan kartu feedback after-submit. -->
     <div v-if="feedbackHistory.length" class="feedback-card" data-testid="feedback-history">
       <div class="row" style="justify-content:space-between;gap:8px;">
-        <b style="font-size:13px;">🕓 Riwayat Feedback · {{ feedback?.nopol || store.profile?.nopol }}</b>
+        <b style="font-size:13px;"> Riwayat Feedback · {{ feedback?.nopol || store.profile?.nopol }}</b>
         <button type="button" class="btn-icon"
                 :aria-label="showFeedbackHistory ? 'Tutup riwayat feedback' : 'Buka riwayat feedback'"
                 data-testid="feedback-history-toggle"
@@ -419,31 +420,31 @@ onMounted(() => {
 
     <!-- Mode LPJ -->
     <div v-if="store.activeLpj" class="alert alert-info" style="margin-bottom:10px;">
-      📋 Mengisi <b>LPJ {{ store.activeLpj.display_id }}</b> — bukti pemakaian kasbon. Nominal terkunci dari kasbon (termasuk kode unik) &amp; tidak bisa diubah.
+       Mengisi <b>LPJ {{ store.activeLpj.display_id }}</b> — bukti pemakaian kasbon. Nominal terkunci dari kasbon (termasuk kode unik) &amp; tidak bisa diubah.
     </div>
 
     <!-- GPS -->
     <div class="gps-box" :class="{ ok: store.gps.addr, err: store.gps.locating }">
       <div class="gps-title">
-        <template v-if="store.gps.locating">🔍 Mencari lokasi…</template>
-        <template v-else-if="store.gps.addr">📍 Lokasi Terdeteksi</template>
-        <template v-else>⚠ GPS Belum Aktif</template>
+        <template v-if="store.gps.locating"> Mencari lokasi…</template>
+        <template v-else-if="store.gps.addr"> Lokasi Terdeteksi</template>
+        <template v-else> GPS Belum Aktif</template>
       </div>
       <div class="gps-addr">{{ store.gps.addr || 'Mohon aktifkan lokasi atau tekan tombol di bawah.' }}</div>
-      <div v-if="store.gps.lat" class="gps-coord">📍 {{ store.gps.lat?.toFixed(5) }}, {{ store.gps.lon?.toFixed(5) }}</div>
-      <div v-if="store.gps.spbu" class="gps-spbu">⛽ {{ store.gps.spbu }}</div>
-      <button class="btn btn-sm" :disabled="store.gps.locating" style="margin-top:6px;" @click="store.locate()">📍 Isi Lokasi &amp; Jam</button>
+      <div v-if="store.gps.lat" class="gps-coord"> {{ store.gps.lat?.toFixed(5) }}, {{ store.gps.lon?.toFixed(5) }}</div>
+      <div v-if="store.gps.spbu" class="gps-spbu"> {{ store.gps.spbu }}</div>
+      <button class="btn btn-sm" :disabled="store.gps.locating" style="margin-top:6px;" @click="store.locate()"> Isi Lokasi &amp; Jam</button>
     </div>
 
     <!-- v2.107.0: mode Klaim vs Voucher rekanan -->
     <div v-if="!store.activeLpj" class="mode-switch" role="tablist" aria-label="Jenis laporan BBM">
       <button type="button" role="tab" :aria-selected="mode === 'claim'" :class="{ active: mode === 'claim' }"
               data-testid="bbm-mode-claim" @click="mode = 'claim'">
-        💸 Klaim BBM<small>Saya bayar dulu, minta ganti</small>
+         Klaim BBM<small>Saya bayar dulu, minta ganti</small>
       </button>
       <button type="button" role="tab" :aria-selected="mode === 'voucher'" :class="{ active: mode === 'voucher' }"
               data-testid="bbm-mode-voucher" @click="mode = 'voucher'">
-        🎟️ Voucher Rekanan<small>SPBU mitra menagih kantor</small>
+         Voucher Rekanan<small>SPBU mitra menagih kantor</small>
       </button>
     </div>
 
@@ -483,7 +484,7 @@ onMounted(() => {
         </div>
       </div>
       <div v-if="mode === 'voucher'" class="alert" style="padding:6px 10px;font-size:12px;background:#ecfdf5;">
-        🎟️ Nilai voucher <b>Rp {{ Number(voucherCfg.value || 0).toLocaleString('id-ID') }}</b>
+         Nilai voucher <b>Rp {{ Number(voucherCfg.value || 0).toLocaleString('id-ID') }}</b>
         + kode harian <b>{{ voucherCfg.daily_code || 0 }}</b> =
         <b>Rp {{ Number(voucherNominal || 0).toLocaleString('id-ID') }}</b>
         <span v-if="voucherCfg.partner" class="muted"> · Mitra: {{ voucherCfg.partner }}</span>
@@ -497,7 +498,7 @@ onMounted(() => {
           <input class="input" v-model="form.nota_no" placeholder="nomor nota/struk" data-testid="voucher-nota" />
         </div>
       </div>
-      <div class="alert" style="padding:6px 10px;font-size:12px;">⛽ Estimasi: <b>{{ liter.toFixed(2) }} L</b></div>
+      <div class="alert" style="padding:6px 10px;font-size:12px;"> Estimasi: <b>{{ liter.toFixed(2) }} L</b></div>
 
       <div class="row">
         <div class="field"><label>ODO (km)</label>
@@ -529,25 +530,25 @@ onMounted(() => {
           <label class="photo-label">{{ f.label }} <span v-if="f.required" class="req">*</span></label>
           <div class="photo-box">
             <img v-if="previews[f.key]" :src="previews[f.key]" class="photo-preview" alt="preview" />
-            <div v-else class="photo-empty">📷</div>
+            <div v-else class="photo-empty"><Icon name="camera" :size="24" /></div>
             <div class="photo-actions">
               <input type="file" accept="image/*" class="file-input"
                      :id="'cam_' + f.key" capture="environment" @change="onPhotoChange(f.key, $event)" />
-              <label class="btn btn-sm" :for="'cam_' + f.key">📷 Kamera</label>
+              <label class="btn btn-sm" :for="'cam_' + f.key"> Kamera</label>
               <input type="file" accept="image/*" class="file-input"
                      :id="'gal_' + f.key" @change="onPhotoChange(f.key, $event)" />
-              <label class="btn btn-sm btn-outline" :for="'gal_' + f.key">🖼️ Galeri</label>
+              <label class="btn btn-sm btn-outline" :for="'gal_' + f.key"> Galeri</label>
               <button v-if="photos[f.key]" type="button" class="btn btn-sm btn-danger" @click="removePhoto(f.key)">✕</button>
             </div>
             <div v-if="wmState[f.key]" class="wm-badge" :class="wmState[f.key]">
-              {{ wmState[f.key] === 'processing' ? '⏳ Watermark…' : wmState[f.key] === 'done' ? '✅ Watermarked' : '⚠ Gagal' }}
+              {{ wmState[f.key] === 'processing' ? '⏳ Watermark…' : wmState[f.key] === 'done' ? ' Watermarked' : ' Gagal' }}
             </div>
           </div>
         </template>
       </div>
 
       <button class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;" :disabled="submitting">
-        {{ saving ? '⏳ Mengirim…' : store.activeLpj ? '📤 Kirim LPJ (bukti kasbon)' : (mode === 'voucher' ? '📤 Kirim Pemakaian Voucher' : '📤 Kirim Laporan BBM') }}
+        {{ saving ? '⏳ Mengirim…' : store.activeLpj ? ' Kirim LPJ (bukti kasbon)' : (mode === 'voucher' ? ' Kirim Pemakaian Voucher' : ' Kirim Laporan BBM') }}
       </button>
       <p class="muted" style="font-size:11px;text-align:center;margin-top:6px;">
         Foto otomatis diberi watermark (perusahaan + tanggal + lokasi GPS).
