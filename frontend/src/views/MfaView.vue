@@ -4,6 +4,7 @@
 // Halaman ini publik (belum punya sesi penuh), tetapi hanya bisa dipakai bila
 // server menandai sesi sebagai `mfa_pending`.
 import { computed, onMounted, reactive, ref } from 'vue'
+import Icon from '../components/Icon.vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { useAuthStore, ROLE_META } from '../stores/auth'
@@ -185,14 +186,14 @@ onMounted(async () => {
         <p v-if="username" class="brand-user">Akun: <strong>{{ username }}</strong></p>
       </div>
 
-      <div v-if="err" class="alert alert-error"><span>⚠️</span> {{ err }}</div>
-      <div v-if="info" class="alert alert-info"><span>ℹ️</span> {{ info }}</div>
+      <div v-if="err" class="alert alert-error" role="alert"><Icon name="alert-triangle" :size="16" /> {{ err }}</div>
+      <div v-if="info" class="alert alert-info"><span>ℹ</span> {{ info }}</div>
 
       <div v-if="!ready" class="muted center">Memuat…</div>
 
       <!-- ================= HASIL PENDAFTARAN ================= -->
       <section v-else-if="enrolled" class="mfa-section">
-        <h2>✅ MFA aktif</h2>
+        <h2>MFA aktif</h2>
         <p class="muted">
           Simpan <strong>kode pemulihan</strong> berikut. Kode ini hanya ditampilkan
           sekali dan dipakai bila ponsel hilang atau aplikasi direset.
@@ -202,9 +203,9 @@ onMounted(async () => {
         </div>
         <div class="row gap wrap">
           <button class="btn btn-ghost" type="button" @click="copyCodes">
-            {{ copied ? '✓ Tersalin' : '📋 Salin semua' }}
+            {{ copied ? '✓ Tersalin' : ' Salin semua' }}
           </button>
-          <button class="btn btn-ghost" type="button" @click="downloadCodes">⬇️ Unduh .txt</button>
+          <button class="btn btn-ghost" type="button" @click="downloadCodes">⬇ Unduh .txt</button>
         </div>
         <button class="btn btn-primary btn-block" type="button" @click="router.push(homeTarget)">
           Masuk ke aplikasi
@@ -319,7 +320,7 @@ onMounted(async () => {
       <!-- ================= PANDUAN ================= -->
       <div class="guide">
         <button class="guide-toggle" type="button" @click="showGuide = !showGuide">
-          <span>📱 Panduan Microsoft Authenticator</span>
+          <span>Panduan Microsoft Authenticator</span>
           <span>{{ showGuide ? '▲' : '▼' }}</span>
         </button>
         <ol v-if="showGuide" class="guide-list">

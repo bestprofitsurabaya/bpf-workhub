@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
+import PageHeader from '../components/PageHeader.vue'
+import TabsNav from '../components/TabsNav.vue'
 import ReceptionistView from './dashboard/ReceptionistView.vue'
 import RecruitmentCasesView from './RecruitmentCasesView.vue'
 import CvOnlineView from './CvOnlineView.vue'
@@ -56,51 +58,29 @@ function badgeFor(tab) {
   if (!n) return ''
   return n > 99 ? '99+' : String(n)
 }
-function selectTab(tab) {
-  router.replace({ query: { ...route.query, tab: tab.id } })
+const tabItems = computed(() => availableTabs.value.map((t) => ({
+  key: t.id, label: t.label, badge: badgeFor(t) || undefined,
+})))
+function selectTab(id) {
+  router.replace({ query: { ...route.query, tab: id } })
 }
 </script>
 
 <template>
-  <div>
-    <div class="card card-pad hub-header">
-      <h2 class="hub-title">🪪 Rekrutmen</h2>
-      <div class="muted hub-sub">
-        Pelamar, kasus, CV Online, FirstWork, TKD, dan tautan form dalam satu halaman.
-      </div>
-    </div>
+  <div class="hub-view">
+    <PageHeader icon="id-card" title="Rekrutmen"
+      subtitle="Pelamar, kasus, CV Online, FirstWork, TKD, dan tautan form dalam satu halaman." />
 
-    <nav v-if="availableTabs.length" class="hub-tabs" aria-label="Tab Rekrutmen">
-      <button v-for="t in availableTabs" :key="t.id" type="button"
-              class="btn btn-sm hub-tab" :class="{ active: currentTab === t.id }"
-              :data-tab="t.id" :data-active="currentTab === t.id ? 'true' : 'false'"
-              :aria-current="currentTab === t.id ? 'page' : undefined"
-              @click="selectTab(t)">
-        {{ t.label }}
-        <span v-if="badgeFor(t)" class="hub-badge" :title="`${badgeFor(t)} menunggu tindakan`">{{ badgeFor(t) }}</span>
-      </button>
-    </nav>
+    <template v-if="availableTabs.length">
+      <TabsNav :items="tabItems" :model-value="currentTab" aria-label="Tab Rekrutmen" @update:model-value="selectTab" />
+      <section :id="`panel-${currentTab}`" role="tabpanel" :aria-labelledby="`tab-${currentTab}`" tabindex="0">
+        <component :is="activeComponent" embedded />
+      </section>
+    </template>
     <div v-else class="card card-pad">Tidak ada modul rekrutmen untuk peran ini.</div>
-
-    <component :is="activeComponent" embedded />
   </div>
 </template>
 
 <style scoped>
-.hub-header { margin-bottom: 12px; }
-.hub-title { font-size: 17px; font-weight: 700; }
-.hub-sub { font-size: 12px; margin-top: 4px; }
-.hub-tabs {
-  display: flex; gap: 6px; align-items: center;
-  overflow-x: auto; -webkit-overflow-scrolling: touch;
-  margin-bottom: 12px; padding-bottom: 4px;
-}
-.hub-tab { white-space: nowrap; flex-shrink: 0; }
-.hub-tab.active { border-color: var(--primary); color: var(--primary); font-weight: 700; }
-.hub-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px;
-  border-radius: 20px; background: var(--danger); color: #fff;
-  font-size: 10px; font-weight: 700; line-height: 1;
-}
+.hub-view { display: grid; gap: 12px; }
 </style>

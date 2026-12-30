@@ -343,3 +343,20 @@ per batch; audit ini tidak mengubah API, izin, atau data.
   di MfaView/PdfKitView dibersihkan.
 - **Verifikasi:** lint bersih, **814 tes Vitest lulus** (98 berkas), build
   sukses, staging smoke lulus; promosi produksi v2.154.0 dengan tag rollback.
+
+
+## 15. Hasil Batch 4–5 (30 Desember 2026)
+
+- **Rilis:** v2.155.0. Seluruh 22 view Batch 4–5 dibersihkan dari emoji
+  sebagai ikon: pipeline rekrutmen (hub, kasus, CV, FirstWork, TKD, tautan,
+  portal/form publik) dan Agenda, lalu HR/keuangan/status (Overtime, PDF Kit,
+  MFA, Review Akses, 403/404).
+- **Navigasi:** `RecruitmentHubView`, `TkdView`, dan tab Agenda memakai
+  `TabsNav` bersama (`role=tablist`, `aria-selected`, panel `role=tabpanel`);
+  `TabsNav` mendapat atribut `data-tab`/`data-active` untuk harness uji.
+- **Ikon:** semua `PageHeader`/`SectionCard`/`StatCard`/`EmptyState` memakai
+  nama ikon registri; ilustrasi sukses/gagal form publik, ikon kamera upload,
+  dan halaman 403/404 memakai komponen `Icon` SVG.
+- **Verifikasi:** lint bersih, 814 tes Vitest lulus, build sukses,
+  `impeccable detect` hanya menyisakan advisory Inter (design brief) dan
+  em-dash; staging smoke lulus sebelum promosi produksi.

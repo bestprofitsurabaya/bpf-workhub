@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue'
+import Icon from '../components/Icon.vue'
 import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
 import { applyWatermark, fileToDataUrl } from '../utils/watermark'
@@ -72,7 +73,7 @@ async function locate() {
       at: new Date(pos.timestamp || Date.now()).toISOString(),
       accuracy: Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null,
     }
-    gpsStatus.value = '✅ ' + (d.full_address || `${d.lat}, ${d.lon}`)
+    gpsStatus.value = (d.full_address || `${d.lat}, ${d.lon}`)
   } catch {
     // v2.127.4: GPS gagal → pakai posisi terakhir (maks 24 jam), tandai jelas.
     const cached = loadLastPosition()
@@ -84,10 +85,10 @@ async function locate() {
         provinsi: cached.detail?.provinsi || '', kode_pos: cached.detail?.kode_pos || '',
         at: cached.at || '', accuracy: cached.accuracy ?? null,
       }
-      gpsStatus.value = '⚠️ GPS tidak aktif — memakai posisi terakhir' +
+      gpsStatus.value = ' GPS tidak aktif — memakai posisi terakhir' +
         (cached.at ? ' (' + new Date(cached.at).toLocaleString('id-ID') + ')' : '')
     } else {
-      gpsStatus.value = '⚠️ GPS tidak tersedia — foto tetap diberi watermark tanggal & perusahaan'
+      gpsStatus.value = ' GPS tidak tersedia — foto tetap diberi watermark tanggal & perusahaan'
     }
   } finally {
     gpsLoading.value = false
@@ -230,14 +231,14 @@ async function loadDeadline() {
 
 <template>
   <div class="page">
-    <PageHeader icon="⏰" :title="`Overtime ${isSecurity ? 'Security' : 'OB'}`"
+    <PageHeader icon="clock" :title="`Overtime ${isSecurity ? 'Security' : 'OB'}`"
                 :subtitle="`Catat lembur Anda — Nama & Posisi otomatis dari akun Anda (${auth.user?.full_name || auth.user?.user_name}), sama seperti kolom di Google Sheet sumber data.`" />
 
     <div class="ot-grid">
       <!-- FORM -->
       <div class="card card-pad">
         <div v-if="done" class="ot-success">
-          <div style="font-size:40px;">✅</div>
+          <Icon name="clock" :size="40" />
           <h3 style="margin:8px 0 4px;">Overtime Tercatat!</h3>
           <div class="info-box">
             <div><span>No. Pengajuan</span><b>{{ done.display_id }}</b></div>
@@ -249,7 +250,7 @@ async function loadDeadline() {
           <p class="muted" style="font-size:11px;margin-top:10px;">
             Simpan nomor di atas sebagai bukti. Data bisa dilihat oleh GA HR.
           </p>
-          <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:10px;" @click="reset">📝 Isi Overtime Lagi</button>
+          <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:10px;" @click="reset">Isi Overtime Lagi</button>
         </div>
 
         <form v-else @submit.prevent="submit">
@@ -288,7 +289,7 @@ async function loadDeadline() {
           </div>
 
           <div class="foto-section">
-            <label class="foto-label">📷 Foto Bukti Timestamp</label>
+            <label class="foto-label">Foto Bukti Timestamp</label>
             <p class="muted" style="font-size:11px;margin:2px 0 10px;">Foto diberi watermark otomatis (perusahaan + tanggal + GPS)</p>
             <div class="row" style="gap:10px;">
               <div class="foto-box">
@@ -296,10 +297,10 @@ async function loadDeadline() {
                   <input type="file" accept="image/*" @change="handleFoto($event, 'mulai')" hidden />
                   <template v-if="fotoMulaiPreview">
                     <img :src="fotoMulaiPreview" class="foto-thumb" />
-                    <span class="foto-badge">✅ Mulai</span>
+                    <span class="foto-badge">Mulai</span>
                   </template>
                   <template v-else>
-                    <span class="foto-icon">📷</span>
+                    <span class="foto-icon"><Icon name="camera" :size="18" /></span>
                     <span class="foto-text">Foto Mulai</span>
                   </template>
                 </label>
@@ -309,10 +310,10 @@ async function loadDeadline() {
                   <input type="file" accept="image/*" @change="handleFoto($event, 'selesai')" hidden />
                   <template v-if="fotoSelesaiPreview">
                     <img :src="fotoSelesaiPreview" class="foto-thumb" />
-                    <span class="foto-badge">✅ Selesai</span>
+                    <span class="foto-badge">Selesai</span>
                   </template>
                   <template v-else>
-                    <span class="foto-icon">📷</span>
+                    <span class="foto-icon"><Icon name="camera" :size="18" /></span>
                     <span class="foto-text">Foto Selesai</span>
                   </template>
                 </label>
@@ -322,21 +323,21 @@ async function loadDeadline() {
 
           <div class="gps-box">
             <div class="row" style="justify-content:space-between;align-items:center;gap:8px;">
-              <label class="foto-label">📍 Lokasi (GPS)</label>
-              <button type="button" class="btn btn-xs" :disabled="gpsLoading" @click="locate">{{ gpsLoading ? '⏳ Deteksi…' : '🔄 Deteksi Ulang' }}</button>
+              <label class="foto-label">Lokasi (GPS)</label>
+              <button type="button" class="btn btn-xs" :disabled="gpsLoading" @click="locate">{{ gpsLoading ? '⏳ Deteksi…' : ' Deteksi Ulang' }}</button>
             </div>
             <p style="font-size:11px;margin:4px 0 0;word-break:break-word;">{{ gpsStatus || 'Mendeteksi lokasi…' }}</p>
           </div>
 
           <button class="btn btn-primary" style="width:100%;justify-content:center;padding:11px;" :disabled="loading">
-            {{ loading ? '⏳ Mengirim…' : '📤 Kirim Overtime' }}
+            {{ loading ? '⏳ Mengirim…' : ' Kirim Overtime' }}
           </button>
         </form>
       </div>
 
       <!-- RIWAYAT -->
       <div class="card card-pad">
-        <h3 style="margin:0 0 10px;font-size:15px;">🕘 Riwayat Overtime Saya
+        <h3 style="margin:0 0 10px;font-size:15px;">Riwayat Overtime Saya
           <span v-if="history.length" class="muted" style="font-size:11px;font-weight:500;">({{ history.length }} pengajuan)</span>
         </h3>
         <div v-if="histLoading" class="muted" style="font-size:12px;">⏳ Memuat…</div>
@@ -355,7 +356,7 @@ async function loadDeadline() {
             <tr v-for="r in pagedHistory" :key="r.id" :style="lateRowStyle(r)">
               <td style="font-size:11px;">{{ r.display_id }}
                 <span v-if="r.foto_issue" title="Foto mulai & selesai tercatat sama — laporkan ke admin untuk perbaikan"
-                      style="background:#f59e0b;color:#fff;font-size:10px;padding:1px 6px;border-radius:8px;margin-left:4px;">⚠️ Foto</span>
+                      style="background:#f59e0b;color:#fff;font-size:10px;padding:1px 6px;border-radius:8px;margin-left:4px;">Foto</span>
               </td>
               <td>{{ r.tanggal || '—' }}
                 <span v-if="r.submit_late" style="background:#ef4444;color:#fff;font-size:10px;padding:1px 6px;border-radius:8px;margin-left:4px;"

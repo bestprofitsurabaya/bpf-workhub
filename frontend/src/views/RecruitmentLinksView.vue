@@ -152,7 +152,7 @@ onMounted(loadLinks)
 
 <template>
   <div class="links-view">
-    <PageHeader v-if="!embedded" icon="🔗" title="Tautan Portal Rekrutmen"
+    <PageHeader v-if="!embedded" icon="link" title="Tautan Portal Rekrutmen"
                 subtitle="Satu tautan per cabang untuk CV, FirstWork, dan TKD." />
 
     <div v-if="err" class="alert alert-error">{{ err }}</div>
@@ -188,7 +188,7 @@ onMounted(loadLinks)
             </a>
             <div class="link-actions">
               <button class="btn btn-sm" type="button" :data-copy="link.branch_code"
-                      @click="copyLink(link)">🔗 Salin tautan</button>
+                      @click="copyLink(link)">Salin tautan</button>
               <button class="btn btn-sm" type="button" :data-qr="link.branch_code"
                       @click="showQr(link)">▦ QR</button>
             </div>
@@ -207,7 +207,7 @@ onMounted(loadLinks)
         <div class="fw-sub qr-url">{{ qrModal.url }}</div>
         <div class="link-actions">
           <button class="btn btn-sm btn-primary" type="button" :disabled="!qrModal.dataUrl"
-                  @click="printQr">🖨️ Cetak QR</button>
+                  @click="printQr">Cetak QR</button>
           <button class="btn btn-sm" type="button" @click="closeQr">Tutup</button>
         </div>
       </div>

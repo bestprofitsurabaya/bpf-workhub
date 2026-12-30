@@ -68,6 +68,8 @@ async function onKey(event, index) {
       :aria-selected="isActive(item)"
       :aria-controls="`panel-${item.key}`"
       :tabindex="isActive(item) ? 0 : -1"
+      :data-tab="item.key"
+      :data-active="isActive(item) ? 'true' : 'false'"
       :data-testid="item.testid"
       @click="select(item.key)"
       @keydown="onKey($event, index)"

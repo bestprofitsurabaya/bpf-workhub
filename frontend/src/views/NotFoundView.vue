@@ -1,11 +1,12 @@
 <script setup>
 import { useRouter } from 'vue-router'
+import Icon from '../components/Icon.vue'
 const router = useRouter()
 </script>
 
 <template>
   <div class="mini-center">
-    <div style="font-size:52px;">🧭</div>
+    <Icon name="map" :size="52" />
     <h1>404 — Halaman Tidak Ditemukan</h1>
     <p class="muted">Alamat yang Anda tuju tidak tersedia.</p>
     <div class="row" style="justify-content:center;margin-top:16px;">

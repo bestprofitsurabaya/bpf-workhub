@@ -327,7 +327,7 @@ onMounted(load)
     <div class="card card-pad">
       <div class="tk-results-head">
         <div>
-          <h3>📊 Hasil TKD</h3>
+          <h3>Hasil TKD</h3>
           <div class="muted tk-results-sub">Lihat hasil ujian dan koreksi skor pelamar.</div>
         </div>
         <button class="btn btn-sm" type="button" data-action="manual-search"
@@ -361,7 +361,7 @@ onMounted(load)
                  :disabled="loading" />
         </label>
         <button class="btn btn-sm btn-primary" type="button" data-action="apply"
-                :disabled="loading" @click="applyFilters">🔍 Terapkan</button>
+                :disabled="loading" @click="applyFilters">Terapkan</button>
         <button class="btn btn-sm" type="button" data-action="reset"
                 :disabled="loading" @click="resetFilters">Reset</button>
       </form>
@@ -506,7 +506,7 @@ onMounted(load)
         </label>
         <button class="btn btn-sm btn-primary" type="button" data-action="do-search"
                 :disabled="searching" @click="doSearch">
-          {{ searching ? 'Mencari…' : '🔍 Cari kasus' }}
+          {{ searching ? 'Mencari…' : ' Cari kasus' }}
         </button>
       </form>
       <div v-if="searchErr" class="alert alert-error">{{ searchErr }}</div>

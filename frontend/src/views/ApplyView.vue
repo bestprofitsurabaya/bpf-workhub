@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue'
+import Icon from '../components/Icon.vue'
 import { api } from '../api'
 
 const brandIcon = '/static/icon-192.png'
@@ -56,7 +57,7 @@ loadUserOptions()
 
       <!-- SUCCESS -->
       <div v-if="done" class="apply-success">
-        <div class="check-ico">✅</div>
+        <Icon name="check-circle" :size="44" class="check-ico" />
         <h2>Pendaftaran Berhasil!</h2>
         <p class="muted" style="font-size:13px;">Data Anda sudah kami terima. Interview Anda tercatat otomatis:</p>
         <div class="info-box">
@@ -67,7 +68,7 @@ loadUserOptions()
           Mohon datang sesuai jadwal di atas dan sampaikan nomor registrasi kepada Receptionist.
           Jika Anda direkrut oleh UPLINE tertentu, sebutkan nama UPLINE saat verifikasi.
         </p>
-        <button class="btn btn-primary" style="width:100%;justify-content:center;" @click="reset">📝 Daftar Lagi (Pelamar Lain)</button>
+        <button class="btn btn-primary" style="width:100%;justify-content:center;" @click="reset">Daftar Lagi (Pelamar Lain)</button>
       </div>
 
       <!-- FORM -->
@@ -101,10 +102,10 @@ loadUserOptions()
           <input class="input" v-model="form.posisi" placeholder="cth: Marketing, Trader, Admin" required />
         </div>
         <button class="btn btn-primary" style="width:100%;justify-content:center;padding:11px;" :disabled="loading">
-          {{ loading ? '⏳ Mengirim…' : '📤 Kirim Pendaftaran' }}
+          {{ loading ? '⏳ Mengirim…' : ' Kirim Pendaftaran' }}
         </button>
         <div class="apply-note">
-          ⏱️ Tanggal &amp; jam interview diambil otomatis dari waktu pengiriman formulir ini.
+          ⏱ Tanggal &amp; jam interview diambil otomatis dari waktu pengiriman formulir ini.
         </div>
       </form>
     </div>

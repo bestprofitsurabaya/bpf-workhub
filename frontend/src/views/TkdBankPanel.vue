@@ -324,12 +324,12 @@ onMounted(load)
     <div class="card card-pad">
       <div class="tkb-head">
         <div>
-          <h3>📚 Bank Soal TKD</h3>
+          <h3>Bank Soal TKD</h3>
           <div class="muted tkb-sub">Kelola soal, kunci jawaban, dan status penerbitan.</div>
         </div>
         <div class="tkb-tools">
           <a class="btn btn-sm" href="/api/recruitment/tkd/questions/export.csv" download>
-            ⬇️ Ekspor CSV
+            ⬇ Ekspor CSV
           </a>
           <button class="btn btn-sm btn-primary" type="button" data-action="new"
                   :disabled="busy || saving" @click="openForm()">＋ Tambah soal</button>
@@ -351,7 +351,7 @@ onMounted(load)
         <input class="input" data-filter="q" v-model="filters.q" aria-label="Cari kode atau pertanyaan"
                placeholder="Cari kode atau pertanyaan…" :disabled="busy" />
         <button class="btn btn-sm btn-primary" type="button" data-action="apply"
-                :disabled="busy" @click="applyFilters">🔍 Terapkan</button>
+                :disabled="busy" @click="applyFilters">Terapkan</button>
         <button class="btn btn-sm" type="button" data-action="reset"
                 :disabled="busy" @click="resetFilters">Reset</button>
       </form>
@@ -399,7 +399,7 @@ onMounted(load)
     </div>
 
     <div class="card card-pad tkb-import">
-      <h3>📥 Impor CSV</h3>
+      <h3>Impor CSV</h3>
       <p class="muted tkb-sub">Baris valid masuk sebagai draft; soal aktif tidak ditimpa.</p>
       <div class="tkb-import-row">
         <input type="file" class="input" accept=".csv,text/csv" data-import-file

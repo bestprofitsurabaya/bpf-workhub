@@ -86,7 +86,7 @@ describe('AccessReviewView', () => {
 
   it('tombol Nonaktifkan akun basi → konfirmasi → /api/users/sync is_active false', async () => {
     const w = await mountView()
-    // tombol 🚫 Nonaktifkan muncul untuk akun stale & never_login
+    // tombol Nonaktifkan muncul untuk akun stale & never_login
     const btns = w.findAll('button').filter((b) => b.text().includes('Nonaktifkan'))
     expect(btns.length).toBeGreaterThanOrEqual(2) // ob_old (stale) + never_login
     vi.stubGlobal('alert', vi.fn())
@@ -94,7 +94,7 @@ describe('AccessReviewView', () => {
     await flushPromises()
     // modal konfirmasi terbuka — klik tombol nonaktifkan di DALAM modal
     // (tombol baris juga berteks sama; tombol modal adalah yang terakhir)
-    const modalBtns = w.findAll('button').filter((b) => b.text().trim() === '🚫 Nonaktifkan')
+    const modalBtns = w.findAll('button').filter((b) => b.text().trim() === 'Nonaktifkan')
     expect(modalBtns.length).toBeGreaterThanOrEqual(2)
     await modalBtns[modalBtns.length - 1].trigger('click')
     await flushPromises()

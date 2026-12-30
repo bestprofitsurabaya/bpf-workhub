@@ -65,6 +65,6 @@ describe('RecruitmentHubView', () => {
   it('tab yang tidak dikenal jatuh ke tab pertama yang diizinkan', async () => {
     const w = await mountAt('/recruitment?tab=rahasia', 'finance')
     expect(w.find('[data-tab="firstwork"]').attributes('data-active')).toBe('true')
-    expect(w.text()).toContain('🪪 Rekrutmen')
+    expect(w.text()).toContain('Rekrutmen')
   })
 })

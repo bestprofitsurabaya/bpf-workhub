@@ -69,7 +69,7 @@ describe('FirstWorkView (Absensi FirstWork)', () => {
     expect(txt).toContain('Budi Santoso')
     expect(txt).toContain('Menunggu')
     expect(labels(w)).toContain('↗ Buka Form Publik')
-    expect(labels(w)).toContain('🔗 Salin Link')
+    expect(labels(w)).toContain('Salin Link')
     const link = w.findAll('a').find((a) => a.text().includes('Buka Form Publik'))
     expect(link.attributes('href')).toContain('/app/first-work-form')
   })
@@ -138,7 +138,7 @@ describe('FirstWorkView (Absensi FirstWork)', () => {
       expect(txt).toContain('Budi Santoso')
       expect(txt).toContain('hanya lihat')
       expect(labels(w)).not.toContain('↗ Buka Form Publik')
-      expect(labels(w)).not.toContain('🔗 Salin Link')
+      expect(labels(w)).not.toContain('Salin Link')
       expect(w.findAll('a').some((a) => (a.attributes('href') || '').includes('first-work-form'))).toBe(false)
     })
   }
@@ -153,7 +153,7 @@ describe('FirstWorkView (Absensi FirstWork)', () => {
         { branch_code: 'MLG', branch_name: 'Cabang Malang', form_path: '/app/first-work-form?cabang=MLG&t=tok-mlg' },
       ],
     })
-    expect(labels(w)).not.toContain('🔗 Salin Link')
+    expect(labels(w)).not.toContain('Salin Link')
     expect(labels(w)).not.toContain('▦ QR')
     expect(w.text()).toContain('Pilih cabang untuk tautan form')
     expect(w.text()).not.toContain('muat ulang halaman')

@@ -5,6 +5,7 @@ import { useAuthStore } from '../stores/auth'
 import { useStepupStore } from '../stores/stepup'
 import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
+import TabsNav from '../components/TabsNav.vue'
 
 const auth = useAuthStore()
 const stepup = useStepupStore()
@@ -15,8 +16,8 @@ const isAdmin = computed(() => auth.role === 'admin')
 const ownBranch = computed(() => auth.user?.branch_code || '')
 
 const CATEGORIES = [
-  ['umum', '📌 Umum'], ['rapat', '🤝 Rapat'], ['libur', '🏖️ Libur'],
-  ['event', '🎉 Event'], ['pengumuman', '📢 Pengumuman'],
+  ['umum', ' Umum'], ['rapat', ' Rapat'], ['libur', ' Libur'],
+  ['event', ' Event'], ['pengumuman', ' Pengumuman'],
 ]
 const AUDIENCES = [
   ['all', 'Semua'], ['marketing', 'Marketing'], ['backoffice', 'Backoffice'],
@@ -31,7 +32,12 @@ const items = ref([])
 const loading = ref(true)
 const err = ref('')
 const msg = ref('')
+const msgType = ref('success')
+function flashMsg(text, type = 'success') { msg.value = text; msgType.value = type }
 const tab = ref('kalender')
+const tabItems = computed(() => isHo.value
+  ? [{ key: 'kalender', label: 'Kalender' }, { key: 'cakupan', label: 'Cakupan cabang' }]
+  : [{ key: 'kalender', label: 'Kalender' }])
 const filters = reactive({ category: '', audience: '' })
 const branchFilter = ref('')
 const branches = ref([])
@@ -219,17 +225,17 @@ function payload() {
 }
 
 async function save() {
-  if (!form.title.trim()) { msg.value = 'Judul wajib diisi.'; return }
+  if (!form.title.trim()) { flashMsg('Judul wajib diisi.', 'error'); return }
   saving.value = true
   msg.value = ''
   try {
     if (editing.value) {
       await api(`/api/admin/agenda/items/${editing.value.id}`,
         { method: 'PUT', body: payload() })
-      msg.value = '✅ Agenda diperbarui.'
+      flashMsg('Agenda diperbarui.')
     } else {
       await api('/api/admin/agenda/items', { method: 'POST', body: payload() })
-      msg.value = '✅ Agenda disimpan.'
+      flashMsg('Agenda disimpan.')
     }
     showEditor.value = false
     month.value = form.agenda_date.slice(0, 7)
@@ -237,7 +243,7 @@ async function save() {
     await loadMonth()
     if (tab.value === 'cakupan') loadCoverage()
   } catch (e) {
-    msg.value = '⚠️ ' + e.message
+    flashMsg(e.message, 'error')
   } finally {
     saving.value = false
   }
@@ -251,10 +257,10 @@ async function removeItem() {
       () => api(`/api/admin/agenda/items/${editing.value.id}`, { method: 'DELETE', body }),
       'Hapus agenda (PIN)')
     showEditor.value = false
-    msg.value = '🗑️ Agenda dihapus.'
+    flashMsg('Agenda dihapus.')
     await loadMonth()
   } catch (e) {
-    msg.value = '⚠️ ' + e.message
+    flashMsg(e.message, 'error')
   }
 }
 
@@ -264,10 +270,10 @@ async function duplicateItem() {
     await api(`/api/admin/agenda/items/${editing.value.id}/duplicate`,
       { method: 'POST', body: { branch_code: editing.value.branch_code, agenda_date: form.agenda_date } })
     showEditor.value = false
-    msg.value = '📋 Agenda diduplikasi.'
+    flashMsg('Agenda diduplikasi.')
     await loadMonth()
   } catch (e) {
-    msg.value = '⚠️ ' + e.message
+    flashMsg(e.message, 'error')
   }
 }
 
@@ -287,9 +293,9 @@ async function uploadMedia(ev) {
     const d = await r.json().catch(() => null)
     if (!r.ok || !d?.ok) throw new Error(d?.msg || `HTTP ${r.status}`)
     form.media_url = d.url
-    msg.value = '📎 Media diunggah.'
+    flashMsg('Media diunggah.')
   } catch (e) {
-    msg.value = '⚠️ ' + e.message
+    flashMsg(e.message, 'error')
   } finally {
     uploading.value = false
     ev.target.value = ''
@@ -308,7 +314,7 @@ async function loadCoverage() {
     const d = await api('/api/admin/agenda/coverage', { params: { month: month.value } })
     coverage.value = d?.coverage || null
   } catch (e) {
-    msg.value = '⚠️ ' + e.message
+    flashMsg(e.message, 'error')
     coverage.value = null
   } finally {
     covLoading.value = false
@@ -332,20 +338,17 @@ onMounted(async () => {
 
 <template>
   <div class="ag-view">
-    <PageHeader icon="📅" title="Agenda"
+    <PageHeader icon="calendar" title="Agenda"
                 :subtitle="`Jadwal kegiatan ${isHo ? 'lintas cabang' : 'cabang ' + (auth.user?.branch_name || ownBranch)}`">
       <button class="btn btn-sm" @click="goToday">Hari ini</button>
-      <a class="btn btn-sm" :href="exportUrl('ics')" target="_blank" rel="noopener">📆 ICS</a>
-      <a class="btn btn-sm" :href="exportUrl('export.pdf')" target="_blank" rel="noopener">🧾 PDF</a>
+      <a class="btn btn-sm" :href="exportUrl('ics')" target="_blank" rel="noopener">ICS</a>
+      <a class="btn btn-sm" :href="exportUrl('export.pdf')" target="_blank" rel="noopener">PDF</a>
       <button v-if="canManage" class="btn btn-primary btn-sm" @click="openCreate()">＋ Tambah agenda</button>
     </PageHeader>
 
-    <div v-if="msg" class="alert" :class="msg.startsWith('⚠️') ? 'alert-error' : 'alert-success'">{{ msg }}</div>
+    <div v-if="msg" class="alert" :class="msgType === 'error' ? 'alert-error' : 'alert-success'">{{ msg }}</div>
 
-    <div class="ag-tabs">
-      <button class="ag-tab" :class="{ active: tab === 'kalender' }" @click="tab = 'kalender'">🗓️ Kalender</button>
-      <button v-if="isHo" class="ag-tab" :class="{ active: tab === 'cakupan' }" @click="tab = 'cakupan'">📊 Cakupan cabang</button>
-    </div>
+    <TabsNav :items="tabItems" v-model="tab" aria-label="Tampilan agenda" />
 
     <template v-if="tab === 'kalender'">
       <div class="card card-pad ag-toolbar">
@@ -384,9 +387,9 @@ onMounted(async () => {
               <span class="ag-daynum">{{ c.day }}</span>
               <span v-for="it in (filteredByDate[c.date] || []).slice(0, 3)" :key="it.id"
                     class="ag-pill" :class="'cat-' + it.category">
-                <span v-if="it.pinned">📌</span>{{ it.title }}
+                <span v-if="it.pinned"></span>{{ it.title }}
               </span>
-              <span v-if="(filteredByDate[c.date] || []).length > 3" class="ag-more">
+              <span v-if="(filteredByDate[c.date] || []).length >3" class="ag-more">
                 +{{ filteredByDate[c.date].length - 3 }} lagi
               </span>
             </button>
@@ -404,20 +407,20 @@ onMounted(async () => {
             <article v-for="it in selectedItems" :key="it.id" class="ag-item" :class="'cat-' + it.category">
               <div class="ag-item-top">
                 <b>{{ it.title }}</b>
-                <span v-if="it.pinned" title="Disematkan">📌</span>
+                <span v-if="it.pinned" title="Disematkan"></span>
               </div>
               <div class="ag-meta">
                 <span>{{ CATEGORIES.find((x) => x[0] === it.category)?.[1] || it.category }}</span>
-                <span v-if="it.publish_mode === 'scheduled'">🕒 {{ toInput(it.publish_at) }}</span>
-                <span v-if="it.repeat_rule !== 'none'">🔁 {{ it.repeat_rule }}</span>
-                <span v-if="it.branches?.length > 1">🏢 {{ it.branches.join(', ') }}</span>
+                <span v-if="it.publish_mode === 'scheduled'"> {{ toInput(it.publish_at) }}</span>
+                <span v-if="it.repeat_rule !== 'none'"> {{ it.repeat_rule }}</span>
+                <span v-if="it.branches?.length >1"> {{ it.branches.join(', ') }}</span>
               </div>
               <p v-if="it.body" class="ag-body">{{ it.body }}</p>
               <a v-if="it.media_url" :href="it.media_url" target="_blank" rel="noopener" class="ag-media">
-                {{ it.media_type === 'image' ? '🖼️ Lihat gambar' : it.media_type === 'video' ? '🎬 Buka video' : '🔗 Buka tautan' }}
+                {{ it.media_type === 'image' ? ' Lihat gambar' : it.media_type === 'video' ? ' Buka video' : ' Buka tautan' }}
               </a>
               <div v-if="canManage" class="ag-item-actions">
-                <button class="btn btn-sm" @click="openEdit(it)">✏️ Edit</button>
+                <button class="btn btn-sm" @click="openEdit(it)">Edit</button>
               </div>
             </article>
           </div>
@@ -533,18 +536,18 @@ onMounted(async () => {
           <small v-if="uploading">Mengunggah…</small>
         </label>
         <label class="ag-check">
-          <input v-model="form.pinned" type="checkbox" /> Sematkan di atas
+          <input v-model="form.pinned" type="checkbox" />Sematkan di atas
         </label>
         <label class="ag-check">
-          <input v-model="form.notify_on_day" type="checkbox" /> Kirim notifikasi di hari H (opsional)
+          <input v-model="form.notify_on_day" type="checkbox" />Kirim notifikasi di hari H (opsional)
         </label>
         <label class="ag-check" v-if="editing">
-          <input v-model="form.apply_batch" type="checkbox" /> Terapkan ke semua cabang pada batch ini
+          <input v-model="form.apply_batch" type="checkbox" />Terapkan ke semua cabang pada batch ini
         </label>
       </div>
       <div class="ag-form-actions">
-        <button v-if="editing" class="btn" @click="duplicateItem">📋 Duplikat</button>
-        <button v-if="editing" class="btn ag-danger" @click="removeItem">🗑️ Hapus</button>
+        <button v-if="editing" class="btn" @click="duplicateItem">Duplikat</button>
+        <button v-if="editing" class="btn ag-danger" @click="removeItem">Hapus</button>
         <span class="grow"></span>
         <button class="btn" @click="showEditor = false">Batal</button>
         <button class="btn btn-primary" :disabled="saving" @click="save">

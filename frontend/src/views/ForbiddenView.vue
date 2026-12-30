@@ -1,11 +1,12 @@
 <script setup>
 import { useRouter } from 'vue-router'
+import Icon from '../components/Icon.vue'
 const router = useRouter()
 </script>
 
 <template>
   <div class="mini-center">
-    <div style="font-size:52px;">⛔</div>
+    <Icon name="shield" :size="52" />
     <h1>403 — Akses Ditolak</h1>
     <p class="muted">Role Anda tidak diizinkan membuka halaman ini (ISO/IEC 27001 · kontrol akses).</p>
     <div class="row" style="justify-content:center;margin-top:16px;">

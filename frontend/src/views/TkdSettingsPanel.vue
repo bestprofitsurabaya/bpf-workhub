@@ -136,7 +136,7 @@ onMounted(load)
     <div v-if="msg" class="alert alert-success" data-alert="success">{{ msg }}</div>
 
     <div class="card card-pad">
-      <h3>⚙️ Pengaturan Ujian TKD</h3>
+      <h3>Pengaturan Ujian TKD</h3>
       <p class="muted tks-sub">Atur durasi, ambang kelulusan, dan komposisi soal.</p>
 
       <div v-if="loading" class="tks-empty">⏳ Memuat pengaturan…</div>
@@ -196,7 +196,7 @@ onMounted(load)
     </div>
 
     <div v-if="!loading && !loadFailed" class="card card-pad tks-readiness-card">
-      <h3>📈 Kesiapan bank soal</h3>
+      <h3>Kesiapan bank soal</h3>
       <div class="tks-readiness" data-readiness>
         <span><b>Soal aktif:</b> {{ readiness.active_valued }}/{{ loadedQuestionCount ?? '—' }}</span>
         <span v-for="category in CATEGORIES" :key="category" :data-quota-status="category">

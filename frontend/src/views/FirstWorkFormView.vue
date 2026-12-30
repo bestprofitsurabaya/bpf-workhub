@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import Icon from '../components/Icon.vue'
 
 const brandIcon = '/static/icon-192.png'
 const PENDIDIKAN = ['SMA', 'SMK', 'MA', 'D3', 'D4', 'S1', 'S2', 'S3']
@@ -838,7 +839,7 @@ onBeforeUnmount(() => {
       <!-- v2.86.0: halaman penolakan penuh untuk tautan tidak sah —
            tanpa form, tanpa langkah, tanpa branding cabang. -->
       <div v-if="linkState === 'invalid'" class="fw-reject">
-        <div class="fw-reject-ico">⛔</div>
+        <Icon name="alert-triangle" :size="44" class="fw-reject-ico" />
         <h2>Tautan Form Tidak Valid</h2>
         <p class="fw-reject-msg">{{ linkError }}</p>
         <p class="fw-note">
@@ -850,7 +851,7 @@ onBeforeUnmount(() => {
 
       <template v-else>
       <div v-if="done" class="fw-success">
-        <div class="fw-check">🎉</div>
+        <Icon name="check-circle" :size="44" class="fw-check" />
         <h2>Selamat, {{ done.nama }}!</h2>
         <p class="fw-lead">
           Data FirstWork Anda sudah kami terima. Kedua nomor identitas kerja di
@@ -874,7 +875,7 @@ onBeforeUnmount(() => {
             Simpan baik-baik kedua nomor ini — dipakai untuk absensi selama Anda
             bekerja dan tidak diterbitkan ulang. Jangan bagikan ke orang lain.
           </p>
-          <button type="button" class="btn fw-wide" @click="copyWorkIds">📋 Salin Kedua ID</button>
+          <button type="button" class="btn fw-wide" @click="copyWorkIds">Salin Kedua ID</button>
         </div>
 
         <div class="fw-info">
@@ -903,13 +904,13 @@ onBeforeUnmount(() => {
           Kehadiran baru terekam setelah kedua ID terdaftar di mesin fingerprint.
           Bila ada kendala, hubungi Traineer — jangan mengisi form ini lagi.
         </p>
-        <button class="btn fw-wide" @click="copyRegNo">📋 Salin No. Registrasi</button>
-        <button class="btn btn-primary fw-wide" @click="reset">📝 Isi Data Lain</button>
+        <button class="btn fw-wide" @click="copyRegNo">Salin No. Registrasi</button>
+        <button class="btn btn-primary fw-wide" @click="reset">Isi Data Lain</button>
       </div>
 
       <form v-else @submit.prevent="step === STEPS.length - 1 ? submit() : goNext()">
         <div v-if="restored" class="fw-restored">
-          ↩️ Draf pengisian sebelumnya dipulihkan.
+          ↩ Draf pengisian sebelumnya dipulihkan.
           <button type="button" class="fw-link" @click="reset(); restored = false">Mulai baru</button>
         </div>
         <div v-if="error" class="alert alert-error">{{ error }}</div>
@@ -934,22 +935,22 @@ onBeforeUnmount(() => {
                      hidden @change="pickKtp" />
               <template v-if="ktpFile">
                 <img v-if="ktpPreview" :src="ktpPreview" alt="Pratinjau KTP" class="fw-thumb" />
-                <span class="fw-file">✅ {{ ktpLabel }}</span>
-                <span v-if="ktpScanned" class="fw-scan-badge">✨ Sudah diluruskan &amp; diperjelas</span>
+                <span class="fw-file"> {{ ktpLabel }}</span>
+                <span v-if="ktpScanned" class="fw-scan-badge">Sudah diluruskan &amp; diperjelas</span>
                 <span class="fw-hint">Tap untuk ganti file</span>
               </template>
               <template v-else>
-                <span class="fw-upload-ico">🪪</span>
+                <Icon name="upload" :size="22" class="fw-upload-ico" />
                 <span class="fw-file">Scan / Foto KTP</span>
                 <span class="fw-hint">JPG, PNG, atau PDF · maks. 12 MB (PDF 5 MB)</span>
               </template>
             </label>
             <small class="fw-hint fw-hint-ocr">
               <template v-if="ktpFile && !ktpPreview">
-                💡 PDF tidak bisa dibaca otomatis — isi NIK &amp; nama manual.
+                 PDF tidak bisa dibaca otomatis — isi NIK &amp; nama manual.
               </template>
               <template v-else>
-                💡 Scan KTP lebih dulu — NIK &amp; nama dicoba terisi otomatis.
+                 Scan KTP lebih dulu — NIK &amp; nama dicoba terisi otomatis.
                 Hasil OCR selalu bisa kamu koreksi.
               </template>
             </small>
@@ -963,8 +964,8 @@ onBeforeUnmount(() => {
             <small class="fw-hint">
               {{ form.nik.length }}/16 digit
               <template v-if="nikCheck.state === 'checking'"> · memeriksa…</template>
-              <template v-else-if="nikCheck.state === 'free'"> · ✅ belum terdaftar</template>
-              <template v-else-if="nikCheck.state === 'taken'"> · ⚠️ sudah terdaftar</template>
+              <template v-else-if="nikCheck.state === 'free'"> ·  belum terdaftar</template>
+              <template v-else-if="nikCheck.state === 'taken'"> ·  sudah terdaftar</template>
             </small>
           </div>
 
@@ -975,9 +976,9 @@ onBeforeUnmount(() => {
           <div v-else-if="nikInfo" class="fw-callout" :class="nikInfo.valid ? '' : 'fw-callout-red'">
             <template v-if="nikInfo.valid">
               <div class="fw-derived">
-                <span>👤 {{ nikInfo.gender }}</span>
-                <span>🎂 {{ nikInfo.birth }}</span>
-                <span v-if="nikInfo.province">📍 {{ nikInfo.province }}</span>
+                <span> {{ nikInfo.gender }}</span>
+                <span> {{ nikInfo.birth }}</span>
+                <span v-if="nikInfo.province"> {{ nikInfo.province }}</span>
               </div>
               <small v-if="nikInfo.warning" class="fw-hint">{{ nikInfo.warning }}</small>
               <small v-else class="fw-hint">Dibaca otomatis dari NIK — cocokkan dengan KTP Anda.</small>
@@ -1076,8 +1077,8 @@ onBeforeUnmount(() => {
                    @blur="onHpBlur" />
             <small class="fw-hint">
               <template v-if="!form.no_hp">Boleh 08…, 8…, atau +62… (otomatis dibakukan).</template>
-              <template v-else-if="hpInfo.valid">✅ Tersimpan sebagai {{ hpInfo.hp }}</template>
-              <template v-else>⚠️ Nomor belum valid — perlu 10–14 digit dan diawali 08.</template>
+              <template v-else-if="hpInfo.valid">Tersimpan sebagai {{ hpInfo.hp }}</template>
+              <template v-else>Nomor belum valid — perlu 10–14 digit dan diawali 08.</template>
             </small>
           </div>
 
@@ -1139,7 +1140,7 @@ onBeforeUnmount(() => {
           <div class="fw-field">
             <label>Identitas (KTP)</label>
             <div class="fw-ktp-done" :class="{ ok: !!ktpFile }">
-              <span class="fw-ktp-ico">🪪</span>
+              <Icon name="id-card" :size="20" class="fw-ktp-ico" />
               <div>
                 <b>{{ ktpFile ? 'KTP terlampir' : 'KTP belum dilampirkan' }}</b>
                 <small>{{ ktpFile ? ktpLabel : 'Kembali ke langkah Identitas untuk memilih file.' }}</small>
@@ -1155,7 +1156,7 @@ onBeforeUnmount(() => {
             <div><span>Nama</span><b>{{ form.nama || '—' }}</b></div>
             <div><span>NIK</span><b>{{ maskNik(form.nik) }}</b></div>
             <div><span>Pendidikan</span><b>{{ form.pendidikan || '—' }}</b></div>
-            <div><span>Referensi</span><b>{{ manualRef ? (form.referensi_text || '—') : (referrers.find(r => String(r.id) === form.referrer_id)?.name || '—') }}</b></div>
+            <div><span>Referensi</span><b>{{ manualRef ? (form.referensi_text || '—') : (referrers.find(r =>String(r.id) === form.referrer_id)?.name || '—') }}</b></div>
             <div><span>No. Handphone</span><b>{{ hpInfo.hp || '—' }}</b></div>
             <div v-for="field in DEMOGRAPHIC_FIELDS" :key="field">
               <span>{{ DEMO_LABELS[field] }}</span><b>{{ form[field] || '—' }}</b>
@@ -1172,12 +1173,12 @@ onBeforeUnmount(() => {
           </label>
 
           <div class="fw-nav">
-            <button v-if="step > 0" type="button" class="btn" @click="goBack">← Kembali</button>
+            <button v-if="step >0" type="button" class="btn" @click="goBack">← Kembali</button>
             <button v-if="step < STEPS.length - 1" type="submit" class="btn btn-primary fw-next">
               Lanjut →
             </button>
             <button v-else type="submit" class="btn btn-primary fw-next" :disabled="submitting || !consent">
-              {{ submitting ? '⏳ Mengirim…' : '📤 Kirim Absensi' }}
+              {{ submitting ? '⏳ Mengirim…' : ' Kirim Absensi' }}
             </button>
           </div>
           <p class="fw-note">
@@ -1224,9 +1225,9 @@ onBeforeUnmount(() => {
             <b>Periksa dulu:</b>
             <ul><li v-for="w in scan.warnings" :key="w">{{ w }}</li></ul>
           </div>
-          <p v-else class="fw-scan-ok">✅ Hasil scan cukup jelas.</p>
+          <p v-else class="fw-scan-ok">Hasil scan cukup jelas.</p>
           <button type="button" class="btn fw-scan-ocr" :disabled="ocrBusy" @click="runOcr">
-            {{ ocrBusy ? '⏳ Membaca KTP…' : '🔍 Isi NIK & Nama otomatis' }}
+            {{ ocrBusy ? '⏳ Membaca KTP…' : ' Isi NIK & Nama otomatis' }}
           </button>
           <p class="fw-scan-hint">Bantuan OCR — selalu periksa hasilnya sebelum kirim.</p>
           <p v-if="ocrMsg" class="fw-scan-ocrmsg">{{ ocrMsg }}</p>

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import TkdBankPanel from './TkdBankPanel.vue'
 import TkdResultsPanel from './TkdResultsPanel.vue'
 import TkdSettingsPanel from './TkdSettingsPanel.vue'
+import TabsNav from '../components/TabsNav.vue'
 
 // Dipakai sebagai tab di hub rekrutmen: PageHeader tidak dirender di sini.
 defineProps({ embedded: { type: Boolean, default: false } })
@@ -20,20 +21,16 @@ const PANELS = {
 }
 
 const activeTab = ref('bank')
+const tabItems = TABS.map((t) => ({ key: t.id, label: t.label }))
 const activePanel = computed(() => PANELS[activeTab.value] || TkdBankPanel)
 </script>
 
 <template>
   <div class="tkd-shell">
-    <nav class="hub-tabs tkd-tabs" aria-label="Sub-tab TKD">
-      <button v-for="tab in TABS" :key="tab.id" type="button"
-              class="btn btn-sm hub-tab" :class="{ active: activeTab === tab.id }"
-              :data-subtab="tab.id" :aria-current="activeTab === tab.id ? 'page' : undefined"
-              @click="activeTab = tab.id">
-        {{ tab.label }}
-      </button>
-    </nav>
-    <component :is="activePanel" />
+    <TabsNav :items="tabItems" v-model="activeTab" aria-label="Sub-tab TKD" />
+    <section :id="`panel-${activeTab}`" role="tabpanel" :aria-labelledby="`tab-${activeTab}`" tabindex="0">
+      <component :is="activePanel" />
+    </section>
   </div>
 </template>
 

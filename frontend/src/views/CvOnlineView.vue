@@ -57,8 +57,8 @@ const subtitle = computed(() => {
 
 const statusChips = computed(() => [
   { value: '', label: 'Semua', count: stats.value.total || 0 },
-  { value: 'submitted', label: '🕒 Menunggu', count: stats.value.submitted || 0 },
-  { value: 'verified', label: '✅ Terverifikasi', count: stats.value.verified || 0 },
+  { value: 'submitted', label: ' Menunggu', count: stats.value.submitted || 0 },
+  { value: 'verified', label: ' Terverifikasi', count: stats.value.verified || 0 },
   { value: 'rejected', label: '✕ Ditolak', count: stats.value.rejected || 0 },
 ])
 
@@ -276,15 +276,15 @@ onMounted(() => {
 
 <template>
   <div class="cv-view">
-    <PageHeader v-if="!embedded" icon="📄" title="Registrasi CV Online" :subtitle="subtitle">
+    <PageHeader v-if="!embedded" icon="file" title="Registrasi CV Online" :subtitle="subtitle">
       <a v-if="canVerify && formLink" class="btn" :href="formLink" target="_blank" rel="noopener">↗ Buka Form Publik</a>
-      <button v-if="canVerify && formLink" class="btn" @click="copyLink(formLink)">🔗 Salin Link</button>
+      <button v-if="canVerify && formLink" class="btn" @click="copyLink(formLink)">Salin Link</button>
       <button v-if="canVerify && formLink" class="btn" @click="showQr(formLink, 'Form CV Online ' + activeBranchCode)">▦ QR</button>
       <span v-if="canVerify && !formLink" class="cv-hint">
         {{ activeBranchCode ? 'Cabang ' + activeBranchCode + ' belum punya token form.' : 'Pilih cabang untuk tautan form.' }}
       </span>
-      <button class="btn" @click="showForms = !showForms">🔗 Link per Cabang</button>
-      <a class="btn" :href="exportUrl" target="_blank" rel="noopener">⬇️ Ekspor CSV</a>
+      <button class="btn" @click="showForms = !showForms">Link per Cabang</button>
+      <a class="btn" :href="exportUrl" target="_blank" rel="noopener">⬇ Ekspor CSV</a>
     </PageHeader>
 
     <div v-if="err" class="alert alert-error">{{ err }}</div>
@@ -322,7 +322,7 @@ onMounted(() => {
               </td>
               <td>
                 <button class="btn btn-sm" :disabled="!b.form_path" @click="showQr(branchUrl(b), 'Form CV Online ' + b.branch_code)">▦ QR</button>
-                <button class="btn btn-sm" :disabled="!b.form_path" @click="copyLink(branchUrl(b))">🔗 Salin</button>
+                <button class="btn btn-sm" :disabled="!b.form_path" @click="copyLink(branchUrl(b))">Salin</button>
               </td>
             </tr>
           </tbody>
@@ -352,7 +352,7 @@ onMounted(() => {
         </select>
         <input class="input" type="date" v-model="filters.date_from" aria-label="Dari tanggal" />
         <input class="input" type="date" v-model="filters.date_to" aria-label="Sampai tanggal" />
-        <button class="btn btn-primary" type="submit">🔍 Terapkan</button>
+        <button class="btn btn-primary" type="submit">Terapkan</button>
         <button class="btn" type="button" @click="resetFilters">Reset</button>
       </form>
 
@@ -395,14 +395,14 @@ onMounted(() => {
               <td>{{ row.pendidikan_terakhir || '—' }}</td>
               <td>{{ row.pengalaman_status === 'sudah' ? (row.pengalaman_lama || 'Sudah') : (row.pengalaman_status === 'belum' ? 'Fresh graduate' : '—') }}</td>
               <td class="nowrap">{{ fmtDT(row.submitted_at) }}</td>
-              <td><span class="cv-badge" :class="'st-' + row.status">{{ row.status === 'submitted' ? '🕒 Menunggu' : row.status === 'verified' ? '✅ Terverifikasi' : '✕ Ditolak' }}</span></td>
+              <td><span class="cv-badge" :class="'st-' + row.status">{{ row.status === 'submitted' ? ' Menunggu' : row.status === 'verified' ? ' Terverifikasi' : '✕ Ditolak' }}</span></td>
               <td><button class="btn btn-sm" @click="openDetail(row)">Detail</button></td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div v-if="pages > 1" class="cv-pager">
+      <div v-if="pages >1" class="cv-pager">
         <button class="btn btn-sm" :disabled="page <= 1" @click="load(page - 1)">‹ Sebelumnya</button>
         <span>Halaman {{ page }} / {{ pages }} · {{ total }} data</span>
         <button class="btn btn-sm" :disabled="page >= pages" @click="load(page + 1)">Berikutnya ›</button>
@@ -416,9 +416,9 @@ onMounted(() => {
         <div><span>Jenis Kelamin</span><b>{{ detail.jenis_kelamin || '—' }}</b></div>
         <div><span>Domisili</span><b>{{ detail.domisili || '—' }}</b></div>
         <div><span>No. HP</span><b>{{ detail.no_hp || '—' }}</b>
-          <a v-if="waLink(detail.no_hp)" :href="waLink(detail.no_hp)" target="_blank" rel="noopener" class="cv-wa">💬 WhatsApp</a>
+          <a v-if="waLink(detail.no_hp)" :href="waLink(detail.no_hp)" target="_blank" rel="noopener" class="cv-wa">WhatsApp</a>
         </div>
-        <div><span>Status</span><b>{{ detail.status === 'submitted' ? '🕒 Menunggu' : detail.status === 'verified' ? '✅ Terverifikasi' : '✕ Ditolak' }}</b></div>
+        <div><span>Status</span><b>{{ detail.status === 'submitted' ? ' Menunggu' : detail.status === 'verified' ? ' Terverifikasi' : '✕ Ditolak' }}</b></div>
         <div class="cv-span"><span>Alamat</span><b>{{ detail.alamat || '—' }}</b></div>
         <div class="cv-span"><span>Sumber Informasi</span><b>{{ detail.sumber_informasi || '—' }}</b></div>
         <div><span>Diundang Oleh</span><b>{{ detail.diundang_oleh || '—' }}</b></div>
@@ -442,11 +442,11 @@ onMounted(() => {
                   placeholder="Catatan (wajib bila menolak)" />
         <div class="cv-actions">
           <button v-if="detail.status !== 'verified'" class="btn btn-primary" :disabled="busy"
-                  @click="doReview('verify')">✅ Verifikasi</button>
+                  @click="doReview('verify')">Verifikasi</button>
           <button v-if="detail.status !== 'rejected'" class="btn" :disabled="busy"
                   @click="doReview('reject')">✕ Tolak</button>
           <button v-if="detail.status !== 'submitted'" class="btn" :disabled="busy"
-                  @click="doReview('reopen')">↩️ Buka Ulang</button>
+                  @click="doReview('reopen')">↩ Buka Ulang</button>
         </div>
 
         <div class="cv-danger">
@@ -456,7 +456,7 @@ onMounted(() => {
           <div class="cv-actions">
             <input class="input" v-model="confirmDelete" placeholder="HAPUS" style="max-width:140px;" />
             <button class="btn cv-btn-danger" :disabled="busy || confirmDelete.trim().toUpperCase() !== 'HAPUS'"
-                    @click="doDelete">🗑️ Hapus</button>
+                    @click="doDelete">Hapus</button>
           </div>
         </div>
       </template>
@@ -477,8 +477,8 @@ onMounted(() => {
         <img v-if="qrModal.dataUrl" :src="qrModal.dataUrl" :alt="qrModal.label" />
         <code class="cv-qr-url">{{ qrModal.url }}</code>
         <div class="cv-actions" style="justify-content:center;">
-          <button class="btn" :disabled="!qrModal.dataUrl" @click="downloadQr">⬇️ Unduh PNG</button>
-          <button class="btn" @click="copyLink(qrModal.url)">🔗 Salin Link</button>
+          <button class="btn" :disabled="!qrModal.dataUrl" @click="downloadQr">⬇ Unduh PNG</button>
+          <button class="btn" @click="copyLink(qrModal.url)">Salin Link</button>
         </div>
       </div>
     </Modal>

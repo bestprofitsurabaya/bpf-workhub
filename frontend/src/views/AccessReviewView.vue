@@ -12,6 +12,8 @@ import StatusBadge from '../components/StatusBadge.vue'
 const loading = ref(true)
 const err = ref('')
 const msg = ref('')
+const msgType = ref('success')
+function flashMsg(text, type = 'success') { msg.value = text; msgType.value = type }
 const busy = ref(false)
 
 const data = ref(null)      // { users, summary, review, stale_days }
@@ -27,7 +29,7 @@ const ACCOUNT_TONE = {
   ok: 'success', stale: 'warning', never_login: 'danger', inactive: 'neutral',
 }
 const ACCOUNT_ICON = {
-  ok: '🟢', stale: '🟡', never_login: '🔴', inactive: '⚪',
+  ok: '', stale: '', never_login: '', inactive: '',
 }
 const ACCOUNT_LABEL = {
   ok: 'OK', stale: 'Basi', never_login: 'Belum Login', inactive: 'Nonaktif',
@@ -42,12 +44,12 @@ const COLUMNS = [
 ]
 
 const ROLES = [
-  ['admin', '🛡️ Admin'], ['ga', '🧾 GA'], ['finance', '💰 Finance'],
-  ['marketing', '📣 Marketing'], ['chief_driver', '🚛 Chief Driver'], ['ob', '🚰 OB'],
-  ['security', '🛡️ Security'],
-  ['receptionist', '🪪 Receptionist'], ['traineer', '🎯 Traineer'], ['ga_hr', '⏰ GA HR'],
-  ['content_creator', '📝 Content Creator'],
-  ['driver', '🚗 Driver'],
+  ['admin', ' Admin'], ['ga', ' GA'], ['finance', ' Finance'],
+  ['marketing', ' Marketing'], ['chief_driver', ' Chief Driver'], ['ob', ' OB'],
+  ['security', ' Security'],
+  ['receptionist', ' Receptionist'], ['traineer', ' Traineer'], ['ga_hr', '⏰ GA HR'],
+  ['content_creator', ' Content Creator'],
+  ['driver', ' Driver'],
 ]
 const branchName = (code) => {
   if (!code) return '—'
@@ -108,9 +110,9 @@ async function completeReview() {
   busy.value = true; msg.value = ''
   try {
     const d = await api('/api/admin/access-review/complete', { method: 'POST' })
-    msg.value = '✅ ' + (d.msg || 'Review ditandai selesai')
+    flashMsg(d.msg || 'Review ditandai selesai')
     await load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { flashMsg(e.message, 'error') }
   finally { busy.value = false }
 }
 
@@ -134,10 +136,10 @@ async function doDeactivate() {
       method: 'POST',
       body: { username: u.username, full_name: u.full_name, role: u.role, is_active: false, team_name: u.team_name || '' },
     })
-    msg.value = `✅ Akun ${u.username} dinonaktifkan (A.8.3)`
+    flashMsg(`Akun ${u.username} dinonaktifkan (A.8.3)`)
     showDeactivate.value = null
     await load()
-  } catch (e) { msg.value = '❌ ' + e.message }
+  } catch (e) { flashMsg(e.message, 'error') }
   finally { busy.value = false }
 }
 
@@ -146,12 +148,12 @@ onMounted(load)
 
 <template>
   <div>
-    <PageHeader icon="🛂" title="Review Akses" subtitle="Tinjau akun, status login, dan hak akses.">
+    <PageHeader icon="id-card" title="Review Akses" subtitle="Tinjau akun, status login, dan hak akses.">
       <span v-if="reviewDue" class="badge badge-red">REVIEW TERLAMBAT</span>
-      <button class="btn" :disabled="busy" @click="exportCsv" title="Unduh CSV untuk arsip triwulanan">📥 Export CSV</button>
-      <button class="btn btn-primary" :disabled="busy" @click="completeReview">✔️ Tandai Review Selesai</button>
+      <button class="btn" :disabled="busy" @click="exportCsv" title="Unduh CSV untuk arsip triwulanan">Export CSV</button>
+      <button class="btn btn-primary" :disabled="busy" @click="completeReview">✔ Tandai Review Selesai</button>
     </PageHeader>
-    <SectionCard icon="📌" title="Review triwulanan (ISO/IEC 27001)"
+    <SectionCard icon="pin" title="Review triwulanan (ISO/IEC 27001)"
                  :description="`Akun Basi = tidak login > ${staleDays} hari · Belum Login = aktif tapi belum pernah masuk.`">
       <p v-if="review.last_at" class="muted" style="font-size:11px;margin:0;">
         Review terakhir: <b>{{ review.last_by || '—' }}</b> · {{ review.last_at }}
@@ -162,28 +164,28 @@ onMounted(load)
       </p>
     </SectionCard>
 
-    <div v-if="msg" class="alert" :class="msg.startsWith('✅') ? 'alert-success' : 'alert-error'"
+    <div v-if="msg" class="alert" :class="msgType === 'error' ? 'alert-error' : 'alert-success'"
          style="margin-bottom:16px;" role="status" aria-live="polite">{{ msg }}</div>
 
     <div class="stat-grid" style="margin-bottom:16px;">
-      <StatCard icon="👥" label="Total User" :value="summary.total" color="#2563eb" />
-      <StatCard icon="🟢" label="Aktif" :value="summary.active" color="#059669" />
-      <StatCard icon="⚪" label="Nonaktif" :value="summary.inactive" color="#64748b" />
-      <StatCard icon="🟢" label="OK" :value="summary.ok" color="#16a34a" />
-      <StatCard icon="🟡" label="Basi (>{{ staleDays }} hr)" :value="summary.stale" color="#d97706" />
-      <StatCard icon="🔴" label="Belum Login" :value="summary.never_login" color="#dc2626" />
+      <StatCard icon="users" label="Total User" :value="summary.total" color="#2563eb" />
+      <StatCard icon="check-circle" label="Aktif" :value="summary.active" color="#059669" />
+      <StatCard icon="info" label="Nonaktif" :value="summary.inactive" color="#64748b" />
+      <StatCard icon="check-circle" label="OK" :value="summary.ok" color="#16a34a" />
+      <StatCard icon="clock" label="Basi (>{{ staleDays }} hr)" :value="summary.stale" color="#d97706" />
+      <StatCard icon="alert-triangle" label="Belum Login" :value="summary.never_login" color="#dc2626" />
     </div>
 
     <FilterBar :result-count="filteredUsers.length" unit="akun" :show-reset="hasActiveFilter"
                @reset="resetFilters">
-      <input class="input" v-model="search" placeholder="🔍 Cari username / nama..."
+      <input class="input" v-model="search" placeholder=" Cari username / nama..."
              aria-label="Cari username atau nama" style="min-width:200px;flex:1;" />
       <select class="select" v-model="filterStatus" aria-label="Filter status akun" style="min-width:150px;">
         <option value="">Semua Status</option>
-        <option value="ok">🟢 OK</option>
-        <option value="stale">🟡 Basi</option>
-        <option value="never_login">🔴 Belum Login</option>
-        <option value="inactive">⚪ Nonaktif</option>
+        <option value="ok">OK</option>
+        <option value="stale">Basi</option>
+        <option value="never_login">Belum Login</option>
+        <option value="inactive">Nonaktif</option>
       </select>
       <select class="select" v-model="filterRole" aria-label="Filter role" style="min-width:140px;">
         <option value="">Semua Role</option>
@@ -223,26 +225,26 @@ onMounted(load)
           <span style="white-space:nowrap;">
             <button v-if="u.is_active && u.account_status !== 'ok'"
                     class="btn btn-sm btn-danger" :disabled="busy"
-                    @click="openDeactivate(u)" title="Nonaktifkan akun (A.8.3)">🚫 Nonaktifkan</button>
+                    @click="openDeactivate(u)" title="Nonaktifkan akun (A.8.3)">Nonaktifkan</button>
             <span v-else class="muted" style="font-size:11px;">—</span>
           </span>
         </template>
         <template #empty>Tidak ada akun ditemukan.</template>
         <template #footer>
-          💡 Akun <b>Basi</b> &amp; <b>Belum Login</b> adalah kandidat pencabutan akses (A.8.3) —
+           Akun <b>Basi</b> &amp; <b>Belum Login</b> adalah kandidat pencabutan akses (A.8.3) —
           verifikasi ke pemilik divisi sebelum menonaktifkan.
         </template>
       </DataTable>
     </div>
 
-    <Modal v-if="showDeactivate" :title="'🚫 Nonaktifkan ' + (showDeactivate?.username || '')" @close="showDeactivate = null">
+    <Modal v-if="showDeactivate" :title="' Nonaktifkan ' + (showDeactivate?.username || '')" @close="showDeactivate = null">
       <p style="margin:0 0 12px;">
         Yakin menonaktifkan akun <b>{{ showDeactivate?.username }}</b> ({{ showDeactivate?.full_name }})?<br />
         <span class="muted" style="font-size:12px;">User tidak bisa login lagi sampai diaktifkan Admin.</span>
       </p>
       <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px;">
         <button class="btn" @click="showDeactivate = null">Batal</button>
-        <button class="btn btn-danger" :disabled="busy" @click="doDeactivate">🚫 Nonaktifkan</button>
+        <button class="btn btn-danger" :disabled="busy" @click="doDeactivate">Nonaktifkan</button>
       </div>
     </Modal>
   </div>

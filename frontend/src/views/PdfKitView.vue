@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import Icon from '../components/Icon.vue'
 import { api } from '../api'
 import EmptyState from '../components/EmptyState.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -27,18 +28,18 @@ let pollDelay = 10000
 
 const STATUS_BADGE = {
   queued:    { cls: 'b-queued', label: '⏳ Antrean' },
-  running:   { cls: 'b-run',    label: '⚙️ Mengompres' },
-  done:      { cls: 'b-done',   label: '✅ Selesai' },
-  error:     { cls: 'b-error',  label: '❌ Gagal' },
-  cancelled: { cls: 'b-cancel', label: '🚫 Dibatalkan' },
+  running:   { cls: 'b-run',    label: ' Mengompres' },
+  done:      { cls: 'b-done',   label: ' Selesai' },
+  error:     { cls: 'b-error',  label: ' Gagal' },
+  cancelled: { cls: 'b-cancel', label: ' Dibatalkan' },
 }
 const ITEM_BADGE = {
   pending:   { cls: 'b-queued',  ico: '⏳', label: 'Menunggu' },
-  running:   { cls: 'b-run',     ico: '⚙️', label: 'Diproses' },
-  done:      { cls: 'b-done',    ico: '✅', label: 'Selesai' },
-  skipped:   { cls: 'b-skip',    ico: '➖', label: 'Dilewati' },
-  protected: { cls: 'b-prot',    ico: '🛡️', label: 'Dilindungi' },
-  error:     { cls: 'b-error',   ico: '❌', label: 'Gagal' },
+  running:   { cls: 'b-run',     ico: '', label: 'Diproses' },
+  done:      { cls: 'b-done',    ico: '', label: 'Selesai' },
+  skipped:   { cls: 'b-skip',    ico: '', label: 'Dilewati' },
+  protected: { cls: 'b-prot',    ico: '', label: 'Dilindungi' },
+  error:     { cls: 'b-error',   ico: '', label: 'Gagal' },
 }
 const badge = (s) => STATUS_BADGE[s] || { cls: '', label: s }
 const itemBadge = (s) => ITEM_BADGE[s] || { cls: '', ico: '•', label: s }
@@ -211,31 +212,31 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page">
-    <PageHeader icon="📄" title="PDF Kit" subtitle="Kompres berkas PDF — dari mode aman (lossless) sampai paling kecil (72 dpi + JPEG).">
-      <div v-if="runningCount" class="run-pill">⚙️ {{ runningCount }} job berjalan</div>
+    <PageHeader icon="file" title="PDF Kit" subtitle="Kompres berkas PDF — dari mode aman (lossless) sampai paling kecil (72 dpi + JPEG).">
+      <div v-if="runningCount" class="run-pill"> {{ runningCount }} job berjalan</div>
     </PageHeader>
 
-    <div v-if="err" class="banner b-err">⚠️ {{ err }} <button class="x" @click="err=''">✕</button></div>
-    <div v-if="ok" class="banner b-ok">✅ {{ ok }} <button class="x" @click="ok=''">✕</button></div>
+    <div v-if="err" class="banner b-err"> {{ err }} <button class="x" @click="err=''">✕</button></div>
+    <div v-if="ok" class="banner b-ok"> {{ ok }} <button class="x" @click="ok=''">✕</button></div>
 
     <!-- ===================== FORM SUBMIT ===================== -->
     <section class="card">
       <h2>Kompresi Baru</h2>
       <div class="grid2">
         <div class="col">
-          <label class="lbl">📎 Berkas PDF <span class="muted">(maks {{ limits.max_files }} berkas, {{ limits.max_file_mb }} MB/berkas)</span></label>
+          <label class="lbl">Berkas PDF <span class="muted">(maks {{ limits.max_files }} berkas, {{ limits.max_file_mb }} MB/berkas)</span></label>
           <div class="drop" :class="{ over: dragOver }"
             @dragover.prevent="dragOver = true" @dragleave="dragOver = false" @drop.prevent="onDrop"
             @click="fileInput?.click()">
             <input ref="fileInput" type="file" accept="application/pdf,.pdf" multiple
               style="display:none" @change="onPick" />
-            <div class="drop-ico">📥</div>
+            <div class="drop-ico"><Icon name="upload" :size="34" /></div>
             <div class="drop-t">Tarik berkas PDF ke sini atau <u>pilih dari komputer</u></div>
             <div class="muted small">Berkas asli tidak pernah diubah — hasil selalu berkas baru.</div>
           </div>
           <div v-if="files.length" class="picked">
             <div v-for="(f, i) in files" :key="f.name + i" class="picked-row">
-              <span class="ico">📄</span>
+              <span class="ico"><Icon name="file" :size="16" /></span>
               <span class="t">{{ f.name }}</span>
               <span class="muted small">{{ fmtSize(f.size) }}</span>
               <button class="btn btn-ghost btn-xs" @click="removeFile(i)">Hapus</button>
@@ -248,7 +249,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="col">
-          <label class="lbl">🎚️ Mode Kompresi</label>
+          <label class="lbl">Mode Kompresi</label>
           <div class="modes">
             <button v-for="m in activeModes" :key="m.key" type="button"
               class="mode" :class="{ on: mode === m.key }" :aria-pressed="mode === m.key"
@@ -258,7 +259,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <div v-if="needsTarget" class="target">
-            <label class="lbl">🎯 Target ukuran (MB) <span class="muted">0,1–50</span></label>
+            <label class="lbl">Target ukuran (MB) <span class="muted">0,1–50</span></label>
             <input v-model.number="targetMb" class="inp" type="number" min="0.1" max="50" step="0.1" />
             <p class="muted small" style="margin:6px 0 0">
               Mode ini mencoba <strong>lossless → ringan → kuat → maksimal</strong> dan berhenti begitu
@@ -270,13 +271,13 @@ onBeforeUnmount(() => {
 
       <div class="actions">
         <button class="btn btn-primary" :disabled="!canSubmit" @click="submit">
-          {{ busy ? 'Mengunggah…' : `🗜️ Kompres${files.length ? ` (${files.length} berkas)` : ''}` }}
+          {{ busy ? 'Mengunggah…' : ` Kompres${files.length ? ` (${files.length} berkas)` : ''}` }}
         </button>
         <span class="muted">Hasil tersimpan di server 48 jam — unduh sebelum terhapus otomatis.</span>
       </div>
 
       <div class="note">
-        <b>🛡️ Daftar lindungi otomatis:</b> berkas yang <strong>diterbitkan aplikasi</strong>
+        <b>Daftar lindungi otomatis:</b> berkas yang <strong>diterbitkan aplikasi</strong>
         (kuitansi air minum, laporan overtime, laporan in-out — terdaftar di registri integritas)
         dan PDF <strong>bertanda tangan digital</strong> <em>tidak</em> akan dikompres, karena
         mengompresnya mematahkan verifikasi keaslian dokumen. PDF terenkripsi juga dilewati
@@ -294,7 +295,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <EmptyState v-if="!filteredJobs.length" icon="🗜️"
+      <EmptyState v-if="!filteredJobs.length" icon="archive"
         message="Belum ada job" hint="Unggah berkas PDF di atas lalu pilih mode kompresi." />
 
       <div v-for="j in filteredJobs" :key="j.id" class="job">
@@ -305,9 +306,9 @@ onBeforeUnmount(() => {
             <span class="muted">· {{ j.items.length }} berkas · mode {{ j.mode }}<template v-if="j.target_mb"> → target {{ j.target_mb }} MB</template> · {{ fmtTime(j.created_at) }}</span>
           </div>
           <div class="job-actions">
-            <button v-if="['queued','running'].includes(j.status)" class="btn btn-ghost btn-xs" @click="cancelJob(j)">🚫 Batalkan</button>
-            <button v-if="j.status === 'done'" class="btn btn-ghost btn-xs" @click="downloadAll(j)">⬇️ Unduh semua</button>
-            <button v-if="['done','error','cancelled'].includes(j.status)" class="btn btn-danger btn-xs" @click="removeJob(j)">🗑 Hapus</button>
+            <button v-if="['queued','running'].includes(j.status)" class="btn btn-ghost btn-xs" @click="cancelJob(j)">Batalkan</button>
+            <button v-if="j.status === 'done'" class="btn btn-ghost btn-xs" @click="downloadAll(j)">⬇ Unduh semua</button>
+            <button v-if="['done','error','cancelled'].includes(j.status)" class="btn btn-danger btn-xs" @click="removeJob(j)">Hapus</button>
           </div>
         </div>
 
@@ -316,7 +317,7 @@ onBeforeUnmount(() => {
           <span class="pct">{{ j.stage }} {{ j.progress ? j.progress + '%' : '' }}</span>
         </div>
         <div v-else class="saveline">
-          <span v-if="j.ratio_pct > 0" class="save-pill">📉 Hemat {{ j.ratio_pct }}% ({{ fmtSize(j.saved_bytes) }})</span>
+          <span v-if="j.ratio_pct >0" class="save-pill">Hemat {{ j.ratio_pct }}% ({{ fmtSize(j.saved_bytes) }})</span>
           <span v-else class="muted small">{{ j.stage }}</span>
         </div>
 
@@ -333,13 +334,13 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <div v-if="it.note" class="note-row" :class="{ warn: ['protected', 'skipped'].includes(it.status) }">{{ it.note }}</div>
-            <div v-if="it.error" class="err">⚠️ {{ it.error }}</div>
-            <div v-if="it.text_kept === false" class="note-row warn">⚠️ Teks tidak lagi bisa dicari pada hasil ini.</div>
+            <div v-if="it.error" class="err"> {{ it.error }}</div>
+            <div v-if="it.text_kept === false" class="note-row warn">Teks tidak lagi bisa dicari pada hasil ini.</div>
             <div class="outputs">
               <a v-for="o in it.outputs" :key="o.file"
                 class="out" :href="`/api/pdfkit/download/${j.id}/${encodeURIComponent(o.file)}`"
                 :download="o.file" :title="`Unduh ${o.file} (${fmtSize(o.size)})`">
-                📄 {{ o.file }} <small>{{ fmtSize(o.size) }}</small> ⬇️
+                 {{ o.file }} <small>{{ fmtSize(o.size) }}</small> ⬇
               </a>
               <span v-if="it.status === 'running'" class="muted small">sedang diproses…</span>
             </div>

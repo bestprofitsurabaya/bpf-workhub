@@ -122,7 +122,7 @@ describe('CvOnlineView (Registrasi CV Online)', () => {
         { branch_code: 'MLG', branch_name: 'Cabang Malang', form_path: '/app/cv-online-form?cabang=MLG&t=tok-mlg' },
       ],
     })
-    expect(labels(w)).not.toContain('🔗 Salin Link')
+    expect(labels(w)).not.toContain('Salin Link')
     expect(w.text()).toContain('Pilih cabang untuk tautan form')
     expect(w.text()).not.toContain('muat ulang halaman')
   })

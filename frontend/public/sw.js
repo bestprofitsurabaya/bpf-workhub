@@ -4,7 +4,7 @@
  * menampilkan data lama setelah verifikasi/kehadiran sampai refresh manual.
  * v2.38.0: cache bump saja — stamp SPA v2.38.0 (migrasi worker gevent di backend).
  */
-const CACHE = 'bpf-spa-20261230-v2.154.0';
+const CACHE = 'bpf-spa-20261230-v2.155.0';
 const SHELL = [
   '/workhub/app/index.html',
   '/workhub/app/offline.html',

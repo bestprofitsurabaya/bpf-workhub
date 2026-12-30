@@ -236,7 +236,7 @@ onMounted(load)
 
 <template>
   <div class="fw-view">
-    <PageHeader v-if="!embedded" icon="🗂️" title="Dashboard Kasus Rekrutmen" :subtitle="subtitle" />
+    <PageHeader v-if="!embedded" icon="archive" title="Dashboard Kasus Rekrutmen" :subtitle="subtitle" />
 
     <div v-if="err" class="alert alert-error">{{ err }}</div>
     <div v-if="msg" class="alert alert-success">{{ msg }}</div>
@@ -253,7 +253,7 @@ onMounted(load)
           <option value="">Semua status</option>
           <option v-for="status in statusOptions" :key="status" :value="status">{{ status }}</option>
         </select>
-        <button class="btn btn-primary" type="submit">🔍 Terapkan</button>
+        <button class="btn btn-primary" type="submit">Terapkan</button>
         <button class="btn" type="button" @click="resetFilters">Reset</button>
       </form>
 

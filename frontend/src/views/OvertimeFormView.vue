@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue'
+import Icon from '../components/Icon.vue'
 import { api } from '../api'
 import { applyWatermark, fileToDataUrl } from '../utils/watermark'
 import { getPosition, detailedLocation, loadLastPosition } from '../utils/gps'
@@ -30,7 +31,7 @@ async function locate() {
       at: new Date(pos.timestamp || Date.now()).toISOString(),
       accuracy: Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null,
     }
-    gpsStatus.value = '✅ ' + (d.full_address || `${d.lat}, ${d.lon}`)
+    gpsStatus.value = (d.full_address || `${d.lat}, ${d.lon}`)
   } catch {
     // v2.127.4: GPS gagal → pakai posisi terakhir (maks 24 jam), tandai jelas.
     const cached = loadLastPosition()
@@ -42,10 +43,10 @@ async function locate() {
         provinsi: cached.detail?.provinsi || '', kode_pos: cached.detail?.kode_pos || '',
         at: cached.at || '', accuracy: cached.accuracy ?? null,
       }
-      gpsStatus.value = '⚠️ GPS tidak aktif — memakai posisi terakhir' +
+      gpsStatus.value = ' GPS tidak aktif — memakai posisi terakhir' +
         (cached.at ? ' (' + new Date(cached.at).toLocaleString('id-ID') + ')' : '')
     } else {
-      gpsStatus.value = '⚠️ GPS tidak tersedia — foto tetap diberi watermark tanggal & perusahaan'
+      gpsStatus.value = ' GPS tidak tersedia — foto tetap diberi watermark tanggal & perusahaan'
     }
   } finally {
     gpsLoading.value = false
@@ -209,7 +210,7 @@ onMounted(locate)
 
       <!-- SUCCESS -->
       <div v-if="done" class="apply-success">
-        <div class="check-ico">✅</div>
+        <Icon name="check-circle" :size="44" class="check-ico" />
         <h2>Overtime Tercatat!</h2>
         <div class="info-box">
           <div><span>No. Pengajuan</span><b>{{ done.display_id }}</b></div>
@@ -219,7 +220,7 @@ onMounted(locate)
           Data Anda sudah kami terima dan bisa dilihat oleh tim GA HR.
           Simpan nomor pengajuan di atas sebagai bukti.
         </p>
-        <button class="btn btn-primary" style="width:100%;justify-content:center;" @click="reset">📝 Isi Overtime Lain</button>
+        <button class="btn btn-primary" style="width:100%;justify-content:center;" @click="reset">Isi Overtime Lain</button>
       </div>
 
       <!-- FORM -->
@@ -262,7 +263,7 @@ onMounted(locate)
 
         <!-- FOTO BUKTI -->
         <div class="foto-section">
-          <label class="foto-label">📷 Foto Bukti Timestamp</label>
+          <label class="foto-label">Foto Bukti Timestamp</label>
           <p class="muted" style="font-size:11px;margin:2px 0 10px;">Foto akan diberi watermark otomatis (nama perusahaan + tanggal + GPS)</p>
 
           <div class="row" style="gap:10px;">
@@ -272,10 +273,10 @@ onMounted(locate)
                 <input type="file" accept="image/*" @change="handleFoto($event, 'mulai')" hidden />
                 <template v-if="fotoMulaiPreview">
                   <img :src="fotoMulaiPreview" class="foto-thumb" />
-                  <span class="foto-badge">✅ Mulai</span>
+                  <span class="foto-badge">Mulai</span>
                 </template>
                 <template v-else>
-                  <span class="foto-icon">📷</span>
+                  <span class="foto-icon"><Icon name="camera" :size="18" /></span>
                   <span class="foto-text">Foto Mulai</span>
                   <span class="foto-hint">Tap untuk ambil foto</span>
                 </template>
@@ -288,10 +289,10 @@ onMounted(locate)
                 <input type="file" accept="image/*" @change="handleFoto($event, 'selesai')" hidden />
                 <template v-if="fotoSelesaiPreview">
                   <img :src="fotoSelesaiPreview" class="foto-thumb" />
-                  <span class="foto-badge">✅ Selesai</span>
+                  <span class="foto-badge">Selesai</span>
                 </template>
                 <template v-else>
-                  <span class="foto-icon">📷</span>
+                  <span class="foto-icon"><Icon name="camera" :size="18" /></span>
                   <span class="foto-text">Foto Selesai</span>
                   <span class="foto-hint">Tap untuk ambil foto</span>
                 </template>
@@ -303,8 +304,8 @@ onMounted(locate)
         <!-- GPS DETAIL -->
         <div class="gps-box">
           <div class="row" style="justify-content:space-between;align-items:center;gap:8px;">
-            <label class="foto-label">📍 Lokasi (GPS)</label>
-            <button type="button" class="btn btn-xs" :disabled="gpsLoading" @click="locate">{{ gpsLoading ? '⏳ Deteksi…' : '🔄 Deteksi Ulang' }}</button>
+            <label class="foto-label">Lokasi (GPS)</label>
+            <button type="button" class="btn btn-xs" :disabled="gpsLoading" @click="locate">{{ gpsLoading ? '⏳ Deteksi…' : ' Deteksi Ulang' }}</button>
           </div>
           <p style="font-size:11px;margin:4px 0 0;word-break:break-word;">{{ gpsStatus || 'Mendeteksi lokasi…' }}</p>
         </div>
@@ -320,10 +321,10 @@ onMounted(locate)
         </div>
 
         <button class="btn btn-primary" style="width:100%;justify-content:center;padding:11px;" :disabled="loading">
-          {{ loading ? '⏳ Mengirim…' : '📤 Kirim Overtime' }}
+          {{ loading ? '⏳ Mengirim…' : ' Kirim Overtime' }}
         </button>
         <div class="apply-note">
-          ⏱️ Form ini terbuka untuk karyawan OB &amp; Security — tanpa perlu login.
+          ⏱ Form ini terbuka untuk karyawan OB &amp; Security — tanpa perlu login.
         </div>
       </form>
     </div>

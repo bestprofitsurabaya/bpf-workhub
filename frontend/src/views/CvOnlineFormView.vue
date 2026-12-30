@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import Icon from '../components/Icon.vue'
 
 const brandIcon = '/static/icon-192.png'
 const DRAFT_KEY = 'bpf_cv_draft_v1'
@@ -264,7 +265,7 @@ onBeforeUnmount(() => { /* tidak ada timer/stream yang perlu dibersihkan */ })
       </div>
 
       <div v-if="linkState === 'invalid'" class="cv-reject">
-        <div class="cv-reject-ico">⛔</div>
+        <Icon name="alert-triangle" :size="44" class="cv-reject-ico" />
         <h2>Tautan Form Tidak Valid</h2>
         <p class="cv-reject-msg">{{ linkError }}</p>
         <p class="cv-note">
@@ -278,7 +279,7 @@ onBeforeUnmount(() => { /* tidak ada timer/stream yang perlu dibersihkan */ })
 
       <template v-else>
         <div v-if="done" class="cv-success">
-          <div class="cv-check">🎉</div>
+          <Icon name="check-circle" :size="44" class="cv-check" />
           <h2>Terima kasih, {{ done.nama }}!</h2>
           <p class="cv-lead">
             Registrasi CV Online Anda sudah kami terima.
@@ -308,13 +309,13 @@ onBeforeUnmount(() => { /* tidak ada timer/stream yang perlu dibersihkan */ })
             Traineer{{ branchLabel ? ' cabang ' + branchLabel : '' }} — jangan
             mengisi form ini lagi.
           </p>
-          <button class="btn cv-wide" @click="copyRegNo">📋 Salin No. Registrasi</button>
-          <button class="btn btn-primary cv-wide" @click="reset">📝 Isi Data Lain</button>
+          <button class="btn cv-wide" @click="copyRegNo">Salin No. Registrasi</button>
+          <button class="btn btn-primary cv-wide" @click="reset">Isi Data Lain</button>
         </div>
 
         <form v-else @submit.prevent="step === STEPS.length - 1 ? submit() : goNext()">
           <div v-if="restored" class="cv-restored">
-            ↩️ Draf pengisian sebelumnya dipulihkan.
+            ↩ Draf pengisian sebelumnya dipulihkan.
             <button type="button" class="cv-link" @click="reset(); restored = false">Mulai baru</button>
           </div>
           <div v-if="error" class="alert alert-error">{{ error }}</div>
@@ -375,8 +376,8 @@ onBeforeUnmount(() => { /* tidak ada timer/stream yang perlu dibersihkan */ })
                      placeholder="16 digit angka" @input="onNik" />
               <small class="cv-hint">
                 {{ form.nik.length }}/16 digit
-                <template v-if="nikInfo.valid"> · ✅ siap dikirim</template>
-                <template v-else-if="form.nik"> · ⚠️ NIK belum lengkap — perlu 16 digit angka.</template>
+                <template v-if="nikInfo.valid"> ·  siap dikirim</template>
+                <template v-else-if="form.nik"> ·  NIK belum lengkap — perlu 16 digit angka.</template>
                 <template v-else> · Isi sesuai KTP, tanpa spasi atau tanda baca.</template>
               </small>
             </div>
@@ -428,8 +429,8 @@ onBeforeUnmount(() => { /* tidak ada timer/stream yang perlu dibersihkan */ })
                      maxlength="20" autocomplete="tel" placeholder="cth: 081234567890" />
               <small class="cv-hint">
                 <template v-if="!form.no_hp">Boleh 08…, 8…, atau +62… (otomatis dibakukan).</template>
-                <template v-else-if="hpInfo.valid">✅ Tersimpan sebagai {{ hpInfo.hp }}</template>
-                <template v-else>⚠️ Nomor belum valid — perlu 10–15 digit.</template>
+                <template v-else-if="hpInfo.valid">Tersimpan sebagai {{ hpInfo.hp }}</template>
+                <template v-else>Nomor belum valid — perlu 10–15 digit.</template>
               </small>
             </div>
           </template>
@@ -518,13 +519,13 @@ onBeforeUnmount(() => { /* tidak ada timer/stream yang perlu dibersihkan */ })
           </label>
 
           <div class="cv-nav">
-            <button v-if="step > 0" type="button" class="btn" @click="goBack">← Kembali</button>
+            <button v-if="step >0" type="button" class="btn" @click="goBack">← Kembali</button>
             <button v-if="step < STEPS.length - 1" type="submit" class="btn btn-primary cv-next">
               Lanjut →
             </button>
             <button v-else type="submit" class="btn btn-primary cv-next"
                     :disabled="submitting || !consent">
-              {{ submitting ? '⏳ Mengirim…' : '📤 Kirim Registrasi' }}
+              {{ submitting ? '⏳ Mengirim…' : ' Kirim Registrasi' }}
             </button>
           </div>
           <p class="cv-note">

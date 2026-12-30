@@ -110,8 +110,8 @@ const subtitle = computed(() => {
 // Chip status = cara tercepat traineer membuka antrean verifikasi.
 const statusChips = computed(() => [
   { value: '', label: 'Semua', count: stats.value.total || 0 },
-  { value: 'submitted', label: '🕒 Menunggu', count: stats.value.submitted || 0 },
-  { value: 'verified', label: '✅ Terverifikasi', count: stats.value.verified || 0 },
+  { value: 'submitted', label: ' Menunggu', count: stats.value.submitted || 0 },
+  { value: 'verified', label: ' Terverifikasi', count: stats.value.verified || 0 },
   { value: 'rejected', label: '✕ Ditolak', count: stats.value.rejected || 0 },
 ])
 function pickStatus(value) {
@@ -138,8 +138,8 @@ const EVENT_LABELS = {
   verified: 'Diverifikasi',
   rejected: 'Ditolak',
   ktp_purge: 'KTP dipurge (retensi)',
-  phone_reuse: '⚠️ No. HP juga dipakai pendaftaran lain',
-  ktp_reuse: '⚠️ File KTP identik dengan pendaftaran lain',
+  phone_reuse: ' No. HP juga dipakai pendaftaran lain',
+  ktp_reuse: ' File KTP identik dengan pendaftaran lain',
   bulk_verify: 'Diverifikasi massal',
   bulk_reject: 'Ditolak massal',
   ktp_link: 'Tautan unduh KTP dibuat',
@@ -626,24 +626,24 @@ onMounted(() => {
 
 <template>
   <div class="fw-view">
-    <PageHeader v-if="!embedded" icon="📝" title="Absensi FirstWork" :subtitle="subtitle">
+    <PageHeader v-if="!embedded" icon="edit" title="Absensi FirstWork" :subtitle="subtitle">
       <a v-if="canVerify && formLink" class="btn" :href="formLink" target="_blank" rel="noopener">↗ Buka Form Publik</a>
-      <button v-if="canVerify && formLink" class="btn" @click="copyFormLink">🔗 Salin Link</button>
+      <button v-if="canVerify && formLink" class="btn" @click="copyFormLink">Salin Link</button>
       <button v-if="canVerify && formLink" class="btn" @click="showQr(formLink, 'Form FirstWork ' + activeBranchCode)">▦ QR</button>
       <span v-if="canVerify && !formLink" class="fw-hint">
         {{ activeBranchCode ? 'Cabang ' + activeBranchCode + ' belum punya token form.' : 'Pilih cabang untuk tautan form.' }}
       </span>
-      <a class="btn" :href="exportUrl" target="_blank" rel="noopener">⬇️ Ekspor CSV</a>
-      <button v-if="isAdmin" class="btn" :disabled="busy" @click="runSync(true)">🧪 Cek Sync</button>
-      <button v-if="isAdmin" class="btn btn-primary" :disabled="busy" @click="runSync(false)">🔄 Sync Sheet</button>
+      <a class="btn" :href="exportUrl" target="_blank" rel="noopener">⬇ Ekspor CSV</a>
+      <button v-if="isAdmin" class="btn" :disabled="busy" @click="runSync(true)">Cek Sync</button>
+      <button v-if="isAdmin" class="btn btn-primary" :disabled="busy" @click="runSync(false)">Sync Sheet</button>
     </PageHeader>
 
     <div v-if="err" class="alert alert-error">{{ err }}</div>
     <div v-if="msg" class="alert alert-success">{{ msg }}</div>
 
     <!-- v2.93.0: pendaftar yang menunggu terlalu lama -->
-    <div v-if="(stats.pending_over_7d || 0) > 0" class="fw-callout fw-callout-warn">
-      ⚠️ {{ stats.pending_over_7d }} pendaftar sudah menunggu lebih dari 7 hari.
+    <div v-if="(stats.pending_over_7d || 0) >0" class="fw-callout fw-callout-warn">
+       {{ stats.pending_over_7d }} pendaftar sudah menunggu lebih dari 7 hari.
       <button type="button" class="fw-link" @click="pickStatus('submitted')">Buka antrean</button>
     </div>
 
@@ -768,8 +768,8 @@ onMounted(() => {
       </div>
 
       <div class="fw-actions">
-        <button v-if="isHoAdmin" class="btn btn-primary" :disabled="busy" @click="saveIdConfig">💾 Simpan Pengaturan ID</button>
-        <button class="btn" :disabled="busy" @click="loadIdConfig">↩️ Muat Ulang</button>
+        <button v-if="isHoAdmin" class="btn btn-primary" :disabled="busy" @click="saveIdConfig">Simpan Pengaturan ID</button>
+        <button class="btn" :disabled="busy" @click="loadIdConfig">↩ Muat Ulang</button>
       </div>
       <p class="fw-note">
         Angka awal = nomor yang akan terbit untuk pengisian berikutnya. Kolom
@@ -805,7 +805,7 @@ onMounted(() => {
         </select>
         <input class="input" type="date" v-model="filters.date_from" />
         <input class="input" type="date" v-model="filters.date_to" />
-        <button class="btn btn-primary" type="submit">🔍 Terapkan</button>
+        <button class="btn btn-primary" type="submit">Terapkan</button>
         <button class="btn" type="button" @click="resetFilters">Reset</button>
       </form>
 
@@ -818,11 +818,11 @@ onMounted(() => {
         <input class="input fw-bulk-note" v-model="bulkNote" maxlength="500"
                placeholder="Catatan bersama (wajib) — cth: verifikasi data migrasi sheet" />
         <button class="btn btn-primary btn-sm" :disabled="!bulkIds.length || bulkBusy"
-                @click="runBulk('verify')">✅ Verifikasi terpilih</button>
+                @click="runBulk('verify')">Verifikasi terpilih</button>
         <button class="btn btn-sm" :disabled="!bulkIds.length || bulkBusy"
                 @click="runBulk('reject')">✕ Tolak terpilih</button>
         <button class="btn btn-sm" :disabled="!bulkIds.length || bulkBusy"
-                @click="runBulk('reopen')">↩️ Buka verifikasi</button>
+                @click="runBulk('reopen')">↩ Buka verifikasi</button>
       </div>
 
       <div v-if="loading" class="fw-empty">⏳ Memuat data…</div>
@@ -865,7 +865,7 @@ onMounted(() => {
               <td class="fw-demo-cell">{{ demografiRingkas(row) }}</td>
               <td>
                 {{ row.referrer_name || row.referensi_raw || '—' }}
-                <span v-if="row.referrer_needs_review" class="fw-flag" title="Perlu pemetaan referrer">⚠️</span>
+                <span v-if="row.referrer_needs_review" class="fw-flag" title="Perlu pemetaan referrer"></span>
               </td>
               <td class="nowrap">{{ fmtDT(row.submitted_at) }}</td>
               <td><span class="fw-badge" :class="'st-' + row.status">{{ row.status_label }}</span></td>
@@ -875,7 +875,7 @@ onMounted(() => {
         </table>
       </div>
 
-      <div v-if="pages > 1" class="fw-pager">
+      <div v-if="pages >1" class="fw-pager">
         <button class="btn btn-sm" :disabled="page <= 1" @click="load(page - 1)">‹ Sebelumnya</button>
         <span>Halaman {{ page }} / {{ pages }} · {{ total }} data</span>
         <button class="btn btn-sm" :disabled="page >= pages" @click="load(page + 1)">Berikutnya ›</button>
@@ -917,7 +917,7 @@ onMounted(() => {
                 <button class="btn btn-sm" :disabled="!b.form_path"
                         @click="showBranchQr(b)">▦ QR</button>
                 <button class="btn btn-sm" :disabled="!b.form_path"
-                        @click="copyLink(branchUrl(b))">🔗 Salin</button>
+                        @click="copyLink(branchUrl(b))">Salin</button>
               </td>
             </tr>
           </tbody>
@@ -933,7 +933,7 @@ onMounted(() => {
             {{ u.full_name }} ({{ u.role }})
           </option>
         </select>
-        <button class="btn btn-primary" :disabled="busy" @click="addReferrer">➕ Tambah</button>
+        <button class="btn btn-primary" :disabled="busy" @click="addReferrer">Tambah</button>
       </div>
 
       <div class="fw-table-wrap">
@@ -963,7 +963,7 @@ onMounted(() => {
       </div>
       <p class="fw-note">
         Referensi dipakai untuk memetakan nama pengundang ke akun user (opsional).
-        Referensi yang belum dipetakan tetap tersimpan dan ditandai ⚠️.
+        Referensi yang belum dipetakan tetap tersimpan dan ditandai .
       </p>
     </div>
 
@@ -991,19 +991,19 @@ onMounted(() => {
       </div>
 
       <div class="fw-actions">
-        <button v-if="canVerify" class="btn" :disabled="busy" @click="downloadKtp(detail)">🪪 Unduh KTP</button>
+        <button v-if="canVerify" class="btn" :disabled="busy" @click="downloadKtp(detail)">Unduh KTP</button>
         <button v-if="canVerify && detail.status !== 'submitted'" class="btn"
-                :disabled="busy" @click="doVerify('reopen')">↩️ Buka verifikasi</button>
-        <a v-if="detail.merged_doc_url" class="btn" :href="detail.merged_doc_url" target="_blank" rel="noopener">📄 Dokumen Gabungan</a>
+                :disabled="busy" @click="doVerify('reopen')">↩ Buka verifikasi</button>
+        <a v-if="detail.merged_doc_url" class="btn" :href="detail.merged_doc_url" target="_blank" rel="noopener">Dokumen Gabungan</a>
         <button v-if="canDelete(detail)" class="btn btn-danger" :disabled="busy"
-                @click="doDelete(detail)" title="Hapus permanen data uji / salah input">🗑️ Hapus Data</button>
+                @click="doDelete(detail)" title="Hapus permanen data uji / salah input">Hapus Data</button>
       </div>
 
       <div v-if="canVerify" class="fw-verify">
         <label>Catatan verifikasi (wajib untuk penolakan)</label>
         <input class="input" v-model="verifyNote" maxlength="500" placeholder="cth: data sesuai KTP" />
         <div class="fw-actions">
-          <button class="btn btn-primary" :disabled="busy" @click="doVerify('verify')">✅ Verifikasi</button>
+          <button class="btn btn-primary" :disabled="busy" @click="doVerify('verify')">Verifikasi</button>
           <button class="btn" :disabled="busy" @click="doVerify('reject')">✕ Tolak</button>
         </div>
       </div>
@@ -1016,7 +1016,7 @@ onMounted(() => {
           <input class="input" v-model="editFields.bpf_no" inputmode="numeric"
                  placeholder="ID BPF (angka)" />
         </div>
-        <button class="btn btn-primary" :disabled="busy" @click="saveIds">💾 Simpan ID</button>
+        <button class="btn btn-primary" :disabled="busy" @click="saveIds">Simpan ID</button>
       </div>
 
       <div v-if="isAdmin" class="fw-edit">
@@ -1031,7 +1031,7 @@ onMounted(() => {
             <option v-for="ref in referrers" :key="ref.id" :value="String(ref.id)">{{ ref.name }}</option>
           </select>
         </div>
-        <button class="btn btn-primary" :disabled="busy" @click="saveEdit">💾 Simpan Koreksi</button>
+        <button class="btn btn-primary" :disabled="busy" @click="saveEdit">Simpan Koreksi</button>
       </div>
 
       <div v-if="events.length" class="fw-events">
@@ -1057,8 +1057,8 @@ onMounted(() => {
         </p>
         <div class="fw-actions" style="justify-content:center;">
           <a v-if="qrModal.dataUrl" class="btn btn-primary" :href="qrModal.dataUrl"
-             :download="qrModal.file">⬇️ Unduh PNG</a>
-          <button v-if="qrModal.dataUrl" class="btn" @click="printQr">🖨️ Cetak</button>
+             :download="qrModal.file">⬇ Unduh PNG</a>
+          <button v-if="qrModal.dataUrl" class="btn" @click="printQr">Cetak</button>
         </div>
       </div>
     </Modal>

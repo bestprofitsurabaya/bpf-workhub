@@ -7,6 +7,24 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.155.0 — 30 Desember 2026 (Batch 4–5 UI: rekrutmen, HR, status)
+
+- **Batch 4 — pipeline rekrutmen & Agenda:** `RecruitmentHubView` memakai
+  `PageHeader` dan `TabsNav` aksesibel (tab panel ARIA), `TkdView` dan tab
+  Agenda memakai `TabsNav` yang sama. Seluruh emoji lama di 22 view Batch 4–5
+  diganti ikon registri atau teks bersih; status ikon di `PageHeader`/
+  `SectionCard`/`StatCard`/`EmptyState` memakai nama `Icon`.
+- **Batch 5 — HR, keuangan & status:** `AccessReviewView` memakai ikon status
+  registri dan pesan sukses/gagal bertipe; `PdfKitView`, `MfaView`,
+  `OvertimeMeView`, `OvertimeFormView`, `ApplyView`, form CV/FirstWork, serta
+  halaman 403/404 memakai `Icon` untuk ilustrasi/ikon yang sebelumnya emoji.
+  Caption tabel dan dialog konfirmasi dari rilis sebelumnya tetap dipakai.
+- **Verifikasi:** `npm run lint` bersih, **814 tes Vitest lulus** (98 berkas),
+  build sukses, `impeccable detect` menyisakan 2 advisory (font Inter sesuai
+  brief dan em-dash). Staging dan smoke lulus sebelum promosi produksi.
+
+---
+
 ## v2.154.0 — 30 Desember 2026 (Upgrade UI, aksesibilitas, dan PWA)
 
 - **PWA:** manifest diberi `id`, `display_override`, `shortcuts` (Driver, Agenda,
