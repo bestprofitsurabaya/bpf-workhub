@@ -8,7 +8,7 @@ const SEED_SERVICE_ID = 'SRV-E2E-SEED-0001'
 const SEED_CLAIM_ID = 'BBM-E2E-SEED-0001'
 
 async function loginAs(page: Page, username: string) {
-  await page.goto('/login')
+  await page.goto('/workhub/app/login')
   await page.getByPlaceholder('Masukkan username').fill(username)
   await page.locator('input[type=password]').fill(PIN)
   await page.getByRole('button', { name: /Masuk/ }).click()
@@ -26,14 +26,14 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('driver kirim KM manual + dua keluhan bernomor', async ({ page }) => {
-  await page.goto('/login')
+  await page.goto('/workhub/app/login')
   await page.getByPlaceholder('Masukkan username').fill('driversby_guruh')
   await page.locator('input[type=password]').fill('123456')
   await page.getByRole('button', { name: /Masuk/ }).click()
   // Tunggu sesi benar-benar terbentuk sebelum pindah halaman (anti race
   // antara POST /api/auth/login dan navigasi penuh).
   await expect(page).not.toHaveURL(/\/login/)
-  await page.goto('/app/driver')
+  await page.goto('/workhub/app/driver')
   await page.getByRole('button', { name: /Service/ }).click()
   await page.locator('#svc-km').fill('78179')
   await page.getByPlaceholder(/Rem depan/).fill('Rem depan berbunyi')
@@ -55,7 +55,7 @@ test('driver kirim KM manual + dua keluhan bernomor', async ({ page }) => {
 
 test('GA tinjau laporan service, tandai selesai, unduh PDF', async ({ page }) => {
   await loginAs(page, 'ga_sby')
-  await page.goto('/app/ga')
+  await page.goto('/workhub/app/ga')
 
   const row = page.locator('tr', { hasText: SEED_SERVICE_ID })
   await expect(row).toBeVisible()
@@ -70,14 +70,14 @@ test('GA tinjau laporan service, tandai selesai, unduh PDF', async ({ page }) =>
   await expect(detail).toHaveCount(0)
 
   // Daftar dimuat ulang dari API (bukan event socket) — lihat ruling progress.
-  const refresh = await page.request.get('/api/ga/service-reports')
+  const refresh = await page.request.get('/workhub/api/ga/service-reports')
   expect(refresh.ok()).toBeTruthy()
   const laporan = (await refresh.json()).data.find((r: any) => r.display_id === SEED_SERVICE_ID)
   expect(laporan?.status).toBe('REVIEWED')
   await expect(page.locator('tr', { hasText: SEED_SERVICE_ID }).getByText('REVIEWED')).toBeVisible()
 
   // Dokumen resmi: endpoint PDF menghasilkan attachment PDF nyata.
-  const pdf = await page.request.get(`/api/ga/service-reports/${laporan.id}/pdf`)
+  const pdf = await page.request.get(`/workhub/api/ga/service-reports/${laporan.id}/pdf`)
   expect(pdf.ok()).toBeTruthy()
   expect(pdf.headers()['content-type']).toContain('application/pdf')
   expect(pdf.headers()['content-disposition']).toContain('attachment')
@@ -96,7 +96,7 @@ test('GA tinjau laporan service, tandai selesai, unduh PDF', async ({ page }) =>
 test('Finance melihat klaim siap bayar setelah GA approve', async ({ page, browser }) => {
   // ACC-2 (GA) lewat UI, termasuk step-up PIN.
   await loginAs(page, 'ga_sby')
-  await page.goto('/app/ga')
+  await page.goto('/workhub/app/ga')
   const row = page.locator('tr', { hasText: SEED_CLAIM_ID })
   await expect(row).toBeVisible()
   await row.getByRole('button', { name: /Setujui/ }).click()
@@ -116,13 +116,13 @@ test('Finance melihat klaim siap bayar setelah GA approve', async ({ page, brows
   try {
     const financePage = await financeContext.newPage()
     await loginAs(financePage, 'finance_sby')
-    await financePage.goto('/app/finance')
+    await financePage.goto('/workhub/app/finance')
     await expect(financePage.getByTestId('finance-priorities')).toBeVisible()
     await expect(financePage.getByTestId('priority-bbm_verify_pending')).toBeVisible()
 
     // Ruling: E2E memastikan daftar Finance termuat ulang lewat API,
     // bukan menguji event socket realtime (task terpisah).
-    const queue = await financePage.request.get('/api/queue?tab=finance')
+    const queue = await financePage.request.get('/workhub/api/queue?tab=finance')
     expect(queue.ok()).toBeTruthy()
     const rows = await queue.json()
     expect(Array.isArray(rows)).toBeTruthy()

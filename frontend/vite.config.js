@@ -29,6 +29,15 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '/workhub/api': {
+        target: 'http://localhost:5001',
+        rewrite: (p) => p.replace(/^\/workhub/, ''),
+      },
+      '/workhub/socket.io': {
+        target: 'http://localhost:5001',
+        ws: true,
+        rewrite: (p) => p.replace(/^\/workhub/, ''),
+      },
       '/api': 'http://localhost:5001',
       '/socket.io': { target: 'http://localhost:5001', ws: true },
     },

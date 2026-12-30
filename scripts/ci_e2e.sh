@@ -34,7 +34,8 @@ export DB_POOL_SIZE="${DB_POOL_SIZE:-2}"
 export BRANCH_POOL_SIZE="${BRANCH_POOL_SIZE:-1}"
 export DB_POOL_RETRIES="${DB_POOL_RETRIES:-1}"
 export REDIS_URL="${REDIS_URL:-redis://127.0.0.1:6379/0}"
-export E2E_BASE_URL="${E2E_BASE_URL:-http://127.0.0.1:5000}"
+export E2E_PORT="${E2E_PORT:-5055}"
+export E2E_BASE_URL="${E2E_BASE_URL:-http://127.0.0.1:${E2E_PORT}}"
 case "$E2E_BASE_URL" in
   http://127.0.0.1:*|http://localhost:*|http://[::1]:*) ;;
   *) echo "[e2e] DITOLAK: E2E_BASE_URL=${E2E_BASE_URL} bukan loopback." >&2; exit 1 ;;
@@ -148,7 +149,7 @@ conn.close()
 print('[e2e] Seed selesai.')
 PY
 
-# --- 2. Build SPA yang disajikan Flask di /app/* ------------------------
+# --- 2. Build SPA yang disajikan Flask (prefix /workhub) ----------------
 echo "[e2e] Build SPA ..."
 (cd "$ROOT/frontend" && npm run build)
 bash "$ROOT/scripts/build-spa.sh" --skip-npm >/dev/null
@@ -156,8 +157,8 @@ bash "$ROOT/scripts/build-spa.sh" --skip-npm >/dev/null
 # --- 3. Start Flask lokal + tunggu health --------------------------------
 # -t memakai TMPDIR sistem (ubuntu-latest tidak punya /tmp/opencode).
 LOG=$(mktemp -t bpf-e2e-server.XXXXXX.log)
-echo "[e2e] Start Flask (log: $LOG) ..."
-"$PYTHON" "$ROOT/app.py" >"$LOG" 2>&1 &
+echo "[e2e] Start Flask ber-prefix /workhub di port ${E2E_PORT} (log: $LOG) ..."
+E2E_PORT="$E2E_PORT" "$PYTHON" "$ROOT/scripts/e2e_serve.py" >"$LOG" 2>&1 &
 SERVER_PID=$!
 cleanup() {
   kill "$SERVER_PID" 2>/dev/null || true
@@ -167,7 +168,7 @@ trap cleanup EXIT INT TERM
 
 ready=0
 for _ in $(seq 1 60); do
-  if curl -fsS "$E2E_BASE_URL/api/health" >/dev/null 2>&1; then ready=1; break; fi
+  if curl -fsS "$E2E_BASE_URL/workhub/api/health" >/dev/null 2>&1; then ready=1; break; fi
   if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
   sleep 1
 done
@@ -176,7 +177,7 @@ if [[ "$ready" -ne 1 ]]; then
   tail -80 "$LOG" >&2
   exit 1
 fi
-echo "[e2e] /api/health 200 — jalankan Playwright."
+echo "[e2e] /workhub/api/health 200 — jalankan Playwright."
 
 # --- 4. Jalankan E2E (argumen diteruskan, mis. --grep) --------------------
 (cd "$ROOT/frontend" && npm run e2e -- "$@")

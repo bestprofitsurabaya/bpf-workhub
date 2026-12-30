@@ -52,7 +52,7 @@ test('login', async ({ page }) => {
   await setup(page, { authenticated: false })
   for (const [width, height] of [[1440, 1000], [768, 1000], [390, 844]]) {
     await page.setViewportSize({ width, height })
-    await page.goto('/app/login')
+    await page.goto('/workhub/app/login')
     await expect(page.locator('input[placeholder="Masukkan username"]')).toBeVisible()
     await page.waitForTimeout(400)
     if (width === 390) await expectNoOverflow(page)
@@ -64,7 +64,7 @@ test('shell dan manajemen user', async ({ page }) => {
   await setup(page)
   for (const [width, height] of [[1440, 1000], [768, 1000], [390, 844]]) {
     await page.setViewportSize({ width, height })
-    await page.goto('/app/users')
+    await page.goto('/workhub/app/users')
     await expect(page.getByText('Manajemen User').first()).toBeVisible()
     await page.waitForTimeout(800)
     if (width === 390) await expectNoOverflow(page)
@@ -75,7 +75,7 @@ test('shell dan manajemen user', async ({ page }) => {
 test('shell gelap', async ({ page }) => {
   await setup(page, { dark: true })
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto('/app/users')
+  await page.goto('/workhub/app/users')
   await expect(page.getByText('Manajemen User').first()).toBeVisible()
   await page.waitForTimeout(800)
   await shot(page, 'shell-users-dark-1440')
@@ -84,7 +84,7 @@ test('shell gelap', async ({ page }) => {
 test('pencarian menu', async ({ page }) => {
   await setup(page)
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto('/app/users')
+  await page.goto('/workhub/app/users')
   await expect(page.getByText('Manajemen User').first()).toBeVisible()
   await page.getByRole('button', { name: 'Cari menu' }).click()
   const dialog = page.getByRole('dialog', { name: 'Cari menu' })
@@ -100,7 +100,7 @@ test('pencarian menu', async ({ page }) => {
 test('drawer ponsel', async ({ page }) => {
   await setup(page)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/app/users')
+  await page.goto('/workhub/app/users')
   await expect(page.getByText('Manajemen User').first()).toBeVisible()
   const burger = page.getByRole('button', { name: 'Buka menu' })
   await burger.click()
@@ -115,7 +115,7 @@ test('profil', async ({ page }) => {
   await setup(page)
   for (const [width, height] of [[1440, 1000], [390, 844]]) {
     await page.setViewportSize({ width, height })
-    await page.goto('/app/profile')
+    await page.goto('/workhub/app/profile')
     await expect(page.getByText('Profil Saya').first()).toBeVisible()
     await page.waitForTimeout(700)
     if (width === 390) await expectNoOverflow(page)
@@ -127,7 +127,7 @@ test('pengaturan', async ({ page }) => {
   await setup(page)
   for (const [width, height] of [[1440, 1000], [768, 1000], [390, 844]]) {
     await page.setViewportSize({ width, height })
-    await page.goto('/app/settings')
+    await page.goto('/workhub/app/settings')
     await expect(page.getByText('Pengaturan').first()).toBeVisible()
     await page.waitForTimeout(800)
     if (width !== 1440) await expectNoOverflow(page)
@@ -155,7 +155,7 @@ test('matriks akses', async ({ page }) => {
   await setup(page)
   for (const [width, height] of [[1440, 1000], [390, 844]]) {
     await page.setViewportSize({ width, height })
-    await page.goto('/app/access-matrix')
+    await page.goto('/workhub/app/access-matrix')
     await expect(page.getByText('Matriks Akses').first()).toBeVisible()
     await page.waitForTimeout(500)
     if (width === 390) await expectNoOverflow(page)
@@ -167,7 +167,7 @@ test('audit log', async ({ page }) => {
   await setup(page)
   for (const [width, height] of [[1440, 1000], [390, 844]]) {
     await page.setViewportSize({ width, height })
-    await page.goto('/app/logs')
+    await page.goto('/workhub/app/logs')
     await expect(page.getByText('Audit Log').first()).toBeVisible()
     await page.waitForTimeout(800)
     if (width === 390) await expectNoOverflow(page)
@@ -184,13 +184,13 @@ test('audit log', async ({ page }) => {
 test('keadaan kosong dan gagal', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await setup(page, { empty: true })
-  await page.goto('/app/logs')
+  await page.goto('/workhub/app/logs')
   await expect(page.getByText('Tidak ada data dengan filter ini').first()).toBeVisible()
   await shot(page, 'logs-empty-1440')
 
   await page.unroute('**/api/**')
   await setup(page, { fail: 'users' })
-  await page.goto('/app/users')
+  await page.goto('/workhub/app/users')
   await expect(page.getByRole('button', { name: /Coba lagi/ })).toBeVisible()
   await shot(page, 'users-error-1440')
 })

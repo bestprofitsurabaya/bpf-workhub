@@ -35,13 +35,13 @@ type PageSpec = {
 }
 
 const PAGES: PageSpec[] = [
-  { name: 'aset', path: '/app/assets', role: 'ga', heading: 'Aset & Pemeliharaan' },
-  { name: 'penugasan', path: '/app/assignments', role: 'ga', heading: 'Penugasan Driver' },
-  { name: 'perjalanan', path: '/app/trips', role: 'ga', heading: 'Log Perjalanan' },
-  { name: 'peta', path: '/app/ops-map', role: 'ga', heading: 'Peta Rute' },
-  { name: 'air-minum', path: '/app/water', role: 'finance', heading: 'Tanda Terima Air Minum' },
-  { name: 'acc', path: '/app/approvals', role: 'ga', heading: 'Approval Berjenjang' },
-  { name: 'cash', path: '/app/cash', role: 'finance', heading: 'BBM, Kasbon & SPBU' },
+  { name: 'aset', path: '/workhub/app/assets', role: 'ga', heading: 'Aset & Pemeliharaan' },
+  { name: 'penugasan', path: '/workhub/app/assignments', role: 'ga', heading: 'Penugasan Driver' },
+  { name: 'perjalanan', path: '/workhub/app/trips', role: 'ga', heading: 'Log Perjalanan' },
+  { name: 'peta', path: '/workhub/app/ops-map', role: 'ga', heading: 'Peta Rute' },
+  { name: 'air-minum', path: '/workhub/app/water', role: 'finance', heading: 'Tanda Terima Air Minum' },
+  { name: 'acc', path: '/workhub/app/approvals', role: 'ga', heading: 'Approval Berjenjang' },
+  { name: 'cash', path: '/workhub/app/cash', role: 'finance', heading: 'BBM, Kasbon & SPBU' },
 ]
 
 async function setup(page, opts: { dark?: boolean; role: 'ga' | 'finance' }) {

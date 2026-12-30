@@ -34,12 +34,12 @@ type PageSpec = {
 }
 
 const PAGES: PageSpec[] = [
-  { name: 'news-scraper', path: '/app/it', heading: 'News Scraper' },
-  { name: 'inventaris', path: '/app/it/inventory', heading: 'Inventaris IT', waitText: 'SBY-IT-PC-0001' },
-  { name: 'inventaris-aset', path: '/app/it/inventory?tab=assets', heading: 'Inventaris IT', waitText: 'SBY-IT-PC-0001' },
-  { name: 'aset-detail', path: '/app/it/assets/SBY-IT-PC-0001', heading: 'SBY-IT-PC-0001', waitText: 'Ubah Kondisi Cepat' },
-  { name: 'scan', path: '/app/it/scan?tag=SBY-IT-PC-0001', heading: 'Scan Aset', waitText: 'Kondisi Sekarang' },
-  { name: 'transcoder', path: '/app/transcoder', heading: 'Transcoder', waitText: 'tc-000001' },
+  { name: 'news-scraper', path: '/workhub/app/it', heading: 'News Scraper' },
+  { name: 'inventaris', path: '/workhub/app/it/inventory', heading: 'Inventaris IT', waitText: 'SBY-IT-PC-0001' },
+  { name: 'inventaris-aset', path: '/workhub/app/it/inventory?tab=assets', heading: 'Inventaris IT', waitText: 'SBY-IT-PC-0001' },
+  { name: 'aset-detail', path: '/workhub/app/it/assets/SBY-IT-PC-0001', heading: 'SBY-IT-PC-0001', waitText: 'Ubah Kondisi Cepat' },
+  { name: 'scan', path: '/workhub/app/it/scan?tag=SBY-IT-PC-0001', heading: 'Scan Aset', waitText: 'Kondisi Sekarang' },
+  { name: 'transcoder', path: '/workhub/app/transcoder', heading: 'Transcoder', waitText: 'tc-000001' },
 ]
 
 async function setup(page, opts: { dark?: boolean }) {
@@ -95,7 +95,7 @@ for (const spec of PAGES) {
 test('aksi ikon punya nama aksesibel dan tanpa emoji di konten', async ({ page }) => {
   await setup(page, {})
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto('/app/it')
+  await page.goto('/workhub/app/it')
   await expect(page.locator('#konten').getByText('News Scraper').first()).toBeVisible()
 
   const logBtn = page.getByRole('button', { name: 'Log aktivitas' })
@@ -104,7 +104,7 @@ test('aksi ikon punya nama aksesibel dan tanpa emoji di konten', async ({ page }
   await expect(helpBtn).toHaveAttribute('title', 'Panduan memulai')
 
   // Ikon kategori dari /api/it/meta berisi emoji; UI wajib memakai registri.
-  await page.goto('/app/it/inventory?tab=assets')
+  await page.goto('/workhub/app/it/inventory?tab=assets')
   await expect(page.locator('#konten').getByText('Daftar aset IT')).toBeVisible()
   const content = await page.locator('#konten').innerText()
   expect(content).not.toMatch(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u)

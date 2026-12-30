@@ -39,7 +39,7 @@ async function shot(page, name) {
 }
 
 async function openCctv(page) {
-  await page.goto('/app/cctv')
+  await page.goto('/workhub/app/cctv')
   await expect(page.getByText('CCTV Surabaya').first()).toBeVisible()
   await expect(page.locator('#cctv-dvr')).toBeVisible()
   // Jendela fixture sama dengan brief desain: 11 Des 2026, 13:20–13:27.
