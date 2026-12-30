@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
 import PageHeader from '../components/PageHeader.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 // Saat dipakai sebagai tab hub, header induk disembunyikan (prop embedded).
 defineProps({ embedded: { type: Boolean, default: false } })
@@ -31,6 +32,8 @@ const loading = ref(true)
 const busy = ref(false)
 const err = ref('')
 const msg = ref('')
+const confirmRef = ref(null)
+const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
 const rows = ref([])
 const expanded = ref('')
 const filters = reactive({ q: '', branch_code: '', status: '' })
@@ -162,8 +165,10 @@ function resetFilters() {
 
 async function markException(step) {
   if (!canException(step) || busy.value) return
-  const answer = window.prompt(
-    `Alasan pengecualian langkah ${step.step_type} (wajib, maks. 500 karakter):`)
+  const answer = await ask(
+    `Alasan pengecualian langkah ${step.step_type} (wajib, maks. 500 karakter):`,
+    { title: 'Pengecualian langkah', input: true, required: false,
+      placeholder: 'Tulis alasan pengecualian…', confirmText: 'Simpan alasan' })
   if (answer === null) return
   const reason = String(answer).trim()
   if (!reason) { err.value = 'Alasan wajib diisi.'; return }
@@ -258,15 +263,16 @@ onMounted(load)
       </div>
       <div v-else class="fw-table-wrap">
         <table class="fw-table">
+      <caption class="sr-only">Daftar kasus rekrutmen</caption>
           <thead>
             <tr>
-              <th>Case ID</th>
-              <th>NIK</th>
-              <th>Nama</th>
-              <th>Cabang Asal</th>
-              <th>TKD</th>
-              <th>Status</th>
-              <th></th>
+              <th scope="col">Case ID</th>
+              <th scope="col">NIK</th>
+              <th scope="col">Nama</th>
+              <th scope="col">Cabang Asal</th>
+              <th scope="col">TKD</th>
+              <th scope="col">Status</th>
+              <th scope="col"></th>
             </tr>
           </thead>
           <tbody v-for="row in visibleRows" :key="row.case_id">
@@ -381,6 +387,7 @@ onMounted(load)
         </table>
       </div>
     </div>
+    <ConfirmDialog ref="confirmRef" />
   </div>
 </template>
 

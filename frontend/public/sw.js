@@ -1,11 +1,16 @@
-/* BPF WorkHub SPA — Service Worker (scope /app/)
+/* BPF WorkHub SPA — Service Worker (scope /workhub/app/)
  * v2.37.8: JANGAN pernah menyentuh /api/* — respons API tidak boleh di-cache.
  * SW sebelumnya (stale-while-revalidate utk semua GET) membuat list API
  * menampilkan data lama setelah verifikasi/kehadiran sampai refresh manual.
  * v2.38.0: cache bump saja — stamp SPA v2.38.0 (migrasi worker gevent di backend).
  */
-const CACHE = 'bpf-spa-20261218-v2.153.0';
-const SHELL = ['/app/index.html'];
+const CACHE = 'bpf-spa-20261230-v2.154.0';
+const SHELL = [
+  '/workhub/app/index.html',
+  '/workhub/app/offline.html',
+  '/workhub/app/manifest.webmanifest',
+  '/workhub/static/icon-192.png',
+];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -42,7 +47,8 @@ self.addEventListener('fetch', (event) => {
 
   // v2.37.8: API (dan semua data dinamis) SELALU lewat jaringan —
   // jangan intercept, jangan cache. SW hanya untuk shell SPA + asset.
-  if (url.pathname.startsWith('/api/') || url.pathname.includes('/socket.io/')) {
+  if (url.pathname.startsWith('/workhub/api/') || url.pathname.startsWith('/api/') ||
+      url.pathname.includes('/socket.io/')) {
     return; // biarkan browser menangani (no event.respondWith)
   }
 
@@ -55,7 +61,8 @@ self.addEventListener('fetch', (event) => {
         return res;
       } catch {
         const cached = (await caches.match(request)) ||
-                       (await caches.match('/app/index.html'));
+                       (await caches.match('/workhub/app/index.html')) ||
+                       (await caches.match('/workhub/app/offline.html'));
         return cached || Response.error(); // selalu Response, bukan undefined
       }
     })());
@@ -105,12 +112,12 @@ self.addEventListener('push', (event) => {
     data = { body: event.data ? event.data.text() : '' };
   }
   const title = data.title || 'BPF WorkHub';
-  const url = data.url || '/app/driver';
+  const url = data.url || '/workhub/app/driver';
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || '',
-      icon: '/static/icon-192.png',
-      badge: '/static/icon-192.png',
+      icon: '/workhub/static/icon-192.png',
+      badge: '/workhub/static/icon-192.png',
       tag: data.tag || 'bpf-driver',
       renotify: true,
       data: { url },
@@ -120,11 +127,11 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || '/app/driver';
+  const target = (event.notification.data && event.notification.data.url) || '/workhub/app/driver';
   event.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of list) {
-      if (c.url.includes('/app/')) {
+      if (c.url.includes('/workhub/app/')) {
         try { await c.focus(); } catch { /* lanjut */ }
         if (c.navigate && !c.url.includes(target)) {
           try { await c.navigate(target); } catch { /* lanjut */ }

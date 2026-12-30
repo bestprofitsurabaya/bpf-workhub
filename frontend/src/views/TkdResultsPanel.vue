@@ -377,11 +377,12 @@ onMounted(load)
       </div>
       <div v-if="!loading && rows.length" class="tk-results-table-wrap">
         <table class="tk-results-table">
+      <caption class="sr-only">Hasil seleksi TKD</caption>
           <thead>
             <tr>
-              <th>Nama</th><th>NIK</th><th>Cabang</th><th>Attempt</th>
-              <th>Status</th><th>Skor</th><th>Lulus</th><th>Mulai</th>
-              <th>Selesai</th><th>Sumber</th><th>Aksi</th>
+              <th scope="col">Nama</th><th scope="col">NIK</th><th scope="col">Cabang</th><th scope="col">Attempt</th>
+              <th scope="col">Status</th><th scope="col">Skor</th><th scope="col">Lulus</th><th scope="col">Mulai</th>
+              <th scope="col">Selesai</th><th scope="col">Sumber</th><th scope="col">Aksi</th>
             </tr>
           </thead>
           <tbody>
@@ -436,10 +437,11 @@ onMounted(load)
         </p>
 
         <table class="tk-results-table tk-results-detail-table">
+      <caption class="sr-only">Hasil seleksi TKD</caption>
           <thead>
             <tr>
-              <th>No</th><th>Pertanyaan</th><th>Jawaban pelamar</th>
-              <th>Kunci</th><th>Benar/Salah</th><th>Poin</th>
+              <th scope="col">No</th><th scope="col">Pertanyaan</th><th scope="col">Jawaban pelamar</th>
+              <th scope="col">Kunci</th><th scope="col">Benar/Salah</th><th scope="col">Poin</th>
             </tr>
           </thead>
           <tbody>
@@ -547,8 +549,7 @@ onMounted(load)
 .tk-results-detail-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; }
 .tk-results-detail-table th, .tk-results-detail-table td { white-space: normal; min-width: 90px; }
 .tk-results-staff-key {
-  padding: 10px 12px; border: 1px solid var(--border);
-  border-left: 3px solid var(--primary); border-radius: 8px; font-size: 12px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--primary-soft); font-size: 12px;
 }
 .tk-results-form { display: grid; gap: 10px; }
 .tk-results-cases { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }

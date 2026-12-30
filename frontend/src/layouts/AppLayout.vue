@@ -7,6 +7,7 @@ import { canAccessMeta } from '../router/access'
 import { useRealtimeStore } from '../stores/realtime'
 import { identity } from '../stores/identity'
 import NotificationBell from '../components/NotificationBell.vue'
+import PwaInstallButton from '../components/PwaInstallButton.vue'
 import ToastStack from '../components/ToastStack.vue'
 import HelpCenter from '../components/HelpCenter.vue'
 import OnboardingTour from '../components/OnboardingTour.vue'
@@ -450,6 +451,7 @@ onBeforeUnmount(() => {
           <Icon :name="rtOn ? 'check-circle' : 'alert-triangle'" :size="14" />
           <span class="rt-text">{{ rtOn ? 'Realtime' : 'Offline' }}</span>
         </span>
+        <PwaInstallButton />
         <button class="btn-icon" title="Bantuan & glosarium (?)" aria-label="Bantuan" @click="openHelp">
           <Icon name="help" :size="18" />
         </button>

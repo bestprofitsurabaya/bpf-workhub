@@ -199,7 +199,8 @@ watch(
             <h3 style="margin-top:0;">🛡 Antrean Verifikasi Air Minum</h3>
             <div class="table-wrap">
               <table class="table">
-                <thead><tr><th>Nomor</th><th>OB</th><th>Tanggal</th><th>Item</th><th></th></tr></thead>
+      <caption class="sr-only">Ringkasan keuangan</caption>
+                <thead><tr><th scope="col">Nomor</th><th scope="col">OB</th><th scope="col">Tanggal</th><th scope="col">Item</th><th scope="col"></th></tr></thead>
                 <tbody>
                   <tr v-for="q in water.queue" :key="q.id">
                     <td>{{ q.display_id }}</td>
@@ -221,7 +222,8 @@ watch(
             <h3 style="margin-top:0;">👥 Ringkasan per OB</h3>
             <div class="table-wrap">
               <table class="table">
-                <thead><tr><th>OB</th><th>Total</th><th>⏳</th><th>✅</th><th>✕</th></tr></thead>
+      <caption class="sr-only">Ringkasan keuangan</caption>
+                <thead><tr><th scope="col">OB</th><th scope="col">Total</th><th scope="col">⏳</th><th scope="col">✅</th><th scope="col">✕</th></tr></thead>
                 <tbody>
                   <tr v-for="o in water.per_ob" :key="o.ob_name">
                     <td>{{ o.ob_name }}</td>

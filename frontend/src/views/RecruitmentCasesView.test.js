@@ -139,15 +139,16 @@ describe('RecruitmentCasesView (Dashboard kasus staff)', () => {
     expect(nonStaff.findAll('button[data-step-type]').length).toBe(0)
   })
 
-  it('exception mengirim alasan via prompt lalu memuat ulang daftar kasus', async () => {
-    const prompt = vi.fn(() => 'Tidak memenuhi syarat')
-    vi.stubGlobal('prompt', prompt)
+  it('exception mengirim alasan via dialog lalu memuat ulang daftar kasus', async () => {
     const w = await mountRole()
     await openDetail(w)
 
     await w.find('button[data-step-type="TRAINING"]').trigger('click')
+    await flushPromises()
+    await w.find('textarea').setValue('Tidak memenuhi syarat')
+    await w.findAll('button').find((b) => b.text() === 'Simpan alasan').trigger('click')
+    await flushPromises()
 
-    expect(prompt).toHaveBeenCalled()
     expect(postCalls).toEqual([{
       path: '/api/recruitment/steps/12/exception',
       opts: { method: 'POST', body: { reason: 'Tidak memenuhi syarat' } },
@@ -157,11 +158,13 @@ describe('RecruitmentCasesView (Dashboard kasus staff)', () => {
   })
 
   it('exception dibatalkan bila alasan kosong', async () => {
-    vi.stubGlobal('prompt', vi.fn(() => '   '))
     const w = await mountRole()
     await openDetail(w)
 
     await w.find('button[data-step-type="TKD"]').trigger('click')
+    await flushPromises()
+    await w.findAll('button').find((b) => b.text() === 'Simpan alasan').trigger('click')
+    await flushPromises()
 
     expect(postCalls).toEqual([])
     expect(caseCalls.length).toBe(1)

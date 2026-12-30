@@ -7,6 +7,29 @@ Riwayat perubahan BPF WorkHub. Ditulis untuk manusia, bukan untuk robot.
 > `git log` yang tetap utuh. Lihat `git log --oneline` untuk rincian
 ---
 
+## v2.154.0 — 30 Desember 2026 (Upgrade UI, aksesibilitas, dan PWA)
+
+- **PWA:** manifest diberi `id`, `display_override`, `shortcuts` (Driver, Agenda,
+  Profil Saya), `start_url`/`scope` `/workhub/app/`, dan ikon lengkap. Halaman
+  `offline.html` masuk cache shell service worker. Tombol **Pasang aplikasi**
+  tersedia di topbar dan header driver (prompt Android/Chromium, petunjuk
+  Safari iOS). Service worker tidak meng-cache `/api/` maupun `/workhub/api/`,
+  memakai `updateViaCache: none`, dan mengecek pembaruan saat tab aktif kembali.
+- **Aksesibilitas & dialog:** `alert()`/`confirm()`/`prompt()` native di view
+  Overtime, GA, FirstWork, Kasus Rekrutmen, dan Driver diganti `ConfirmDialog`,
+  toast, atau banner inline (fokus terkelola, Escape menutup). Enam belas tabel
+  mentah mendapat caption `sr-only` dan `scope="col"`; tombol ikon driver
+  diberi `aria-label`.
+- **Konsistensi visual:** temuan `impeccable detect` (border aksen samping,
+  deklarasi font lokal) dibersihkan; deklarasi ulang `.card`/`.btn`/`.badge`
+  di MfaView dan PdfKitView dihapus agar memakai design system global.
+- **Verifikasi:** peta Graphify 3.949 node/6.575 edge dicatat di
+  `docs/internal/UI_AUDIT_20261230.md`; `npm run lint` bersih, **814 tes
+  Vitest lulus** (98 berkas), `npm run build` sukses, staging dan smoke lulus
+  sebelum promosi produksi. Tanpa perubahan API, izin, atau data.
+
+---
+
 ## v2.153.0 — 18 Desember 2026 (Sapuan jaringan Inventaris IT lintas OS)
 
 - **Agen discovery lintas OS:** `scripts/it_discovery_agent.py` berjalan di

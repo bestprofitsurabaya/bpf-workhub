@@ -229,7 +229,8 @@ onMounted(() => { load(); loadMembers(); loadCorridors(); loadCompleted() })
         <div v-else-if="!completedList.length" class="empty">Belum ada appointment selesai.</div>
         <div v-else class="table-wrap">
           <table class="tbl">
-            <thead><tr><th>Nasabah</th><th>Marketing</th><th>Tanggal</th><th>Sesi</th><th>Area</th><th>Driver</th><th>Hasil</th></tr></thead>
+      <caption class="sr-only">Daftar prospek pemasaran</caption>
+            <thead><tr><th scope="col">Nasabah</th><th scope="col">Marketing</th><th scope="col">Tanggal</th><th scope="col">Sesi</th><th scope="col">Area</th><th scope="col">Driver</th><th scope="col">Hasil</th></tr></thead>
             <tbody>
               <tr v-for="a in completedList" :key="a.id">
                 <td><b>{{ a.nasabah_name }}</b><div class="muted" style="font-size:11px;">{{ a.display_id }}</div></td>
@@ -248,7 +249,8 @@ onMounted(() => { load(); loadMembers(); loadCorridors(); loadCompleted() })
       <div v-if="activeTab === 'today'" class="card">
         <div class="table-wrap">
           <table class="tbl">
-            <thead><tr><th>Nasabah</th><th>Marketing</th><th>HP</th><th>Sesi</th><th>Area</th><th>Status</th><th>Hasil</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar prospek pemasaran</caption>
+            <thead><tr><th scope="col">Nasabah</th><th scope="col">Marketing</th><th scope="col">HP</th><th scope="col">Sesi</th><th scope="col">Area</th><th scope="col">Status</th><th scope="col">Hasil</th><th scope="col"></th></tr></thead>
             <tbody>
               <tr v-for="a in list" :key="a.id">
                 <td><b>{{ a.nasabah_name }}</b><div class="muted" style="font-size:11px;">{{ a.display_id }}</div></td>

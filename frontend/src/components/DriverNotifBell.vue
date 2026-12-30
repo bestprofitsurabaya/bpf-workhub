@@ -124,7 +124,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onDocKey))
 .notif-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 90; }
 .notif-panel {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(340px, 88vw); z-index: 91;
-  background: var(--surface); border-left: 1px solid var(--border); display: flex; flex-direction: column;
+  background: var(--surface); box-shadow: -1px 0 0 var(--border); display: flex; flex-direction: column;
   border-radius: 16px 0 0 16px; box-shadow: -6px 0 24px rgba(15, 23, 42, .18); animation: slideIn .25s ease;
 }
 @keyframes slideIn { from { transform: translateX(105%); } to { transform: translateX(0); } }

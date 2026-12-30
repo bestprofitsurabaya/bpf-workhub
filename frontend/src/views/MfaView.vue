@@ -409,13 +409,8 @@ onMounted(async () => {
 }
 .text-input:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .15); }
 
-.btn { border: none; border-radius: 11px; padding: 11px 14px; font-weight: 600; cursor: pointer; font-size: .9rem; }
-.btn-primary { background: #2563eb; color: #fff; }
-.btn-primary:hover:not(:disabled) { background: #1d4ed8; }
-.btn-primary:disabled { opacity: .55; cursor: not-allowed; }
 .btn-block { width: 100%; margin-top: 14px; }
-.btn-ghost { background: #f1f5f9; color: #1e293b; }
-.btn-sm { padding: 5px 10px; font-size: .78rem; }
+.btn-ghost { background: var(--surface-2); color: var(--text); }
 
 .link-btn { background: none; border: none; color: #2563eb; cursor: pointer; font-size: .82rem; padding: 10px 0 0; display: block; }
 .link-btn.danger { color: #b91c1c; }

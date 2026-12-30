@@ -342,12 +342,13 @@ async function loadDeadline() {
         <div v-if="histLoading" class="muted" style="font-size:12px;">⏳ Memuat…</div>
         <div v-else-if="!history.length" class="muted" style="font-size:12px;">Belum ada data overtime.</div>
         <table v-else class="table">
+      <caption class="sr-only">Riwayat pengajuan overtime saya</caption>
           <thead>
             <tr>
-              <th>No.</th>
-              <th>Tanggal</th>
-              <th>Waktu</th>
-              <th>Keterangan</th>
+              <th scope="col">No.</th>
+              <th scope="col">Tanggal</th>
+              <th scope="col">Waktu</th>
+              <th scope="col">Keterangan</th>
             </tr>
           </thead>
           <tbody>

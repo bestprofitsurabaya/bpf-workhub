@@ -444,11 +444,12 @@ onMounted(async () => {
         <div v-else-if="!coverage" class="ag-empty">Belum ada data.</div>
         <div v-else class="ag-table-wrap">
           <table class="ag-table">
+      <caption class="sr-only">Daftar agenda</caption>
             <thead>
               <tr>
-                <th>Cabang</th>
-                <th v-for="w in coverage.weeks" :key="w.start">{{ w.start.slice(8) }}–{{ w.end.slice(8) }}</th>
-                <th>Total</th>
+                <th scope="col">Cabang</th>
+                <th scope="col" v-for="w in coverage.weeks" :key="w.start">{{ w.start.slice(8) }}–{{ w.end.slice(8) }}</th>
+                <th scope="col">Total</th>
               </tr>
             </thead>
             <tbody>
@@ -575,18 +576,17 @@ onMounted(async () => {
 .ag-cell.today .ag-daynum { background: var(--primary, #7c3aed); color: #fff; border-radius: 999px; }
 .ag-cell.sel { outline: 2px solid var(--primary, #7c3aed); }
 .ag-daynum { font-size: 11px; font-weight: 700; width: 22px; height: 22px; display: grid; place-items: center; }
-.ag-pill { display: block; font-size: 10px; line-height: 1.25; padding: 2px 4px; border-radius: 4px; background: var(--bg); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-pill { display: block; font-size: 10px; line-height: 1.25; padding: 2px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-more { font-size: 9px; color: var(--text-3); }
-.ag-pill.cat-rapat, .ag-item.cat-rapat { border-left-color: #2563eb; }
-.ag-pill.cat-libur, .ag-item.cat-libur { border-left-color: #059669; }
-.ag-pill.cat-event, .ag-item.cat-event { border-left-color: #d97706; }
-.ag-pill.cat-pengumuman, .ag-item.cat-pengumuman { border-left-color: #dc2626; }
-.ag-pill { border-left: 3px solid #7c3aed; }
+.ag-pill.cat-rapat, .ag-item.cat-rapat { border-color: #2563eb; }
+.ag-pill.cat-libur, .ag-item.cat-libur { border-color: #059669; }
+.ag-pill.cat-event, .ag-item.cat-event { border-color: #d97706; }
+.ag-pill.cat-pengumuman, .ag-item.cat-pengumuman { border-color: #dc2626; }
 .ag-loading, .ag-empty { padding: 18px; text-align: center; color: var(--text-3); font-size: 12px; }
 .ag-hint { font-size: 10px; color: var(--text-3); margin-top: 8px; }
 .ag-rail { display: grid; gap: 12px; }
 .ag-rail-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.ag-item { border: 1px solid var(--border); border-left: 4px solid #7c3aed; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.ag-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
 .ag-item-top { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; }
 .ag-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 10px; color: var(--text-3); margin: 3px 0; }
 .ag-body { font-size: 11px; color: var(--text-2); white-space: pre-wrap; margin: 4px 0; }

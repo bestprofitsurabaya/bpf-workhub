@@ -361,7 +361,6 @@ h2 { margin: 0 0 12px; font-size: 15px; }
 .b-ok  { background: color-mix(in srgb, var(--success, #16a34a) 12%, transparent); color: var(--success, #15803d); }
 .x { margin-left: auto; background: none; border: 0; cursor: pointer; color: inherit; }
 
-.card { background: var(--surface, #fff); border: 1px solid var(--border, #e2e8f0); border-radius: 14px; padding: 18px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
 .lbl { display: block; font-weight: 600; font-size: 13px; margin-bottom: 8px; }
@@ -392,14 +391,8 @@ h2 { margin: 0 0 12px; font-size: 15px; }
 .inp:focus { outline: 2px solid var(--primary, #2563eb); border-color: transparent; }
 
 .actions { display: flex; align-items: center; gap: 14px; margin-top: 16px; flex-wrap: wrap; font-size: 12.5px; }
-.btn { border: 0; border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; transition: filter .15s; }
-.btn:disabled { opacity: .45; cursor: not-allowed; }
-.btn-primary { background: var(--primary, #2563eb); color: #fff; }
-.btn-primary:not(:disabled):hover { filter: brightness(1.08); }
-.btn-ghost { background: transparent; border: 1px solid var(--border, #cbd5e1); color: var(--text, #0f172a); }
-.btn-ghost:hover { border-color: var(--primary, #2563eb); color: var(--primary, #2563eb); }
-.btn-danger { background: transparent; border: 1px solid var(--danger, #fca5a5); color: var(--danger, #dc2626); }
-.btn-danger:hover { background: color-mix(in srgb, var(--danger, #dc2626) 10%, transparent); }
+.btn-ghost { background: transparent; }
+.btn-ghost:hover { background: var(--surface-2); }
 .btn-xs { padding: 5px 11px; font-size: 12.5px; border-radius: 8px; }
 
 .note { margin-top: 14px; border: 1px dashed var(--border, #cbd5e1); border-radius: 10px; padding: 12px 14px; font-size: 12.5px; line-height: 1.65; background: var(--bg, #f8fafc); color: var(--text-2, #475569); }
@@ -414,7 +407,6 @@ h2 { margin: 0 0 12px; font-size: 15px; }
 .job-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .job-id { display: flex; align-items: center; gap: 8px; font-size: 13.5px; flex-wrap: wrap; }
 .job-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.badge { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
 .b-queued { background: #f1f5f9; color: #475569; }
 .b-run    { background: color-mix(in srgb, #8b5cf6 15%, transparent); color: #6d28d9; }
 .b-done   { background: color-mix(in srgb, #16a34a 14%, transparent); color: #15803d; }

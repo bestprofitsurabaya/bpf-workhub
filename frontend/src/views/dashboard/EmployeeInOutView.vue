@@ -252,8 +252,9 @@ onMounted(() => {
       <div class="card" style="margin-bottom:16px;">
         <div class="table-wrap">
           <table class="tbl">
+      <caption class="sr-only">Catatan in-out karyawan</caption>
             <thead>
-              <tr><th>Nama</th><th>Jabatan/Posisi</th><th>Keluar</th><th>Waktu Keluar</th><th>Kembali</th><th>Waktu Kembali</th><th>Keterangan</th><th>Sumber</th><th style="min-width:150px;">Aksi</th></tr>
+              <tr><th scope="col">Nama</th><th scope="col">Jabatan/Posisi</th><th scope="col">Keluar</th><th scope="col">Waktu Keluar</th><th scope="col">Kembali</th><th scope="col">Waktu Kembali</th><th scope="col">Keterangan</th><th scope="col">Sumber</th><th scope="col" style="min-width:150px;">Aksi</th></tr>
             </thead>
             <tbody>
               <tr v-for="r in list" :key="r.id">

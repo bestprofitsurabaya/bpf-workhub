@@ -11,6 +11,8 @@ import ServiceTab from './ServiceTab.vue'
 import OvertimeDriverTab from './OvertimeDriverTab.vue'
 import HelpCenter from '../../components/HelpCenter.vue'
 import DriverProfileSheet from '../../components/DriverProfileSheet.vue'
+import PwaInstallButton from '../../components/PwaInstallButton.vue'
+import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import OnboardingTour from '../../components/OnboardingTour.vue'
 import FlowGuide from '../../components/FlowGuide.vue'
 import { onboardingSteps } from '../../content/help.js'
@@ -26,6 +28,8 @@ const dark = ref(localStorage.getItem('bpf_dark') === '1')
 const toasts = ref([])
 const helpOpen = ref(false)
 const profileOpen = ref(false)
+const confirmRef = ref(null)
+const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
 const tourOpen = ref(false)
 const tourSteps = ref([])
 const onboardKey = computed(() => `bpf_onboarded:${auth.user?.user_name || ''}`)
@@ -163,7 +167,10 @@ async function retryItem(it) {
 
 async function dropItem(it) {
   const label = QUEUE_LABELS[it.store] || it.store
-  if (!window.confirm(`Hapus data ${label} dari antrean? Data yang belum terkirim akan hilang.`)) return
+  const okDrop = await ask(
+    `Hapus data ${label} dari antrean? Data yang belum terkirim akan hilang.`,
+    { title: 'Hapus data antrean', confirmText: 'Hapus', danger: true })
+  if (!okDrop) return
   await store.dropItem(it.store, it.id)
   toast('🗑️ Data antrean dihapus', 'warning')
 }
@@ -198,7 +205,7 @@ async function doLogout() {
 
 function connectSocket() {
   try {
-    socket = io({ reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 1000, timeout: 10000 })
+    socket = io({ path: '/workhub/socket.io', reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 1000, timeout: 10000 })
     socket.on('connect', () => {
       if (store.driverName) socket.emit('join_driver', { name: store.driverName })
     })
@@ -289,10 +296,11 @@ onBeforeUnmount(() => {
           {{ store.profile?.nopol || '' }} · {{ store.profile?.vehicle_type || '' }} · 👤
         </span>
       </button>
+      <PwaInstallButton />
       <button class="btn-icon" title="Bantuan & glosarium" aria-label="Bantuan" @click="helpOpen = true">❓</button>
       <DriverNotifBell />
-      <button class="btn-icon" :title="dark ? 'Mode terang' : 'Mode gelap'" @click="toggleDark">{{ dark ? '☀️' : '🌙' }}</button>
-      <button class="btn-icon" title="Keluar" @click="doLogout">🚪</button>
+      <button class="btn-icon" :title="dark ? 'Mode terang' : 'Mode gelap'" :aria-label="dark ? 'Mode terang' : 'Mode gelap'" @click="toggleDark">{{ dark ? '☀️' : '🌙' }}</button>
+      <button class="btn-icon" title="Keluar" aria-label="Keluar" @click="doLogout">🚪</button>
     </header>
 
     <!-- Status bar -->
@@ -411,6 +419,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Toasts -->
+    <ConfirmDialog ref="confirmRef" />
     <HelpCenter :open="helpOpen" path="/driver" :role="auth.role" @close="helpOpen = false" @replay-tour="startTour" />
     <OnboardingTour :open="tourOpen" :steps="tourSteps" @close="finishTour" @done="finishTour" />
     <div class="d-toasts">

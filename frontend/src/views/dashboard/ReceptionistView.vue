@@ -441,8 +441,9 @@ onMounted(() => {
         </div>
         <div class="table-wrap" style="margin-top:10px;">
           <table class="tbl">
+      <caption class="sr-only">Daftar pelamar</caption>
             <thead>
-              <tr><th>Cabang</th><th style="text-align:right;">Pelamar</th><th style="text-align:right;">Interview</th><th style="text-align:right;">Training</th><th style="text-align:right;">Lulus</th><th style="text-align:right;">Mundur</th><th style="text-align:right;">Antrean FirstWork</th></tr>
+              <tr><th scope="col">Cabang</th><th scope="col" style="text-align:right;">Pelamar</th><th scope="col" style="text-align:right;">Interview</th><th scope="col" style="text-align:right;">Training</th><th scope="col" style="text-align:right;">Lulus</th><th scope="col" style="text-align:right;">Mundur</th><th scope="col" style="text-align:right;">Antrean FirstWork</th></tr>
             </thead>
             <tbody>
               <tr v-for="b in summaryRows" :key="b.code" class="sum-row"
@@ -467,8 +468,9 @@ onMounted(() => {
       <div class="card">
         <div class="table-wrap">
           <table class="tbl">
+      <caption class="sr-only">Daftar pelamar</caption>
             <thead>
-              <tr><th>Pelamar</th><th v-if="hoView">Cabang</th><th>Posisi</th><th>Upline</th><th>User</th><th>Interview</th><th>Kehadiran</th><th>Status</th><th v-if="canEdit" style="min-width:230px;">Aksi</th></tr>
+              <tr><th scope="col">Pelamar</th><th scope="col" v-if="hoView">Cabang</th><th scope="col">Posisi</th><th scope="col">Upline</th><th scope="col">User</th><th scope="col">Interview</th><th scope="col">Kehadiran</th><th scope="col">Status</th><th scope="col" v-if="canEdit" style="min-width:230px;">Aksi</th></tr>
             </thead>
             <tbody>
               <tr v-for="a in list" :key="`${a.branch_code || ''}-${a.id}`">
@@ -670,7 +672,6 @@ onMounted(() => {
 .ro-note {
   background: var(--surface-2, #f8fafc);
   border: 1px solid var(--border);
-  border-left: 4px solid var(--primary, #7c3aed);
   border-radius: 10px;
   padding: 10px 14px;
   margin-bottom: 14px;

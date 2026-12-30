@@ -57,6 +57,13 @@ describe('service worker (public/sw.js)', () => {
     expect(ev.respondWith).not.toHaveBeenCalled()
   })
 
+  it('TIDAK mengintercept GET /workhub/api/* (prefix produksi)', () => {
+    const { handlers } = loadSW()
+    const ev = fetchEvent('https://bpf.test/workhub/api/water/purchases?type_id=1')
+    handlers.fetch(ev)
+    expect(ev.respondWith).not.toHaveBeenCalled()
+  })
+
   it('TIDAK mengintercept POST ke /api/*', () => {
     const { handlers } = loadSW()
     const ev = { request: { method: 'POST', url: 'https://bpf.test/api/water/purchases', mode: 'same-origin' }, respondWith: vi.fn() }

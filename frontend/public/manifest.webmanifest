@@ -1,17 +1,26 @@
 {
+  "id": "/workhub/app/",
   "name": "BPF WorkHub",
-  "short_name": "BPF WorkHub",
-  "description": "Dashboard manajemen armada & BBM — PT Bestprofit Futures Surabaya",
-  "start_url": "/app/",
-  "scope": "/app/",
+  "short_name": "WorkHub",
+  "description": "Satu platform operasional PT Bestprofit Futures: armada, BBM, kasbon, rekrutmen, dan administrasi.",
+  "start_url": "/workhub/app/",
+  "scope": "/workhub/app/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#0f172a",
-  "theme_color": "#1a237e",
+  "theme_color": "#1d4ed8",
   "lang": "id-ID",
+  "dir": "ltr",
   "orientation": "any",
+  "categories": ["business", "productivity"],
   "icons": [
-    { "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/static/icon-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/workhub/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/workhub/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/workhub/static/icon-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Driver", "short_name": "Driver", "url": "/workhub/app/driver", "icons": [{ "src": "/workhub/static/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Agenda", "short_name": "Agenda", "url": "/workhub/app/agenda", "icons": [{ "src": "/workhub/static/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Profil Saya", "short_name": "Profil", "url": "/workhub/app/profile", "icons": [{ "src": "/workhub/static/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }

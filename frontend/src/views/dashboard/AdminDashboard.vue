@@ -766,12 +766,13 @@ watch(queueTab, (tab) => {
         <div v-else-if="overviewLoading && !overview" class="empty" style="padding:14px;">⏳ Menghubungi cabang…</div>
         <div v-else-if="overview?.branches?.length" class="table-wrap" style="margin-top:10px;">
           <table class="tbl ov-tbl">
+      <caption class="sr-only">Data dashboard admin</caption>
             <thead>
               <tr>
-                <th>Cabang</th>
-                <th v-for="sig in OVERVIEW_SIGNALS" :key="sig.key" :title="sig.title">{{ sig.label }}</th>
-                <th>Status DB</th>
-                <th></th>
+                <th scope="col">Cabang</th>
+                <th scope="col" v-for="sig in OVERVIEW_SIGNALS" :key="sig.key" :title="sig.title">{{ sig.label }}</th>
+                <th scope="col">Status DB</th>
+                <th scope="col"></th>
               </tr>
             </thead>
             <tbody>
@@ -947,7 +948,8 @@ watch(queueTab, (tab) => {
 
       <div v-else-if="monthly" class="table-wrap" style="margin-top:10px;max-height:46vh;overflow:auto;">
         <table class="tbl">
-          <thead><tr><th>Cabang</th><th>BBM</th><th>Kasbon</th><th>Air</th><th>CV</th><th>FirstWork</th></tr></thead>
+      <caption class="sr-only">Data dashboard admin</caption>
+          <thead><tr><th scope="col">Cabang</th><th scope="col">BBM</th><th scope="col">Kasbon</th><th scope="col">Air</th><th scope="col">CV</th><th scope="col">FirstWork</th></tr></thead>
           <tbody>
             <tr v-for="b in monthly.branches" :key="b.code" :class="{ 'ov-row-att': b.status !== 'ok' }">
               <td><b>{{ b.code }}</b><div class="muted" style="font-size:10px;">{{ b.name }}</div></td>
@@ -1136,7 +1138,8 @@ watch(queueTab, (tab) => {
               🟢 Ada kandidat yang cocok (liter &amp; nominal) — periksa dan tautkan.
             </div>
             <table class="table" style="margin-top:8px;font-size:12px;" v-if="(subsidy.candidates || []).length">
-              <thead><tr><th>Waktu SPBU</th><th>Nopol</th><th>Volume</th><th>Nominal</th><th>SPBU</th><th>Verifikasi</th><th></th></tr></thead>
+      <caption class="sr-only">Data dashboard admin</caption>
+              <thead><tr><th scope="col">Waktu SPBU</th><th scope="col">Nopol</th><th scope="col">Volume</th><th scope="col">Nominal</th><th scope="col">SPBU</th><th scope="col">Verifikasi</th><th scope="col"></th></tr></thead>
               <tbody>
                 <tr v-for="c in subsidy.candidates" :key="c.id" :style="c.id === subsidy.linked?.id ? 'background:#05966914;' : ''">
                   <td>{{ c.transaction_date }}</td>
@@ -1225,7 +1228,8 @@ watch(queueTab, (tab) => {
       </div>
       <div v-else class="table-wrap">
         <table class="tbl">
-          <thead><tr><th>BA</th><th>Periode</th><th>Klaim</th><th>Root Hash</th><th>Oleh</th><th>Waktu</th><th></th></tr></thead>
+      <caption class="sr-only">Data dashboard admin</caption>
+          <thead><tr><th scope="col">BA</th><th scope="col">Periode</th><th scope="col">Klaim</th><th scope="col">Root Hash</th><th scope="col">Oleh</th><th scope="col">Waktu</th><th scope="col"></th></tr></thead>
           <tbody>
             <tr v-for="a in attestList" :key="a.id">
               <td><b>#{{ a.id }}</b></td>
@@ -1264,8 +1268,7 @@ watch(queueTab, (tab) => {
   display: grid; grid-template-columns: auto 1fr;
   grid-template-areas: "ico count" "label label" "hint hint";
   gap: 2px 10px; text-align: left;
-  background: var(--surface); border: 1px solid var(--border);
-  border-left: 4px solid var(--accent); border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
   padding: 12px 14px; color: var(--text);
   box-shadow: var(--shadow); font-family: inherit;
   transition: transform .15s, border-color .15s;
@@ -1275,12 +1278,11 @@ watch(queueTab, (tab) => {
 .action-count { grid-area: count; justify-self: end; font-size: 24px; font-weight: 800; line-height: 1; color: var(--accent); }
 .action-label { grid-area: label; font-weight: 700; font-size: 12.5px; }
 .action-hint { grid-area: hint; font-size: 10.5px; color: var(--text-3); }
-.action-clear { display: flex; flex-direction: column; gap: 3px; border-left: 4px solid var(--success); margin-bottom: 18px; }
+.action-clear { display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 18px; }
 /* Fase 1 UI/UX — kartu tugas administrasi (bukan antrean berangka). */
 .task-card {
   display: flex; align-items: center; gap: 10px; text-align: left;
-  background: var(--surface); border: 1px solid var(--border);
-  border-left: 4px solid var(--primary); border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
   padding: 12px 14px; color: var(--text); font-family: inherit;
   box-shadow: var(--shadow); transition: transform .15s, border-color .15s;
 }
@@ -1317,12 +1319,12 @@ watch(queueTab, (tab) => {
 .vc-head { display: flex; gap: 6px; align-items: center; font-weight: 700; font-size: 12px; }
 .vc-dot { font-size: 13px; }
 .vc-detail { font-size: 10.5px; color: var(--text-3); margin-top: 2px; word-break: break-all; }
-.vc-ok { border-left: 3px solid var(--success, #059669); }
-.vc-warn { border-left: 3px solid #d97706; }
-.vc-bad { border-left: 3px solid #dc2626; }
-.vc-wait { border-left: 3px solid var(--border); }
-.vc-none { border-left: 3px solid var(--border); }
-.vc-na { border-left: 3px solid var(--border); opacity: .7; }
+.vc-ok { border-color: var(--success, #059669); }
+.vc-warn { border-color: #d97706; }
+.vc-bad { border-color: #dc2626; }
+.vc-wait { border-color: var(--border); }
+.vc-none { border-color: var(--border); }
+.vc-na { border-color: var(--border); opacity: .7; }
 .photo-zoom-overlay {
   position: fixed; inset: 0; z-index: 60;
   background: rgba(2, 6, 23, .82); display: flex; flex-direction: column;

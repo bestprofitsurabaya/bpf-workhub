@@ -213,7 +213,7 @@ async function doApprove(tx) {
   } catch (e) {
     // v2.36.0: ACC berjenjang — klaim masih menunggu ACC Chief Driver.
     if (e.status === 409 && e.data && e.data.code === 'SUPERVISOR_APPROVAL_REQUIRED') {
-      alert('⏳ Menunggu ACC atasan (' + (e.data.pending_at || 'Chief Driver') + '). Proses dulu lewat menu ACC Atasan.')
+      emitToast('Menunggu ACC atasan (' + (e.data.pending_at || 'Chief Driver') + '). Proses dulu lewat menu ACC Atasan.', 'warning')
       return false // ACC 409: klaim belum disetujui — modal detail tetap terbuka
     } else { throw e }
   } finally {
@@ -303,7 +303,8 @@ watch(
         <div class="card card-pad grow">
           <h3 style="margin-top:0;">🕐 Antrean Klaim BBM</h3>
           <table class="table">
-            <thead><tr><th>Nomor</th><th>Driver</th><th>Nopol</th><th>Nominal</th><th>Anomali</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar klaim dan verifikasi</caption>
+            <thead><tr><th scope="col">Nomor</th><th scope="col">Driver</th><th scope="col">Nopol</th><th scope="col">Nominal</th><th scope="col">Anomali</th><th scope="col"></th></tr></thead>
             <tbody>
               <tr v-for="t in queue" :key="t.id">
                 <td>{{ t.display_id }}</td>
@@ -385,7 +386,8 @@ watch(
           <button class="btn btn-sm btn-danger" :disabled="busy || !svcSelected.length" @click="bulkServiceReview('REJECTED')">✕ Tolak ({{ svcSelected.length }})</button>
         </div>
         <table class="table" style="margin-top:8px;">
-          <thead><tr><th></th><th>No. Form</th><th>Driver</th><th>Nopol</th><th>KM</th><th>Status</th><th>Tanggal</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar klaim dan verifikasi</caption>
+          <thead><tr><th scope="col"></th><th scope="col">No. Form</th><th scope="col">Driver</th><th scope="col">Nopol</th><th scope="col">KM</th><th scope="col">Status</th><th scope="col">Tanggal</th><th scope="col"></th></tr></thead>
           <tbody>
             <tr v-for="r in serviceReports" :key="r.id">
               <td><input type="checkbox" :disabled="r.status !== 'SUBMITTED'" :checked="svcSelected.includes(r.id)" @change="toggleService(r.id)" :title="r.status === 'SUBMITTED' ? 'Pilih untuk aksi bulk' : 'Sudah diproses'"></td>

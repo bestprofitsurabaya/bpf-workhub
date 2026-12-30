@@ -416,7 +416,6 @@ async function check() {
   min-height: 100vh;
   background: var(--rp-bg);
   color: var(--rp-ink-2);
-  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
   font-size: 16px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
@@ -590,8 +589,8 @@ async function check() {
   margin: 12px 0 0;
   padding: 10px 14px;
   background: var(--rp-accent-soft);
-  border-left: 3px solid var(--rp-accent);
-  border-radius: 0 4px 4px 0;
+  border: 1px solid var(--rp-accent);
+  border-radius: 8px;
   color: var(--rp-ink);
   font-size: 0.88rem;
   font-weight: 500;
@@ -607,8 +606,7 @@ async function check() {
   padding: 13px 16px;
   background: #f2f6fc;
   border: 1px solid #cfdcee;
-  border-left: 3px solid var(--rp-focus);
-  border-radius: 0 6px 6px 0;
+  border-radius: 8px;
 }
 .rp-history .rp-icon {
   margin-top: 3px;

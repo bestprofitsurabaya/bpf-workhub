@@ -200,8 +200,8 @@ onMounted(loadData)
 </template>
 
 <style scoped>
-.kasbon-intro { background: var(--bg-2, #f8fafc); border: 1px solid var(--border); border-left: 4px solid var(--primary, #2563eb); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 11px; line-height: 1.45; display: flex; flex-direction: column; gap: 2px; }
-.lpj-card { background: var(--bg-2, #fef3c7); padding: 10px; border-radius: 8px; margin-bottom: 6px; border-left: 4px solid var(--warning); font-size: 12px; }
+.kasbon-intro { background: var(--bg-2, #f8fafc); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 11px; line-height: 1.45; display: flex; flex-direction: column; gap: 2px; }
+.lpj-card { background: var(--bg-2, #fef3c7); padding: 10px; border-radius: 8px; margin-bottom: 6px; border: 1px solid var(--warning); font-size: 12px; }
 .hist-card { background: var(--surface); border: 1px solid var(--border); padding: 10px; border-radius: 8px; margin-bottom: 6px; font-size: 12px; }
 .bar { background: var(--border, #e2e8f0); border-radius: 4px; height: 6px; overflow: hidden; }
 .bar-fill { height: 100%; border-radius: 4px; transition: width .5s; }

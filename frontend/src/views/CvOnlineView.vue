@@ -311,7 +311,8 @@ onMounted(() => {
       </p>
       <div class="cv-table-wrap">
         <table class="cv-table">
-          <thead><tr><th>Cabang</th><th>Link</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar registrasi CV Online</caption>
+          <thead><tr><th scope="col">Cabang</th><th scope="col">Link</th><th scope="col"></th></tr></thead>
           <tbody>
             <tr v-for="b in branchForms" :key="b.branch_code">
               <td><b>{{ b.branch_code }}</b><div class="cv-sub">{{ b.branch_name }}</div></td>
@@ -363,17 +364,18 @@ onMounted(() => {
       </div>
       <div v-else class="cv-table-wrap">
         <table class="cv-table">
+      <caption class="sr-only">Daftar registrasi CV Online</caption>
           <thead>
             <tr>
-              <th>Pelamar</th>
-              <th>User</th>
-              <th>Domisili</th>
-              <th>No. HP</th>
-              <th>Pendidikan</th>
-              <th>Pengalaman</th>
-              <th>Waktu Kirim</th>
-              <th>Status</th>
-              <th></th>
+              <th scope="col">Pelamar</th>
+              <th scope="col">User</th>
+              <th scope="col">Domisili</th>
+              <th scope="col">No. HP</th>
+              <th scope="col">Pendidikan</th>
+              <th scope="col">Pengalaman</th>
+              <th scope="col">Waktu Kirim</th>
+              <th scope="col">Status</th>
+              <th scope="col"></th>
             </tr>
           </thead>
           <tbody>

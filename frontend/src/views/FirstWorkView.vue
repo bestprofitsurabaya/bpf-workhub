@@ -5,6 +5,7 @@ import { api } from '../api'
 import { useAuthStore } from '../stores/auth'
 import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 // Saat dipakai sebagai tab hub, header beserta tombol aksinya disembunyikan.
 defineProps({ embedded: { type: Boolean, default: false } })
@@ -22,6 +23,8 @@ const loading = ref(true)
 const busy = ref(false)
 const err = ref('')
 const msg = ref('')
+const confirmRef = ref(null)
+const ask = (message, opts) => confirmRef.value?.open(message, opts) ?? Promise.resolve(false)
 
 const rows = ref([])
 const stats = ref({})
@@ -196,7 +199,10 @@ async function runBulk(action) {
   }
   const label = action === 'verify' ? 'verifikasi'
     : action === 'reject' ? 'tolak' : 'buka verifikasi'
-  if (!window.confirm(`Yakin ${label} ${bulkIds.value.length} pendaftar? Tiap baris tercatat di riwayat.`)) return
+  const okBulk = await ask(
+    `Yakin ${label} ${bulkIds.value.length} pendaftar? Tiap baris tercatat di riwayat.`,
+    { title: 'Konfirmasi tindakan massal', confirmText: 'Lanjutkan', danger: action === 'reject' })
+  if (!okBulk) return
   bulkBusy.value = true
   err.value = ''
   try {
@@ -304,9 +310,10 @@ async function doDelete(row) {
   const warning = row.status === 'verified'
     ? 'Data ini SUDAH TERVERIFIKASI (arsip resmi).'
     : 'Data ini belum final.'
-  if (!window.confirm(
-    `Hapus permanen ${label}?\n\n${warning}\nFile KTP ikut dihapus dan tindakan ini tercatat di log. Tidak bisa dibatalkan.`
-  )) return
+  const okDelete = await ask(
+    `Hapus permanen ${label}?\n\n${warning}\nFile KTP ikut dihapus dan tindakan ini tercatat di log. Tidak bisa dibatalkan.`,
+    { title: 'Hapus permanen data FirstWork', confirmText: 'Hapus permanen', danger: true })
+  if (!okDelete) return
   busy.value = true
   err.value = ''
   try {
@@ -725,11 +732,12 @@ onMounted(() => {
         </p>
         <div class="fw-table-wrap">
           <table class="fw-table">
+      <caption class="sr-only">Daftar pendaftaran FirstWork</caption>
             <thead>
               <tr>
-                <th>Cabang</th><th>FP berikutnya</th><th>BPF berikutnya</th>
-                <th v-if="isAdmin">Set angka awal</th>
-                <th v-if="isAdmin"></th>
+                <th scope="col">Cabang</th><th scope="col">FP berikutnya</th><th scope="col">BPF berikutnya</th>
+                <th scope="col" v-if="isAdmin">Set angka awal</th>
+                <th scope="col" v-if="isAdmin"></th>
               </tr>
             </thead>
             <tbody>
@@ -825,18 +833,19 @@ onMounted(() => {
       </div>
       <div v-else class="fw-table-wrap">
         <table class="fw-table">
+      <caption class="sr-only">Daftar pendaftaran FirstWork</caption>
           <thead>
             <tr>
-              <th v-if="canVerify" class="fw-check"></th>
-              <th>Pendaftar</th>
-              <th>ID Fingerprint</th>
-              <th>ID BPF</th>
-              <th>Pendidikan</th>
-              <th>Demografi</th>
-              <th>Referensi</th>
-              <th>Waktu Kirim</th>
-              <th>Status</th>
-              <th></th>
+              <th scope="col" v-if="canVerify" class="fw-check"></th>
+              <th scope="col">Pendaftar</th>
+              <th scope="col">ID Fingerprint</th>
+              <th scope="col">ID BPF</th>
+              <th scope="col">Pendidikan</th>
+              <th scope="col">Demografi</th>
+              <th scope="col">Referensi</th>
+              <th scope="col">Waktu Kirim</th>
+              <th scope="col">Status</th>
+              <th scope="col"></th>
             </tr>
           </thead>
           <tbody>
@@ -895,7 +904,8 @@ onMounted(() => {
       </p>
       <div class="fw-table-wrap">
         <table class="fw-table">
-          <thead><tr><th>Cabang</th><th>Link</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar pendaftaran FirstWork</caption>
+          <thead><tr><th scope="col">Cabang</th><th scope="col">Link</th><th scope="col"></th></tr></thead>
           <tbody>
             <tr v-for="b in branchForms" :key="b.branch_code">
               <td><b>{{ b.branch_code }}</b><div class="fw-sub">{{ b.branch_name }}</div></td>
@@ -928,8 +938,9 @@ onMounted(() => {
 
       <div class="fw-table-wrap">
         <table class="fw-table">
+      <caption class="sr-only">Daftar pendaftaran FirstWork</caption>
           <thead>
-            <tr><th>Nama</th><th>Terkait Akun</th><th>Pengisian</th><th>Status</th><th></th></tr>
+            <tr><th scope="col">Nama</th><th scope="col">Terkait Akun</th><th scope="col">Pengisian</th><th scope="col">Status</th><th scope="col"></th></tr>
           </thead>
           <tbody>
             <tr v-for="ref in adminRefs" :key="ref.id">
@@ -1051,6 +1062,7 @@ onMounted(() => {
         </div>
       </div>
     </Modal>
+    <ConfirmDialog ref="confirmRef" />
   </div>
 </template>
 

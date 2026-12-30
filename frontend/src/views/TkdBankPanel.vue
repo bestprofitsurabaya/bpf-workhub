@@ -360,10 +360,11 @@ onMounted(load)
       <div v-else-if="!rows.length" class="tkb-empty">Belum ada soal untuk filter ini.</div>
       <div v-else class="tkb-table-wrap">
         <table class="tkb-table">
+      <caption class="sr-only">Daftar soal TKD</caption>
           <thead>
             <tr>
-              <th>Kode</th><th>Kategori</th><th>Tipe</th><th>Pertanyaan</th>
-              <th>Tier</th><th>Poin</th><th>Status</th><th>Aksi</th>
+              <th scope="col">Kode</th><th scope="col">Kategori</th><th scope="col">Tipe</th><th scope="col">Pertanyaan</th>
+              <th scope="col">Tier</th><th scope="col">Poin</th><th scope="col">Status</th><th scope="col">Aksi</th>
             </tr>
           </thead>
           <tbody>
@@ -579,7 +580,6 @@ onMounted(load)
 .tkb-preview-prompt { font-size: 13px; font-weight: 600; }
 .tkb-preview-options { margin: 8px 0; padding-left: 20px; font-size: 12px; }
 .tkb-staff-key {
-  margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border);
-  border-left: 3px solid var(--primary); border-radius: 8px; font-size: 12px;
+  margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--primary-soft); font-size: 12px;
 }
 </style>

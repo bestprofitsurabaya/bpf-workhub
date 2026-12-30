@@ -9,6 +9,8 @@ import LoadingState from '../../components/LoadingState.vue'
 const tab = ref('driver') // 'driver' | 'ob'
 const loading = ref(true)
 const err = ref('')
+const notice = ref({ text: '', type: 'error' })
+function setNotice(text, type = 'error') { notice.value = { text: String(text || ''), type } }
 const stats = ref(null)
 
 // Filter Driver
@@ -168,7 +170,7 @@ async function fiReplaceSave() {
       const u = fiUsers.value.find(x => x.nama === fiDetail.value.nama)
       fiDetail.value = u || null
     }
-  } catch (e) { alert('❌ ' + e.message) } finally { fiSaving.value = false }
+  } catch (e) { setNotice(e.message) } finally { fiSaving.value = false }
 }
 
 async function fiCopyNotice() {
@@ -176,7 +178,7 @@ async function fiCopyNotice() {
     await navigator.clipboard.writeText(fiNoticeWA(fiDetail.value))
     fiCopied.value = true
     setTimeout(() => { fiCopied.value = false }, 2000)
-  } catch { alert('Gagal menyalin — salin manual dari kotak teks.') }
+  } catch { setNotice('Gagal menyalin — salin manual dari kotak teks.') }
 }
 
 async function loadStats() {
@@ -252,7 +254,7 @@ async function saveConfigDriver() {
   try {
     await api('/api/overtime/config', { method: 'PATCH', body: { sheet_url: cfgUrl.value, modul: 'driver' } })
     showConfig.value = false
-  } catch (e) { alert('❌ ' + e.message) } finally { cfgSaving.value = false }
+  } catch (e) { setNotice(e.message) } finally { cfgSaving.value = false }
 }
 
 async function saveConfigOb() {
@@ -260,22 +262,22 @@ async function saveConfigOb() {
   try {
     await api('/api/overtime/config', { method: 'PATCH', body: { sheet_url: cfgObUrl.value, modul: 'ob' } })
     showConfig.value = false
-  } catch (e) { alert('❌ ' + e.message) } finally { cfgSaving.value = false }
+  } catch (e) { setNotice(e.message) } finally { cfgSaving.value = false }
 }
 
 // v2.40.0 — simpan batas waktu submit overtime
 async function saveConfigDeadline() {
   const h = parseInt(deadlineHoursDraft.value, 10)
   if (!Number.isFinite(h) || h < 1 || h > 168) {
-    alert('❌ Batas waktu harus angka 1–168 jam')
+    setNotice('Batas waktu harus angka 1–168 jam')
     return
   }
   deadlineSaving.value = true
   try {
     const r = await api('/api/overtime/config', { method: 'PATCH', body: { submit_deadline_hours: h } })
     deadlineHours.value = h
-    alert('✅ ' + (r.msg || 'Batas waktu disimpan'))
-  } catch (e) { alert('❌ ' + e.message) } finally { deadlineSaving.value = false }
+    setNotice(r.msg || 'Batas waktu disimpan', 'success')
+  } catch (e) { setNotice(e.message) } finally { deadlineSaving.value = false }
 }
 
 // v2.40.0 — jumlah baris terlambat-submit (per tab)
@@ -401,7 +403,7 @@ async function saveEdit() {
     await api(`/api/overtime/${editModul.value}/${editing.value.id}`, { method: 'PATCH', body })
     editing.value = null
     await loadTab()
-  } catch (e) { alert('❌ ' + e.message) } finally { savingEdit.value = false }
+  } catch (e) { setNotice(e.message) } finally { savingEdit.value = false }
 }
 
 function askDelete(r, modul) {
@@ -415,7 +417,7 @@ async function doDelete() {
     await api(`/api/overtime/${modul}/${id}`, { method: 'DELETE' })
     confirmDel.value = null
     await Promise.all([loadTab(), loadStats()])
-  } catch (e) { alert('❌ ' + e.message) }
+  } catch (e) { setNotice(e.message) }
 }
 
 onMounted(() => {
@@ -435,7 +437,11 @@ watch(tab, loadTab)
     </PageHeader>
 
     <div v-if="refreshMsg" class="alert alert-success">✅ Refresh selesai: {{ refreshMsg }}</div>
-    <div v-if="err" class="alert alert-error">{{ err }}</div>
+    <div v-if="err" class="alert alert-error" role="alert">{{ err }}</div>
+    <div v-if="notice.text" class="alert" :class="notice.type === 'success' ? 'alert-success' : 'alert-error'" role="status">
+      {{ notice.text }}
+      <button class="btn btn-sm" type="button" style="margin-left:8px;" @click="notice.text = ''">Tutup</button>
+    </div>
 
     <!-- v2.43.0 — strip ringkasan foto duplikat -->
     <div v-if="fiTotal > 0" class="alert" style="border:1px solid #f59e0b;background:rgba(245,158,11,0.08);display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -478,7 +484,8 @@ watch(tab, loadTab)
           <div class="muted" style="font-size:12px;margin:8px 0;">{{ dList.length }} catatan ditampilkan</div>
           <div class="table-wrap">
             <table class="tbl tbl-stick">
-              <thead><tr><th>Tanggal</th><th>Nama</th><th>No. Kendaraan</th><th>Waktu</th><th>Keterangan</th><th>Broker / Manager</th><th>Sumber</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar pengajuan overtime</caption>
+              <thead><tr><th scope="col">Tanggal</th><th scope="col">Nama</th><th scope="col">No. Kendaraan</th><th scope="col">Waktu</th><th scope="col">Keterangan</th><th scope="col">Broker / Manager</th><th scope="col">Sumber</th><th scope="col"></th></tr></thead>
               <tbody>
                 <tr v-for="r in dPageRows" :key="r.id" :data-id="r.id" :style="lateRowStyle(r)">
                   <td>
@@ -550,7 +557,8 @@ watch(tab, loadTab)
           <div class="muted" style="font-size:12px;margin:8px 0;">{{ oList.length }} catatan ditampilkan</div>
           <div class="table-wrap">
             <table class="tbl tbl-stick">
-              <thead><tr><th>No.</th><th>Tanggal</th><th>Nama</th><th>Posisi</th><th>Waktu</th><th>Keterangan</th><th>Sumber</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar pengajuan overtime</caption>
+              <thead><tr><th scope="col">No.</th><th scope="col">Tanggal</th><th scope="col">Nama</th><th scope="col">Posisi</th><th scope="col">Waktu</th><th scope="col">Keterangan</th><th scope="col">Sumber</th><th scope="col"></th></tr></thead>
               <tbody>
                 <tr v-for="r in oPageRows" :key="r.id" :style="lateRowStyle(r)">
                   <td class="muted">{{ r.display_id }}
@@ -767,7 +775,8 @@ watch(tab, loadTab)
       <div v-else-if="!fiUsers.length" class="empty">✅ Tidak ada baris dengan foto duplikat.</div>
       <div v-else class="table-wrap" style="max-height:380px;overflow:auto;">
         <table class="tbl">
-          <thead><tr><th>User</th><th>Posisi</th><th>Jumlah OT</th><th>Periode</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar pengajuan overtime</caption>
+          <thead><tr><th scope="col">User</th><th scope="col">Posisi</th><th scope="col">Jumlah OT</th><th scope="col">Periode</th><th scope="col"></th></tr></thead>
           <tbody>
             <tr v-for="u in fiUsers" :key="u.nama">
               <td><b>{{ u.nama }}</b></td>
@@ -793,7 +802,8 @@ watch(tab, loadTab)
       </p>
       <div class="table-wrap" style="max-height:300px;overflow:auto;margin-top:8px;">
         <table class="tbl">
-          <thead><tr><th>No.</th><th>Tanggal</th><th>Waktu</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar pengajuan overtime</caption>
+          <thead><tr><th scope="col">No.</th><th scope="col">Tanggal</th><th scope="col">Waktu</th><th scope="col"></th></tr></thead>
           <tbody>
             <tr v-for="r in fiDetail.records" :key="r.id">
               <td class="muted">{{ r.display_id }}</td>

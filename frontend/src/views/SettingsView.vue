@@ -1298,7 +1298,8 @@ watch(() => props.scope, () => loadScopeData())
         </template>
         <div class="table-wrap">
           <table class="tbl">
-            <thead><tr><th>Nama Driver</th><th>Nopol</th><th>Tipe</th><th>BBM</th><th>Akun</th><th>Status</th></tr></thead>
+      <caption class="sr-only">Daftar pengaturan</caption>
+            <thead><tr><th scope="col">Nama Driver</th><th scope="col">Nopol</th><th scope="col">Tipe</th><th scope="col">BBM</th><th scope="col">Akun</th><th scope="col">Status</th></tr></thead>
             <tbody>
               <tr v-for="d in drivers" :key="d.name">
                 <td><b>{{ d.display_name || d.name }}</b><div class="muted" style="font-size:11px;">{{ d.name }}</div></td>
@@ -1317,7 +1318,8 @@ watch(() => props.scope, () => loadScopeData())
         <SectionCard icon="car" title="Kendaraan">
           <div class="table-wrap">
             <table class="tbl">
-              <thead><tr><th>Nopol</th><th>Tipe</th><th>Merk</th><th>KM Awal</th><th>Status</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar pengaturan</caption>
+              <thead><tr><th scope="col">Nopol</th><th scope="col">Tipe</th><th scope="col">Merk</th><th scope="col">KM Awal</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
               <tbody>
                 <tr v-for="v in vehicles" :key="v.id || v.nopol">
                   <td><b>{{ v.nopol || '—' }}</b></td><td>{{ v.vehicle_type }}</td><td>{{ v.brand }}</td>
@@ -1337,7 +1339,8 @@ watch(() => props.scope, () => loadScopeData())
         <SectionCard icon="fuel" title="Tipe BBM">
           <div class="table-wrap">
             <table class="tbl">
-              <thead><tr><th>Nama</th><th>Harga/L</th><th>Status</th></tr></thead>
+      <caption class="sr-only">Daftar pengaturan</caption>
+              <thead><tr><th scope="col">Nama</th><th scope="col">Harga/L</th><th scope="col">Status</th></tr></thead>
               <tbody>
                 <tr v-for="b in bbms" :key="b.id || b.name">
                   <td><b>{{ b.name }}</b></td><td>{{ 'Rp ' + Number(b.price_per_liter || 0).toLocaleString('id-ID') }}</td>
@@ -1359,7 +1362,8 @@ watch(() => props.scope, () => loadScopeData())
       <h4 style="margin:10px 0 6px;">🆕 Akun dibuat ({{ bulkResult.created.length }})</h4>
       <div v-if="bulkResult.created.length" class="table-wrap">
         <table class="tbl">
-          <thead><tr><th>Username</th><th>Role</th><th>Tim</th></tr></thead>
+      <caption class="sr-only">Daftar pengaturan</caption>
+          <thead><tr><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Tim</th></tr></thead>
           <tbody>
             <tr v-for="c in bulkResult.created" :key="c.username">
               <td><b>{{ c.username }}</b></td><td>{{ c.role }}</td><td>{{ c.team || '—' }}</td>

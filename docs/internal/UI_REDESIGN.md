@@ -323,3 +323,23 @@ per batch; audit ini tidak mengubah API, izin, atau data.
   tetap menjadi pekerjaan Batch 4–5.
 - **Batch berikutnya:** pipeline rekrutmen (batch 4), lalu HR/keuangan/status
   (batch 5), dengan persetujuan per batch.
+
+## 14. Upgrade UI + PWA (30 Desember 2026)
+
+- **Rilis:** v2.154.0. Audit ulang dengan Graphify (3.949 node/6.575 edge),
+  `impeccable detect`, dan penelusuran manual; rincian di
+  [`UI_AUDIT_20261230.md`](UI_AUDIT_20261230.md).
+- **PWA:** manifest diberi `id`, `display_override`, `shortcuts` (Driver,
+  Agenda, Profil), prefix `/workhub/app/`, ikon lengkap; halaman
+  `offline.html` masuk cache shell; tombol **Pasang aplikasi** di topbar dan
+  header driver (prompt Android/Chromium + petunjuk Safari iOS); service
+  worker menolak cache untuk `/api/` maupun `/workhub/api/`, memakai
+  `updateViaCache: 'none'`, dan mengecek pembaruan saat tab kembali aktif.
+- **Dialog & tabel:** seluruh `window.alert/confirm/prompt` di view diganti
+  `ConfirmDialog`, toast, atau banner inline; 16 tabel mendapat caption
+  sr-only dan `scope="col"`.
+- **Konsistensi visual:** temuan border aksen samping `impeccable detect`
+  dihapus/diganti border penuh atau latar; deklarasi lokal `.card/.btn/.badge`
+  di MfaView/PdfKitView dibersihkan.
+- **Verifikasi:** lint bersih, **814 tes Vitest lulus** (98 berkas), build
+  sukses, staging smoke lulus; promosi produksi v2.154.0 dengan tag rollback.

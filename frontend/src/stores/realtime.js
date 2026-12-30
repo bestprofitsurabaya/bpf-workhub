@@ -24,7 +24,7 @@ export const useRealtimeStore = defineStore('realtime', {
     connect(role) {
       if (socket) return
       try {
-        socket = io({ reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 1000, timeout: 10000 })
+        socket = io({ path: '/workhub/socket.io', reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 1000, timeout: 10000 })
         socket.on('connect', () => {
           this.connected = true
           this.joinRooms(role)

@@ -39,9 +39,18 @@ app.config.errorHandler = (err, instance, info) => {
 
 app.mount('#app')
 
-// PWA: daftarkan service worker khusus SPA (scope /app/) saat produksi
+// PWA: daftarkan service worker khusus SPA (scope /workhub/app/) saat produksi.
+// updateViaCache none memastikan perubahan SW cepat terdeteksi setelah rilis.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(() => {})
+    navigator.serviceWorker
+      .register('/app/sw.js', { scope: '/app/', updateViaCache: 'none' })
+      .then((reg) => {
+        // Cek pembaruan saat pengguna kembali ke tab agar PWA tidak basi.
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') reg.update().catch(() => {})
+        })
+      })
+      .catch(() => {})
   })
 }

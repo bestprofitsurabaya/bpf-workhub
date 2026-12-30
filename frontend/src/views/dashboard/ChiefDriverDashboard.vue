@@ -321,7 +321,8 @@ onMounted(load)
         <h3>📊 Ringkasan per Marketing Anggota</h3>
         <div class="table-wrap">
           <table class="tbl">
-            <thead><tr><th>Anggota</th><th>Total</th><th>⏳</th><th>🚗</th><th>✅</th><th>✕</th><th>😊 Ditemui</th><th>🤝 Prospek</th><th>❌ Gagal</th><th>🌅 Sesi 1</th><th>🌆 Sesi 2</th></tr></thead>
+      <caption class="sr-only">Daftar penugasan kendaraan</caption>
+            <thead><tr><th scope="col">Anggota</th><th scope="col">Total</th><th scope="col">⏳</th><th scope="col">🚗</th><th scope="col">✅</th><th scope="col">✕</th><th scope="col">😊 Ditemui</th><th scope="col">🤝 Prospek</th><th scope="col">❌ Gagal</th><th scope="col">🌅 Sesi 1</th><th scope="col">🌆 Sesi 2</th></tr></thead>
             <tbody>
               <tr v-for="m in memberSummary" :key="m.marketing_member"
                   :class="member === m.marketing_member ? 'row-active' : ''"
@@ -353,7 +354,8 @@ onMounted(load)
         </div>
         <div class="table-wrap">
           <table class="tbl">
-            <thead><tr><th>Nasabah</th><th>Sesi</th><th>Area</th><th>Marketing</th><th>Tugaskan ke</th><th></th></tr></thead>
+      <caption class="sr-only">Daftar penugasan kendaraan</caption>
+            <thead><tr><th scope="col">Nasabah</th><th scope="col">Sesi</th><th scope="col">Area</th><th scope="col">Marketing</th><th scope="col">Tugaskan ke</th><th scope="col"></th></tr></thead>
             <tbody>
               <tr v-for="a in scheduledRows" :key="a.id">
                 <td><b>{{ a.nasabah_name }}</b><div class="muted" style="font-size:11px;">{{ a.alamat }}</div></td>
@@ -391,7 +393,8 @@ onMounted(load)
           <div class="role-chip" style="background:#7c3aed;margin-bottom:6px;">{{ driver }} · {{ apps.length }} kunjungan</div>
           <div class="table-wrap">
             <table class="tbl">
-              <thead><tr><th>Nasabah</th><th>Alamat</th><th>Sesi</th><th>Status</th><th>Hasil</th><th>Aksi</th></tr></thead>
+      <caption class="sr-only">Daftar penugasan kendaraan</caption>
+              <thead><tr><th scope="col">Nasabah</th><th scope="col">Alamat</th><th scope="col">Sesi</th><th scope="col">Status</th><th scope="col">Hasil</th><th scope="col">Aksi</th></tr></thead>
               <tbody>
                 <tr v-for="a in apps" :key="a.id">
                   <td><b>{{ a.route_order ? '#' + a.route_order + ' ' : '' }}{{ a.nasabah_name }}</b><div class="muted" style="font-size:11px;">{{ a.display_id }} · {{ a.marketing_member }}</div></td>
@@ -478,7 +481,8 @@ onMounted(load)
       <div v-if="manualErr" class="alert alert-error" style="font-size:12px;">{{ manualErr }}</div>
       <div class="table-wrap" style="max-height:52vh;overflow-y:auto;">
         <table class="tbl">
-          <thead><tr><th>Urutan</th><th>Nasabah / Alamat</th><th>Sesi</th><th>Driver</th><th>No. Urut Kunjungan</th></tr></thead>
+      <caption class="sr-only">Daftar penugasan kendaraan</caption>
+          <thead><tr><th scope="col">Urutan</th><th scope="col">Nasabah / Alamat</th><th scope="col">Sesi</th><th scope="col">Driver</th><th scope="col">No. Urut Kunjungan</th></tr></thead>
           <tbody>
             <tr v-for="r in manualRows" :key="r.id">
               <td>{{ r.order }}</td>
